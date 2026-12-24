@@ -104,6 +104,9 @@ CREATE TABLE IF NOT EXISTS shortlist (  -- only once someone has more favourites
   person TEXT NOT NULL, title INTEGER NOT NULL, state TEXT NOT NULL CHECK (state IN ('in', 'new', 'out')),   -- new: came up by itself
   at INTEGER NOT NULL, PRIMARY KEY (person, title)
 );
+CREATE TABLE IF NOT EXISTS wants (   -- "I really want to watch this": first of all, until its first pick says where it stands
+  person TEXT NOT NULL, title INTEGER NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (person, title)
+);
 CREATE TABLE IF NOT EXISTS moved (   -- when a shortlist last exchanged some titles with the backlog
   person TEXT NOT NULL, kind TEXT NOT NULL, part TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (person, kind, part)
 );

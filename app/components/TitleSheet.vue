@@ -7,22 +7,26 @@ const rating = ref(false)
 const box = ref<HTMLElement>()
 async function act(what: string, done: string, more: object = {}) {
   busy.value = true
-  try { await api('title', { title: props.t.id, do: what, ...more }); say(done); emit('changed'); refreshMe().catch(() => {}); return true }
+  try { await api('title', { title: props.t.id, do: what, ...more }); if (done) say(done); emit('changed'); refreshMe().catch(() => {}); return true }
   catch (e) { say((e as Error).message); return false } finally { busy.value = false }
 }
 function seen() {
   if (props.t.kind === 'series' && !confirm(`Mark every episode of ${props.t.name} as watched for you?`)) return
   act('seen', `${props.t.name}: watched`)
 }
-async function rank() {
-  if (await act('rank', `${props.t.name} is up for a place`)) await navigateTo(`/pick?kind=${props.t.kind}&part=${props.t.part ?? ''}`, { replace: true })
+const toPick = () => navigateTo(`/pick?kind=${props.t.kind}&part=${props.t.part ?? ''}`, { replace: true })
+async function rank() { if (await act('rank', `${props.t.name} is up for a place`)) await toPick() }
+// First of all from now on, and the first thing Pick asks about; they can go and rank it at once, or carry on browsing.
+async function want() {
+  if (props.t.want) return act('unwant', 'Still a favourite, no longer at the top')
+  if (await act('want', '')) say(`${props.t.name} is at the top of your picks`, () => { toPick() }, 'Rank it')
 }
 const rate = async (n: number) => { if (await act('rate', `You gave it ${n}`, { score: n })) rating.value = false }
 const rest = (months: number) => act('rest', `${props.t.name}: not now`, { months })
 const standing = computed(() => {
   const t = props.t
   if (!t.star || t.rest) return ''
-  return t.place ? `Number ${t.place} in your ranking` : t.backlog ? 'In your backlog' : t.ranked ? 'Ranked below your top 5' : 'A favourite, not ranked yet'
+  return t.want ? 'At the top, until you rank it' : t.place ? `Number ${t.place} in your ranking` : t.backlog ? 'In your backlog' : t.ranked ? 'Ranked below your top 5' : 'A favourite, not ranked yet'
 })
 const others = computed(() => props.t.rewatch.filter(n => n !== useMe().value!.name))
 const key = (e: KeyboardEvent) => { if (e.key === 'Escape') emit('close') }
@@ -49,6 +53,7 @@ onUnmounted(() => { removeEventListener('keydown', key); document.body.style.ove
         </div>
         <button class="plain x" aria-label="Close" @click="emit('close')">✕</button>
       </div>
+      <button v-if="!t.seen && t.place !== 1" class="want" :aria-pressed="t.want" :disabled="busy" @click="want">{{ t.want ? '✓ I really want to watch this' : 'I really want to watch this' }}</button>
       <div class="row">
         <button v-if="!t.seen" class="yes" :aria-pressed="t.star" :disabled="busy" @click="t.star ? act('unstar', 'No longer a favourite') : act('star', `${t.name} is a favourite`)">{{ t.star ? '★ Favourite' : '☆ Favourite' }}</button>
         <button v-if="!t.seen" :disabled="busy" @click="rank">{{ t.ranked || t.place ? 'Rank it again' : 'Rank it now' }}</button>
@@ -79,7 +84,7 @@ onUnmounted(() => { removeEventListener('keydown', key); document.body.style.ove
 @media (min-width: 700px) { .veil { align-items: center; } .sheet { border-radius: 20px; } }
 .head { display: grid; grid-template-columns: 110px 1fr auto; gap: 1rem; align-items: start; } .head .stack { gap: .35rem; }
 h1 { font-size: 1.3rem; line-height: 1.2; }
-.gold { color: var(--gold); }
+.gold { color: var(--gold); } .want { border-color: var(--gold); color: var(--gold); background: none; } .want[aria-pressed="true"] { background: var(--gold); color: #241700; }
 .hint { border-left: 3px solid var(--gold); padding-left: .7rem; }
 .x { min-width: 44px; margin: -.4rem -.4rem 0 0; }
 .scores { display: grid; grid-template-columns: repeat(5, 1fr); gap: .5rem; } .scores button { padding: 0; } .scores [aria-pressed="true"] { background: var(--gold); color: #241700; }

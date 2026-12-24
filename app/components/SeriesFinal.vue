@@ -16,11 +16,15 @@ const nth = (n: number) => ['1st', '2nd', '3rd'][n - 1] ?? `${n}th`
 const shown = computed(() => [...order.value.map(id => props.r.field.find(c => c.id === id)).filter(c => !!c), ...props.r.field.filter(c => !order.value.includes(c.id))])
 const placed = computed(() => [...props.r.field].sort((a, b) => a.place - b.place))
 const name = (id: number) => props.r.field.find(c => c.id === id)?.name ?? ''
-const best = computed(() => placed.value[0]); const behind = computed(() => placed.value.slice(1, props.r.free.length))
+// Whoever decides goes through the result from the top: lock it in, or skip to the next. A skip only turns the page, here on this
+// phone: nothing is decided until one is locked in. Kept while they look elsewhere in the app, gone with the round.
+const skipped = useState<number[]>(`skipped ${props.v.id} ${props.r.style} ${props.r.at}`, () => [])
+const passed = computed(() => skipped.value.filter(id => props.r.field.some(c => c.id === id)))
+const best = computed(() => placed.value.find(c => !passed.value.includes(c.id)))
 const others = computed(() => props.r.waiting.filter(n => n !== props.me))
-function lockIn(a: Finalist, then: Finalist[] = []) {
-  if (props.r.waiting.length && !confirm(`${and(props.r.waiting)} ${props.r.waiting.length > 1 ? "haven't" : "hasn't"} voted yet. Lock in ${a.name}${then.length ? `, then ${and(then.map(c => c.name))},` : ''} for everybody anyway?`)) return
-  emit('act', { do: 'confirm', title: a.id, then: then.map(c => c.id) })
+function lockIn(a: Finalist) {
+  if (props.r.waiting.length && !confirm(`${and(props.r.waiting)} ${props.r.waiting.length > 1 ? "haven't" : "hasn't"} voted yet. Lock in ${a.name} for everybody anyway?`)) return
+  emit('act', { do: 'confirm', title: a.id })
 }
 </script>
 
@@ -50,11 +54,19 @@ function lockIn(a: Finalist, then: Finalist[] = []) {
     </template>
     <template v-if="!voting || peek">
       <h3>{{ r.waiting.length ? 'How it stands' : 'Everybody has voted' }}</h3>
+      <div v-if="v.decides" class="choice stack" data-choice>
+        <template v-if="best">
+          <div class="winner"><PosterImg :c="best" /><div><p class="tag gold">{{ nth(best.place + 1) }} of {{ placed.length }}</p><h3>{{ best.name }}</h3><p class="muted small">{{ facts(best) }}</p></div></div>
+          <div class="two"><button :class="{ main: !r.waiting.length }" :disabled="busy" :aria-label="`Lock in ${best.name}`" @click="lockIn(best)">Lock it in</button>
+            <button :disabled="busy" :aria-label="`Skip ${best.name}`" @click="skipped = [...passed, best.id]">Skip</button></div>
+        </template>
+        <p v-else>You skipped all of them. <button class="plain" @click="skipped = []">Start again at the top</button></p>
+        <p v-if="passed.length" class="back"><span class="muted small">Skipped: {{ name(passed.at(-1)!) }}</span><button @click="skipped = passed.slice(0, -1)">Undo</button></p>
+      </div>
       <ol class="stand">
-        <li v-for="(c, i) in placed" :key="c.id"><b>{{ i + 1 }}</b><div><strong>{{ c.name }}</strong>
+        <li v-for="(c, i) in placed" :key="c.id" :class="{ passed: passed.includes(c.id) }"><b>{{ i + 1 }}</b><div><strong>{{ c.name }}</strong><span v-if="passed.includes(c.id)" class="muted small"> skipped</span>
           <p class="muted small">Beats {{ c.wins }} of {{ placed.length - 1 }}</p><p v-if="c.no.length" class="names no">Strong no: {{ and(c.no) }}</p>
-          <ul v-if="more" class="small duels"><li v-for="d in c.duels" :key="d.id" :class="{ won: d.for > d.against }">{{ d.for }}–{{ d.against }} {{ name(d.id) }}</li></ul></div>
-          <button v-if="more && v.decides && i" class="small" :disabled="busy" @click="lockIn(c)">Take this instead</button></li>
+          <ul v-if="more" class="small duels"><li v-for="d in c.duels" :key="d.id" :class="{ won: d.for > d.against }">{{ d.for }}–{{ d.against }} {{ name(d.id) }}</li></ul></div></li>
       </ol>
       <div class="row spread"><button class="plain small" :aria-expanded="more" @click="more = !more">{{ more ? 'Hide the fight' : 'See the fight' }}</button>
         <button v-if="!voting" class="plain small" @click="voting = true">Change my vote</button></div>
@@ -62,10 +74,6 @@ function lockIn(a: Finalist, then: Finalist[] = []) {
     <div class="end stack">
       <p class="muted small"><template v-if="r.done.length">Voted: {{ and(r.done) }}. </template><template v-if="others.length">Still to vote: {{ and(others) }}.</template>
         <template v-if="!v.decides && !voting"> Then {{ v.owner }} locks it in.</template></p>
-      <template v-if="v.decides && best && (!voting || peek)">
-        <button :class="{ main: !r.waiting.length }" :disabled="busy" @click="lockIn(best, behind)">Lock in {{ best.name }}{{ behind.length ? `, then ${and(behind.map(c => c.name))}` : '' }}</button>
-        <button v-if="behind.length" class="plain" :disabled="busy" @click="lockIn(best)">Only {{ best.name }}</button>
-      </template>
     </div>
   </div>
 </template>
@@ -78,7 +86,10 @@ ul, ol { list-style: none; margin: 0; padding: 0; }
 .number { width: 2.2rem; height: 2.2rem; border-radius: 50%; border: 2px dashed var(--line); display: grid; place-items: center; font-weight: 700; } .in .number { background: var(--yes); border: 0; color: #06281a; }
 .move-move { transition: transform .25s ease; }
 .title .names { padding: 0 .6rem .5rem; } .buttons { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .5rem; padding: 0 .5rem .5rem; } .buttons button { padding: .4rem .3rem; line-height: 1.15; background: var(--panel); }
-.stand > li { display: grid; grid-template-columns: 1.6rem minmax(0, 1fr) auto; align-items: start; padding: .5rem 0; border-bottom: 1px solid var(--line); } .stand b { color: var(--gold); }
+.stand > li { display: grid; grid-template-columns: 1.6rem minmax(0, 1fr); align-items: start; padding: .5rem 0; border-bottom: 1px solid var(--line); } .stand b { color: var(--gold); } .stand .passed { opacity: .55; }
 .duels { color: var(--muted); margin-top: .3rem; } .duels .won { color: var(--yes); }
+.choice { background: var(--raised); border-radius: 12px; padding: .8rem; } .winner { display: grid; grid-template-columns: 72px minmax(0, 1fr); gap: .8rem; align-items: center; }
+.two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem; } .two button:not(.main) { background: var(--panel); }
+.back { display: flex; align-items: center; justify-content: space-between; gap: .8rem; } .back span { min-width: 0; overflow-wrap: anywhere; } .back button { flex: none; }
 .end { border-top: 1px solid var(--line); padding-top: .9rem; }
 </style>

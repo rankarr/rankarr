@@ -14,7 +14,7 @@ export default route(({ db, who, event, body }) => {
     case 'redo': L.doAgain(db, list, who, int(body.id)); break
     case 'skip': L.skip(db, list, who, title()); break
     case 'choose': L.choose(db, list, who, body.title === null ? null : title()); break
-    case 'confirm': L.confirm(db, list, who, title(), ...ints(body.then ?? [])); break
+    case 'confirm': L.confirm(db, list, who, title()); break
     case 'current': L.setCurrent(db, list, who, title()); break
     case 'finished': case 'dropped': L.endCurrent(db, list, who, oneOf(body.style, ...STYLES), body.do); break
     case 'seen': case 'unseen': case 'rest': case 'wake': case 'done': case 'shelf': case 'rate': until = L.act(db, who, title(), body.do, body.score, body.months); break   // only ever your own

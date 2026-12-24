@@ -19,6 +19,9 @@ async function as(who, device = 'Pixel 7') {
     PushManager.prototype.subscribe = async (o) => { if (o.applicationServerKey.length !== 65) throw new Error('bad key'); localStorage.setItem('sub', '1'); sub = '1'; return made() }
     PushManager.prototype.getSubscription = async () => sub ? { ...made(), options: { applicationServerKey: Uint8Array.from(atob(window.__key ?? ''), c => c.charCodeAt(0)).buffer } } : null
   }, { who, phone, url: pushAt })
+  // The pages ask for news every 4 seconds; here every second, so the story needn't wait for it.
+  await ctx.addInitScript(() => { const every = window.setInterval; window.setInterval = (f, ms, ...a) => every(f, ms === 4000 ? 1000 : ms, ...a)
+    const once = window.setTimeout; window.setTimeout = (f, ms, ...a) => once(f, ms === 9000 || ms === 4500 ? 2500 : ms, ...a) })   // and messages, which lie over the lowest buttons, go sooner
   const p = await ctx.newPage(); p.setDefaultTimeout(12_000)
   p.on('pageerror', e => problems.push(`${who}: ${e.message}`))
   p.on('console', m => { if (m.type() === 'error' && !/40[39]/.test(m.text())) problems.push(`${who}: ${m.text()}`) })
@@ -87,6 +90,9 @@ step('browse: search, filters, favourite, seen it and back, rate, rewatch, rank 
   await sheet.getByRole('button', { name: 'Rewatch someday' }).click(); await p.waitForTimeout(300); await shot(p, 'sheet'); await p.goBack(); await sheet.waitFor({ state: 'detached' })   // the phone's back button
   await p.getByLabel('Show').selectOption({ label: 'Rewatch someday' }); await tile('Pocket Planet 24').click(); await sheet.getByRole('button', { name: '✓ Seen it' }).click(); await sheet.getByRole('button', { name: 'Rewatch someday' }).waitFor({ state: 'detached' })
   await p.keyboard.press('Escape'); await sheet.waitFor({ state: 'detached' }); await p.getByLabel('Show').selectOption({ label: 'Never looked at' })
+  await tile('Pocket Planet 22').click(); const want = sheet.getByRole('button', { name: 'I really want to watch this' }); await want.click(); await sheet.getByText('At the top, until you rank it').waitFor(); await p.waitForTimeout(300); await shot(p, 'want')
+  await want.click(); await sheet.getByText('A favourite, not ranked yet').waitFor(); await want.click(); await p.locator('.toast').getByRole('button', { name: 'Rank it' }).click(); await p.locator('.three button', { hasText: 'Pocket Planet 22' }).waitFor(); await p.locator('ol li').first().getByText('Pocket Planet 22').waitFor(); await shot(p, 'want-pick')
+  await nav(p, 'Browse'); await p.getByLabel('Show').selectOption({ label: 'Never looked at' })
   await tile('Pocket Planet 23').click(); await sheet.getByRole('button', { name: 'Rank it now' }).click(); await p.locator('.three button', { hasText: 'Pocket Planet 23' }).waitFor(); await p.context().close()
 }),
 step('notifications: turned on, encrypted, sent, shown, and a tap opens the group', async () => {
@@ -198,7 +204,7 @@ await step('a favourite turned down three times asks for a review', async () => 
   await nav(alice, 'Pick'); await alice.getByText(`Still want to watch ${name}?`).waitFor(); await alice.waitForTimeout(300); await shot(alice, 'review')
   await alice.getByRole('button', { name: 'Leave it low' }).click(); await alice.getByText('Still want to watch').waitFor({ state: 'detached' }); await nav(alice, 'Vote')
 })
-await step('the series queue: everybody puts some forward, a final, lock in two, and all of it back', async () => {
+await step('the series queue: everybody puts some forward, a final, skip or lock in, and all of it back', async () => {
   await see(casey, 'Anime'); await see(alice, 'Anime'); await nav(connie, 'Vote'); await connie.getByRole('tab', { name: 'Office' }).click(); await see(connie, 'Anime')
   const q = p => p.locator('[data-style=anime]'); const [c, a, l] = [casey, alice, connie].map(q); const dot = alice.getByLabel('your vote is missing')
   await a.getByText('What do you watch first?').waitFor(); assert.equal(await a.getByText('Already partway').count(), 0); assert.equal(await casey.locator('li.film').count(), 0); await c.locator('[data-ask]').waitFor(); await casey.evaluate(() => scrollTo(0, 0)); await shot(casey, 'vote-first')
@@ -223,15 +229,20 @@ await step('the series queue: everybody puts some forward, a final, lock in two,
   await tap(l, 'Moon Rabbit'); await l.getByRole('button', { name: 'Send my vote' }).click(); await c.getByText('Everybody has voted').waitFor({ timeout: 9000 }); await c.getByText('Strong no: Alice').waitFor()
   assert.match(await c.locator('.stand > li').first().innerText(), /Moon Rabbit Express/)   // first for one, second for the other two
   await c.getByRole('button', { name: 'See the fight' }).click(); await c.getByText('2–1 Kestrel Station').or(c.getByText('2–1 Teahouse of Small Gods')).first().waitFor(); await c.locator('.stand').scrollIntoViewIfNeeded(); await shot(casey, 'fight')
-  const lock = c.getByRole('button', { name: /^Lock in Moon Rabbit Express, then/ }); await lock.click(); await c.locator('.round').waitFor({ state: 'detached' })
-  await casey.evaluate(() => scrollTo(0, 0)); await casey.screenshot({ path: `${shots}/tonight.png`, fullPage: true }); assert.equal(await c.locator('.queue img').count(), 3)
-  await casey.locator('.toast').getByRole('button', { name: 'Undo' }).click(); await c.getByText('Everybody has voted').waitFor(); await lock.click(); await c.locator('.round').waitFor({ state: 'detached' })
+  const lock = c.getByRole('button', { name: 'Lock in Moon Rabbit Express' }); const skip = c.getByRole('button', { name: /^Skip / }); const choice = c.locator('[data-choice]'); await lock.waitFor()
+  const count = await c.locator('.stand > li').count(); await skip.click(); await choice.getByText(`2nd of ${count}`).waitFor(); await choice.getByText('Skipped: Moon Rabbit Express').waitFor(); assert.equal(await lock.count(), 0)
+  await choice.scrollIntoViewIfNeeded(); await shot(casey, 'skipped'); await nav(casey, 'Pick'); await nav(casey, 'Vote'); await choice.getByText(`2nd of ${count}`).waitFor()   // still there after looking elsewhere
+  for (let i = 1; i < count; i++) await skip.click(); await choice.getByText('You skipped all of them.').waitFor(); await choice.getByRole('button', { name: 'Undo' }).click(); await choice.getByText(`${count}th of ${count}`).waitFor(); await skip.click(); await choice.getByRole('button', { name: 'Start again' }).click()
+  await skip.click(); await choice.getByRole('button', { name: 'Undo' }).click(); await choice.getByText(`1st of ${count}`).waitFor(); assert.equal(await choice.getByText('Skipped:').count(), 0); await choice.scrollIntoViewIfNeeded(); await shot(casey, 'lock-in')
+  const after = c.getByText('What comes after Moon Rabbit Express?'); await lock.click(); await after.waitFor()   // one place, the next has a round of its own
+  await casey.evaluate(() => scrollTo(0, 0)); await casey.screenshot({ path: `${shots}/tonight.png`, fullPage: true }); assert.equal(await c.locator('.queue img').count(), 2); assert.deepEqual(await c.locator('.queue .empty').allInnerTexts(), ['voting'])
+  await casey.locator('.toast').getByRole('button', { name: 'Undo' }).click(); await c.getByText('Everybody has voted').waitFor(); await lock.click(); await after.waitFor()
   const undo = c.locator('.undo-last').getByRole('button', { name: 'Undo' })
   await c.getByRole('button', { name: 'Finished it' }).click(); await c.getByText('Finished: Ironwood').waitFor(); await c.locator('.mine').waitFor()   // what didn't win is still on the list
   await undo.click(); await c.getByText('Taken back: Finished: Ironwood').waitFor(); await casey.evaluate(() => scrollTo(0, 0)); await shot(casey, 'redo'); await casey.locator('.toast').getByRole('button', { name: 'Redo' }).click(); await c.getByText('Taken back').waitFor({ state: 'detached' }); await c.getByText('Finished: Ironwood').waitFor()   // undone by accident
   await undo.click(); const redo = c.locator('.undo-last').getByRole('button', { name: 'Redo' }); await redo.click(); await redo.waitFor({ state: 'detached' }); await undo.click(); await c.getByText('Taken back: Finished: Ironwood').waitFor(); await undo.click(); await c.getByText('Everybody has voted').waitFor()
   await c.getByText('The final has begun').waitFor(); await undo.click(); await c.getByText('Yours are in.').waitFor(); await c.getByRole('button', { name: 'Start the final now' }).click()
-  await c.getByRole('button', { name: 'Decide without voting' }).click(); await c.getByRole('button', { name: /^Only/ }).click(); await c.getByText('What comes after Moon Rabbit Express?').or(c.getByText('What comes after Kestrel Station?')).or(c.getByText('What comes after Teahouse of Small Gods?')).waitFor()
+  await c.getByRole('button', { name: 'Decide without voting' }).click(); await c.getByRole('button', { name: /^Lock in/ }).click(); await c.getByText('What comes after Moon Rabbit Express?').or(c.getByText('What comes after Kestrel Station?')).or(c.getByText('What comes after Teahouse of Small Gods?')).waitFor()
   await c.getByRole('button', { name: 'Finished it' }).click(); await c.getByText('Finished: Ironwood').waitFor()
 })
 await step('another type has a queue of its own', async () => {

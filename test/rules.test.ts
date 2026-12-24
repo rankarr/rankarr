@@ -147,13 +147,13 @@ test('the third no to a favourite film drops it below that person\'s top five, a
 })
 const forward = (db: any, list: string, who: string, titles?: number[]) => L.propose(db, list, who, 'anime', titles ?? L.candidates(db, list, who, 'anime').slice(0, 5), true)
 const round = (db: any, list: string) => L.roundOf(db, list, 'anime')
-test('a round: everybody puts five forward, the best meet in a final, one vote fills both places', () => {
+test('a round: everybody puts five forward, the best meet in a final, one vote fills one place', () => {
   const db = world(); star(db, 'casey', 11, 12, 13); star(db, 'connie', 14, 15, 11); star(db, 'alice', 16); rankAll(db, 'casey', 'series'); rankAll(db, 'connie', 'series')
-  assert.deepEqual(round(db, 'office')!.free, [0, 1, 2])                     // nothing on yet: that is voted for as well
+  assert.deepEqual(round(db, 'office')!.place, 0)                     // nothing on yet: that is voted for as well
   assert.throws(() => L.setCurrent(db, 'office', 'connie', 20), refused(403))
   L.setCurrent(db, 'office', 'casey', 20)
   let r = round(db, 'office')!
-  assert.deepEqual([r.free, r.final, r.waiting, L.candidates(db, 'office', 'casey', 'anime')], [[1, 2], null, ['casey', 'connie', 'alice'], [11, 12, 13]])
+  assert.deepEqual([r.place, r.final, r.waiting, L.candidates(db, 'office', 'casey', 'anime')], [1, null, ['casey', 'connie', 'alice'], [11, 12, 13]])
   L.propose(db, 'office', 'casey', 'anime', [12, 11], false); assert.deepEqual(round(db, 'office')!.entered.size, 0)
   for (const bad of [[14], [11, 11], [11, 12, 13, 14, 15, 16]]) assert.throws(() => forward(db, 'office', 'casey', bad), refused(409))
   assert.throws(() => L.vote(db, 'office', 'casey', 'anime', { order: [11], no: [] }), refused(409)); assert.throws(() => L.confirm(db, 'office', 'casey', 11), refused(409))
@@ -165,25 +165,30 @@ test('a round: everybody puts five forward, the best meet in a final, one vote f
   L.vote(db, 'office', 'casey', 'anime', { order: [12, 11], no: [] }); L.vote(db, 'office', 'connie', 'anime', { order: [14, 11], no: [] })
   assert.deepEqual(L.view(db, 'office', 'casey').queues[0]!.round!.waiting, ['Alice']); L.vote(db, 'office', 'alice', 'anime', { order: [16, 11], no: [12] })
   r = round(db, 'office')!; assert.equal(r.result[0]!.id, 11); assert.deepEqual(L.view(db, 'office', 'connie').queues[0]!.round!.field.find(f => f.id === 12)!.no, ['Alice'])
-  assert.throws(() => L.vote(db, 'office', 'alice', 'anime', { order: [16], no: [16] }), refused(409)); assert.throws(() => L.confirm(db, 'office', 'alice', 11), refused(403)); assert.throws(() => L.confirm(db, 'office', 'casey', 11, 11), refused(409))
+  assert.throws(() => L.vote(db, 'office', 'alice', 'anime', { order: [16], no: [16] }), refused(409)); assert.throws(() => L.confirm(db, 'office', 'alice', 11), refused(403)); assert.throws(() => L.confirm(db, 'office', 'casey', 20), refused(409))
   L.vote(db, 'office', 'alice', 'anime', { order: [], no: [] }); assert.deepEqual(round(db, 'office')!.waiting, ['alice'])   // taken back
-  L.confirm(db, 'office', 'casey', 11, 14); assert.equal(round(db, 'office'), null)
-  assert.deepEqual(L.view(db, 'office', 'casey').queues[0]!.queue.map(c => c!.id), [20, 11, 14])
-  // what didn't win is still on your list when a place comes free
-  L.endCurrent(db, 'office', 'casey', 'anime', 'finished'); r = round(db, 'office')!; assert.deepEqual([r.free, r.final, r.put.filter(p => p.person === 'casey').map(p => p.title)], [[2], null, [12]])
-  forward(db, 'office', 'casey', [12]); L.startFinal(db, 'office', 'casey', 'anime'); assert.throws(() => L.confirm(db, 'office', 'casey', 12, 16), refused(409))   // one place, one series
-  const h = JSON.parse(one(db, "SELECT detail FROM history WHERE what = 'voted in' ORDER BY id DESC LIMIT 1")!.detail); assert.deepEqual([h.stars, h.put.length], [['casey', 'connie'], 5])
+  L.confirm(db, 'office', 'casey', 11); assert.deepEqual(L.view(db, 'office', 'casey').queues[0]!.queue.map(c => c?.id ?? null), [20, 11, null])
+  // the last place gets a round of its own; what didn't win is still on your list
+  r = round(db, 'office')!; assert.deepEqual([r.place, r.final, r.put.filter(p => p.person === 'casey').map(p => p.title), r.entered.size, r.ballots.size], [2, null, [12], 0, 0])
+  forward(db, 'office', 'casey', [12]); L.startFinal(db, 'office', 'casey', 'anime'); L.confirm(db, 'office', 'casey', 14); assert.equal(round(db, 'office'), null)   // not the first in the order: the ones before it were skipped
+  L.endCurrent(db, 'office', 'casey', 'anime', 'finished'); assert.equal(round(db, 'office')!.place, 2); L.takeBack(db, 'office', 'casey', L.view(db, 'office', 'casey').queues[0]!.undo!.id)
+  const h = JSON.parse(one(db, "SELECT detail FROM history WHERE what = 'voted in' ORDER BY id LIMIT 1")!.detail); assert.deepEqual([h.stars, h.put.length], [['casey', 'connie'], 5])
 })
-test('nothing on yet: one vote fills the whole queue, and it comes off again in one go', () => {
-  const db = world(); star(db, 'casey', 11, 12, 13); star(db, 'connie', 14, 11); const queue = () => L.view(db, 'us', 'casey').queues[0]!.queue.map(c => c?.id ?? null)
+test('nothing on yet: the first one is voted for too, then each place after it', () => {
+  const db = world(); star(db, 'casey', 11, 12, 13); star(db, 'connie', 14, 11); const q = () => L.view(db, 'us', 'casey').queues[0]!; const queue = () => q().queue.map(c => c?.id ?? null)
   assert.deepEqual([queue(), round(db, 'us')!.waiting], [[null, null, null], ['casey', 'connie']]); forward(db, 'us', 'casey'); forward(db, 'us', 'connie')
   L.vote(db, 'us', 'casey', 'anime', { order: [12, 14, 11], no: [] }); L.vote(db, 'us', 'connie', 'anime', { order: [12, 14, 11], no: [] })
-  for (const bad of [[14, 14], [14, 11, 13, 11], [20]]) assert.throws(() => L.confirm(db, 'us', 'casey', 12, ...bad), refused(409))
-  L.confirm(db, 'us', 'casey', 12, 14, 11); assert.deepEqual([queue(), round(db, 'us')], [[12, 14, 11], null])
-  L.takeBack(db, 'us', 'casey', L.view(db, 'us', 'casey').queues[0]!.undo!.id); assert.deepEqual([queue(), round(db, 'us')!.ballots.size], [[null, null, null], 2])
-  L.confirm(db, 'us', 'casey', 12); assert.deepEqual([queue(), round(db, 'us')!.free], [[12, null, null], [1, 2]])
-  // the last one ends: the round goes on, now for the first place too; already partway through something else, the owner just enters it
-  L.endCurrent(db, 'us', 'casey', 'anime', 'finished'); assert.deepEqual(round(db, 'us')!.free, [0, 1, 2]); L.setCurrent(db, 'us', 'casey', 20); assert.deepEqual([queue(), round(db, 'us')!.free], [[20, null, null], [1, 2]])
+  L.confirm(db, 'us', 'casey', 12); assert.deepEqual([queue(), round(db, 'us')!.place, round(db, 'us')!.final], [[12, null, null], 1, null])
+  L.takeBack(db, 'us', 'casey', q().undo!.id); assert.deepEqual([queue(), round(db, 'us')!.ballots.size], [[null, null, null], 2])
+  L.confirm(db, 'us', 'casey', 12)
+  // the last one ends: the round goes on, now for the first place; already partway through something else, the owner just enters it
+  L.endCurrent(db, 'us', 'casey', 'anime', 'finished'); assert.equal(round(db, 'us')!.place, 0); L.setCurrent(db, 'us', 'casey', 20); assert.deepEqual([queue(), round(db, 'us')!.place], [[20, null, null], 1])
+})
+test('a lock-in from before 2026-12-24 that filled two places is still undone and redone in one go', () => {
+  const db = world(); star(db, 'casey', 11, 12); L.setCurrent(db, 'us', 'casey', 20); forward(db, 'us', 'casey', [11, 12]); L.confirm(db, 'us', 'casey', 11)
+  const other = Number(run(db, "INSERT INTO history (list, title, what, detail, at) VALUES ('us', 12, 'voted in', '{}', 1)").lastInsertRowid); const what = () => one(db, 'SELECT what FROM history WHERE id = ?', other)!.what
+  const u = L.view(db, 'us', 'casey').queues[0]!.undo!.id; run(db, "UPDATE history SET detail = json_set(detail, '$.with', json(?)) WHERE id = ?", `[${other}]`, u)
+  L.takeBack(db, 'us', 'casey', u); assert.equal(what(), 'undone'); L.doAgain(db, 'us', 'casey', u); assert.equal(what(), 'voted in')
 })
 test('passed on: swiped left or taken off the favourites, told apart from never looked at', () => {
   const db = world(); star(db, 'casey', 2, 3); const t = (id: number) => L.library(db, 'casey').find(x => x.id === id)!.passed
@@ -414,6 +419,24 @@ test('rank it now: that title is in every question until it has its place, and t
   assert.ok(L.library(db, 'casey').find(t => t.id === 9)!.star); assert.ok(L.toPick(db, 'casey', 'film')!.r.ask!.includes(9))
   L.undo(db, 'casey'); assert.ok(!L.library(db, 'casey').find(t => t.id === 9)!.star)
 })
+test('really want to watch this: first of everything and the first question, until its first pick; undone in one go', () => {
+  const db = world(); star(db, 'casey', 11, 12, 13); star(db, 'connie', 12, 13); rankAll(db, 'casey', 'series'); const t = (id: number) => L.library(db, 'casey').find(x => x.id === id)!
+  L.setCurrent(db, 'us', 'casey', 20); const top = () => L.candidates(db, 'us', 'casey', 'anime'); const order = () => L.rankingOf(db, 'casey', 'series').order; assert.deepEqual([top()[0], order()], [11, [11, 12, 13]])
+  const before = JSON.stringify(state(db)); L.act(db, 'casey', 14, 'want')                                       // not even a favourite before
+  assert.deepEqual([t(14).star, t(14).want, top()[0], order()[0], L.toPick(db, 'casey', 'series')!.r.ask!.includes(14)], [true, true, 14, 14, true])
+  L.undo(db, 'casey'); assert.deepEqual([JSON.stringify(state(db)), t(14).star, t(14).want], [before, false, false]); L.redo(db, 'casey'); assert.ok(t(14).want)
+  L.act(db, 'casey', 13, 'want'); assert.deepEqual([top().slice(0, 2), order().slice(0, 2)], [[13, 14], [13, 14]]); assert.ok(L.toPick(db, 'casey', 'series')!.r.ask!.includes(13))   // the last of the ranking: the newest wish first
+  L.act(db, 'casey', 13, 'unwant'); assert.deepEqual([t(13).want, t(13).star, top()[0]], [false, true, 14])
+  // the picks decide where it really goes, and ranking it again later doesn't bring the wish back
+  for (let r = L.toPick(db, 'casey', 'series'); r; r = L.toPick(db, 'casey', 'series')) { const w = Math.min(...r.r.ask!); L.pick(db, 'casey', w, r.r.ask!.filter(i => i !== w)) }
+  assert.deepEqual([order(), t(14).want, t(14).place], [[11, 12, 13, 14], false, 4]); L.act(db, 'casey', 14, 'rank'); assert.equal(t(14).want, false)
+  L.act(db, 'casey', 14, 'want'); L.act(db, 'casey', 14, 'unstar'); assert.equal(t(14).want, false); L.undo(db, 'casey'); assert.ok(t(14).want); L.act(db, 'casey', 14, 'seen'); assert.throws(() => L.act(db, 'casey', 14, 'want'), refused(409))
+})
+test('really want to watch this, from a backlog: it comes up, and stays when others come up', () => {
+  const db = world(); for (let i = 100; i < 130; i++) run(db, "INSERT INTO titles (id, kind, name, style) VALUES (?, 'series', ?, 'anime')", i, `More ${i}`)
+  star(db, 'casey', ...Array.from({ length: 30 }, (_, i) => 100 + i)); const f = () => L.rankings(db, 'casey', 'series')[0]!; const back = f().backlog; assert.equal(back.length, 10)
+  L.act(db, 'casey', back[5]!, 'want'); L.act(db, 'casey', back[6]!, 'want'); assert.deepEqual([f().r.order.slice(0, 2), f().backlog.length], [[back[6], back[5]], 10]); assert.ok(f().r.ask!.includes(back[6]!))
+})
 test('browse: where every title stands, and what can be done with it', () => {
   const db = world(); star(db, 'casey', 1, 2); star(db, 'connie', 2, 3); L.pick(db, 'casey', 1, [2]); const t = (id: number, who = 'casey') => L.library(db, who).find(x => x.id === id)!
   assert.equal(L.library(db, 'casey').length, 20)
@@ -502,7 +525,7 @@ test('the vote: first what somebody still wants to see, backed by who has seen i
 })
 
 // Everything a group's decision may touch, without the row numbers of picks.
-const state = (db: any) => Object.fromEntries([...['queue', 'rounds', 'proposals', 'entered', 'finalists', 'ballots', 'wins', 'skips', 'votes', 'tonight', 'noes', 'reviews'].map(t => [t, all(db, `SELECT * FROM ${t}`).map(r => JSON.stringify(r)).toSorted()]),
+const state = (db: any) => Object.fromEntries([...['queue', 'rounds', 'proposals', 'entered', 'finalists', 'ballots', 'wins', 'skips', 'votes', 'tonight', 'noes', 'reviews', 'wants'].map(t => [t, all(db, `SELECT * FROM ${t}`).map(r => JSON.stringify(r)).toSorted()]),
   ['facts', all(db, 'SELECT person, winner, loser FROM facts').map(r => JSON.stringify(r)).toSorted()], ['shortlist', all(db, "SELECT person, title, state FROM shortlist WHERE state != 'in'").map(r => JSON.stringify(r)).toSorted()]])
 const lastOf = (db: any, list: string, kind: 'queues' | 'films' = 'queues', i = 0) => (L.view(db, list, 'casey')[kind][i] as any).undo
 test('every decision about the queue can be taken back, last first, and everything is as it was', () => {
@@ -515,7 +538,7 @@ test('every decision about the queue can be taken back, last first, and everythi
   go(() => L.startFinal(db, 'office', 'casey', 'anime'))
   const [a, b, c] = round(db, 'office')!.field as [number, number, number]; L.vote(db, 'office', 'alice', 'anime', { order: [b, a], no: [c] }); L.vote(db, 'office', 'connie', 'anime', { order: [a], no: [] })
   go(() => L.skip(db, 'office', 'casey', c))
-  go(() => L.confirm(db, 'office', 'casey', a, b))
+  go(() => L.confirm(db, 'office', 'casey', a))
   go(() => L.endCurrent(db, 'office', 'casey', 'anime', 'finished'))
   go(() => L.endCurrent(db, 'office', 'casey', 'anime', 'dropped'))
   const first = one(db, "SELECT id FROM history WHERE what = 'current'")!.id
@@ -532,14 +555,14 @@ test('redo: a decision that was taken back is done again, last first, until some
   const all_ = () => JSON.stringify(['queue', 'rounds', 'proposals', 'entered', 'finalists', 'ballots', 'wins', 'skips'].map(t => all(db, `SELECT * FROM ${t}`).map(r => JSON.stringify(r)).sort()))
   const back = () => L.takeBack(db, 'us', 'casey', v().undo!.id); const again = () => L.doAgain(db, 'us', 'casey', v().redo!.id)
   L.setCurrent(db, 'us', 'casey', 20); forward(db, 'us', 'casey'); forward(db, 'us', 'connie'); L.vote(db, 'us', 'casey', 'anime', { order: [14, 12], no: [11] }); v()
-  const states = [all_()]; L.skip(db, 'us', 'casey', 13); v(); states.push(all_()); L.confirm(db, 'us', 'casey', 14, 12); v(); states.push(all_()); L.endCurrent(db, 'us', 'casey', 'anime', 'dropped'); v(); states.push(all_())
+  const states = [all_()]; L.skip(db, 'us', 'casey', 13); v(); states.push(all_()); L.confirm(db, 'us', 'casey', 14); v(); states.push(all_()); L.endCurrent(db, 'us', 'casey', 'anime', 'dropped'); v(); states.push(all_())
   assert.equal(v().redo, null)
   for (let round = 0; round < 2; round++) {   // there and back, twice
     for (let i = 3; i > 0; i--) { assert.equal(all_(), states[i]); back() } assert.equal(all_(), states[0]); assert.equal(L.view(db, 'us', 'connie').queues[0]!.redo, null)
     assert.throws(() => L.doAgain(db, 'us', 'connie', v().redo!.id), refused(403))
     for (let i = 1; i <= 3; i++) { again(); v(); assert.equal(all_(), states[i]) } assert.equal(v().redo, null)
   }
-  assert.deepEqual(v().queue.map(c => c?.id ?? null), [14, 12, null])
+  assert.deepEqual(v().queue.map(c => c?.id ?? null), [14, null, null])
   back(); back(); const id = v().redo!.id; L.vote(db, 'us', 'connie', 'anime', { order: [11], no: [] }); assert.equal(v().redo, null); assert.throws(() => L.doAgain(db, 'us', 'casey', id), refused(409))
   L.vote(db, 'us', 'connie', 'anime', { order: [], no: [] }); assert.equal(v().redo!.id, id)   // her vote is gone again: nothing would be lost
   L.confirm(db, 'us', 'casey', 14); assert.equal(v().redo, null)

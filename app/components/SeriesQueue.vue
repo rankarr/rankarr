@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// One queue of a group: what is on now, what comes next and third, and the vote for the free places.
+// One queue of a group: what is on now, what comes next and third, and the vote for the first free place.
 const props = defineProps<{ v: ListView, q: Queue, busy: boolean, me: string }>()
 const emit = defineEmits<{ act: [body: Record<string, unknown>] }>()
 const name = computed(() => PART_NAMES[props.q.style])
@@ -21,7 +21,7 @@ function end(how: 'finished' | 'dropped') {
     <template v-if="q.queue[0]">
       <div class="queue">
         <figure v-for="(c, i) in q.queue" :key="i">
-          <PosterImg v-if="c" :c="c" /><div v-else class="empty">{{ q.round?.free.includes(i) ? 'voting' : 'open' }}</div>
+          <PosterImg v-if="c" :c="c" /><div v-else class="empty">{{ q.round?.place === i ? 'voting' : 'open' }}</div>
           <figcaption><span class="muted small">{{ ['Watching now', 'Next', 'After that'][i] }}</span><strong v-if="c">{{ c.name }}</strong></figcaption>
         </figure>
       </div>
@@ -32,10 +32,10 @@ function end(how: 'finished' | 'dropped') {
     </template>
     <UndoLast v-else :u="q.undo" :r="q.redo" :busy="busy" @act="b => emit('act', b)" />
     <section v-if="q.round" class="panel stack round">
-      <div><h2>{{ q.queue[0] ? `What comes after ${q.queue[q.round.free[0]! - 1]!.name}?` : 'What do you watch first?' }}</h2>
+      <div><h2>{{ q.queue[0] ? `What comes after ${q.queue[q.round.place - 1]!.name}?` : 'What do you watch first?' }}</h2>
         <p class="steps small"><span :class="{ on: q.round.step === 'propose' }">1 Your five</span><span :class="{ on: q.round.step === 'final' }">2 The final</span></p></div>
       <SeriesPropose v-if="q.round.step === 'propose'" :v="v" :r="q.round" :busy="busy" :me="me" @act="b => emit('act', b)" />
-      <SeriesFinal v-else :v="v" :r="q.round" :busy="busy" :me="me" @act="b => emit('act', b)" />
+      <SeriesFinal v-else :v="v" :key="q.round.at" :r="q.round" :busy="busy" :me="me" @act="b => emit('act', b)" />
     </section>
     <p v-else-if="!q.queue[2]" class="muted">Nothing starred here to choose from. <NuxtLink to="/swipe">Swipe some in.</NuxtLink></p>
     <details v-if="!q.queue[0] && v.decides">
