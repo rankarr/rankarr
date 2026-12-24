@@ -20,10 +20,10 @@ const chips = computed(() => [...(props.any ? [{ part: '' as const, name: 'All',
 /* On one row; only Vote on a narrow phone, with a rewatch list and every kind, needs a second. */
 .bar { display: flex; flex-wrap: wrap; gap: .5rem; max-width: 100%; }
 .kind, .part { display: flex; border: 1px solid #6d6382; } .kind { border-radius: 13px; padding: 2px; } .part { border-color: var(--line); border-radius: 999px; }
-button { position: relative; border: 0; background: none; color: var(--muted); padding: .2rem .85rem; min-height: 42px; white-space: nowrap; }
+button { position: relative; border: 0; background: none; color: var(--muted); padding: .2rem .85rem; min-width: 3.6rem; min-height: 44px; white-space: nowrap; }   /* wide enough for a finger, "All" too */
 .kind button { border-radius: 10px; min-height: 38px; } .kind [aria-selected="true"] { background: var(--text); color: var(--ink); } .part [aria-selected="true"] { background: var(--gold); color: #241700; }
 i { position: absolute; top: .3rem; right: .2rem; width: 7px; height: 7px; border-radius: 50%; background: var(--gold); } [aria-selected="true"] i { background: #8a4b00; }
-@media (max-width: 460px) { .bar { gap: .4rem; } button { font-size: .86rem; padding-inline: .5rem; } }
-@media (max-width: 400px) { button { font-size: .84rem; padding-inline: .42rem; } }
-@media (max-width: 335px) { .bar { gap: .3rem; } button { font-size: .8rem; padding-inline: .33rem; } }
+@media (max-width: 460px) { .bar { gap: .4rem; } button { font-size: .86rem; padding-inline: .5rem; min-width: 3.1rem; } }
+@media (max-width: 400px) { button { font-size: .84rem; padding-inline: .34rem; min-width: 2.8rem; } }
+@media (max-width: 335px) { .bar { gap: .3rem; } button { font-size: .78rem; padding-inline: .2rem; min-width: 2.5rem; } }
 </style>
