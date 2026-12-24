@@ -28,6 +28,16 @@ async function as(who, device = 'Pixel 7') {
 }
 const shot = (p, n) => p.screenshot({ path: `${shots}/${n}.png` })
 const nav = (p, n) => p.locator('nav a', { hasText: n }).click()
+// Buttons of the two series side by side, and of every film, line up however long the texts are.
+const lined = async (p) => {
+  const off = await p.evaluate(() => {
+    const at = (e, s) => [...e.querySelectorAll('.buttons button')].map(b => Math.round(b.getBoundingClientRect()[s]))
+    const pairs = [...document.querySelectorAll('.two')].map(t => [...t.querySelectorAll('.option')].map(o => at(o, 'top')[0]))
+    const films = [...document.querySelectorAll('li.film')].map(f => at(f, 'left').slice(0, 3).join())
+    return { pairs: pairs.filter(x => new Set(x).size > 1), films: new Set(films).size, n: pairs.length + films.length }
+  })
+  assert.ok(off.n > 1); assert.deepEqual([off.pairs, off.films <= 1], [[], true], 'buttons out of line')
+}
 const step = async (n, f) => { await f(); console.log('ok  ', n) }
 
 const casey = await as('casey')
@@ -189,7 +199,7 @@ await step('seen by everybody: it leaves the vote', async () => {
   await row(p).getByRole('button', { name: 'Seen it' }).click(); await p.getByText(`Everybody has seen ${name}`).waitFor(); await row(casey).waitFor({ state: 'detached' })
   const w = casey.locator('[data-style=anime]'); await w.locator('select').selectOption({ label: 'Ironwood (2015)' }); await w.getByRole('button', { name: 'Set as current' }).click(); await w.locator('.option').first().getByRole('button', { name: 'Seen it' }).click()
   const first = w.locator('.option').first(); await first.getByRole('button', { name: '✓ Seen it' }).waitFor(); const what = await first.locator('h3').innerText(); const its = w.locator('.option', { hasText: what })
-  await w.locator('.panel').scrollIntoViewIfNeeded(); await casey.waitForTimeout(4600); await shot(casey, 'vote-seen')
+  await lined(casey); await w.locator('.panel').scrollIntoViewIfNeeded(); await casey.waitForTimeout(4600); await shot(casey, 'vote-seen')
   await its.getByRole('button', { name: 'Not now' }).click(); await casey.getByText(`${what}: not before`).waitFor(); await its.waitFor({ state: 'detached' })
   await casey.getByText('Left out for now: 1').click(); await casey.getByText('Casey has seen it, not again before').waitFor(); await shot(casey, 'left-out'); await casey.getByRole('button', { name: 'Bring it back' }).click(); await its.getByRole('button', { name: '✓ Seen it' }).click()
   await w.getByRole('button', { name: '✓ Seen it' }).waitFor({ state: 'detached' })
@@ -210,7 +220,7 @@ await beside
 await step('nothing overflows a small phone or looks lost on a wide screen', async () => {
   for (const [w, h] of [[320, 568], [1280, 800]]) for (const path of ['/', '/pick', '/swipe', '/browse', '/settings']) {
     await casey.setViewportSize({ width: w, height: h }); await casey.goto(base + path); await casey.waitForLoadState('networkidle')
-    assert.ok(await casey.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${path} at ${w}`)
+    assert.ok(await casey.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${path} at ${w}`); if (path === '/') { await casey.locator('li.film').first().waitFor(); await lined(casey) }
     await shot(casey, `w${w}${path === '/' ? '-tonight' : path.replace('/', '-')}`)
   }
 })
