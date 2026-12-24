@@ -21,7 +21,7 @@ function end(how: 'finished' | 'dropped') {
     <template v-if="q.queue[0]">
       <div class="queue">
         <figure v-for="(c, i) in q.queue" :key="i">
-          <PosterImg v-if="c" :c="c" /><div v-else class="empty">{{ q.round?.place === i ? 'voting' : 'open' }}</div>
+          <PosterImg v-if="c" :c="c" open /><div v-else class="empty">{{ q.round?.place === i ? 'voting' : 'open' }}</div>
           <figcaption><span class="muted small">{{ ['Watching now', 'Next', 'After that'][i] }}</span><strong v-if="c">{{ c.name }}</strong></figcaption>
         </figure>
       </div>

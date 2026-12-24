@@ -18,7 +18,7 @@ function start() { if (!props.r.waiting.length || confirm(`${and(props.r.waiting
       <p v-else class="muted small">Put up to five forward that you'd watch now. The best of everybody's then meet in a final.</p>
 
       <div v-if="!r.entered && next && mine.length < MOST" class="one ask" data-ask>
-        <PosterImg :c="next" />
+        <PosterImg :c="next" open />
         <div><h3>{{ next.name }}</h3><p class="muted small">{{ facts(next) }}</p><p class="muted small">{{ stands(next) }}</p><p v-if="next.overview" class="small about">{{ next.overview }}</p></div>
         <div class="buttons wide">
           <button class="main" :disabled="busy" @click="save([...mine, next.id])">Recommend</button>

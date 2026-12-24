@@ -37,6 +37,7 @@ async function send(path: string, body: object, done?: string) {
   try { await api(path, body); if (done) say(done) } catch (e) { say((e as Error).message) }
   await Promise.all([load(), refreshMe()]).catch(e => say(e.message)); busy.value = false
 }
+watch(useTitleChanged(), () => { Promise.all([load(), loadReviews()]).catch(() => {}) })
 const reload = () => Promise.all([load(), refreshMe()])
 const carryOn = (what: string) => send('carry-on', { kind: kind.value, part: part.value, what })
 const about = (what: string, done: string) => send('title', { title: again.value!.card.id, do: what }, done)
@@ -47,7 +48,7 @@ watch(kind, () => { all.value = null; rewatch.value = []; part.value = ''; load(
 <template>
   <main class="page">
     <section v-for="c in reviews" :key="c.id" class="panel review">
-      <PosterImg :c="c" />
+      <PosterImg :c="c" open />
       <div class="stack">
         <h2>Still want to watch {{ c.name }}?</h2>
         <p class="muted small">It's one of your favourites, but you turned it down three times. It has dropped below your top 5.</p>
@@ -80,7 +81,8 @@ watch(kind, () => { all.value = null; rewatch.value = []; part.value = ''; load(
           <p v-if="p.untried" class="muted small">{{ p.untried }} in your backlog haven't had a turn yet.</p></header>
         <p v-if="p.cameUp.length" class="up small">Up from your backlog: {{ and(p.cameUp) }}.</p>
         <div v-if="p.ask" class="three" :class="{ pair: p.ask.length === 2 }">
-          <button v-for="c in p.ask" :key="c.id" :disabled="busy" @click="pick(c.id)"><PosterImg :c="c" /><strong>{{ c.name }}</strong><span class="muted small">{{ facts(c) }}</span></button>
+          <div v-for="c in p.ask" :key="c.id"><button class="choice" :disabled="busy" @click="pick(c.id)"><PosterImg :c="c" /><strong>{{ c.name }}</strong><span class="muted small">{{ facts(c) }}</span></button>
+            <button class="plain small" :aria-label="`About ${c.name}`" @click="openTitle(c.id)">About</button></div>
         </div>
         <div class="row under">
           <button v-if="p.ask" :disabled="busy" @click="send('pick-later', { titles: p.ask.map(c => c.id) })">Can't decide</button>
@@ -108,7 +110,7 @@ watch(kind, () => { all.value = null; rewatch.value = []; part.value = ''; load(
       </template>
       <header v-else><h1>Nothing to rank yet</h1><p class="muted">Star some {{ kind === 'film' ? 'films' : 'series' }} first. <NuxtLink to="/swipe">Swipe</NuxtLink></p></header>
       <section v-if="again" class="panel review again" aria-label="Fancy a rewatch?">
-        <PosterImg :c="again.card" />
+        <PosterImg :c="again.card" open />
         <div class="stack">
           <h2>Fancy a rewatch?</h2>
           <p><strong>{{ again.card.name }}</strong> <span class="muted small">{{ facts(again.card) }}</span></p>
@@ -128,8 +130,9 @@ watch(kind, () => { all.value = null; rewatch.value = []; part.value = ''; load(
 a { color: var(--gold); }
 .three { display: grid; grid-template-columns: repeat(3, 1fr); gap: .7rem; align-items: start; }
 .three.pair { grid-template-columns: repeat(2, 1fr); }
-.three button { display: grid; gap: .35rem; align-content: start; padding: .4rem .4rem .8rem; border-radius: 14px; text-align: left; background: var(--panel); min-width: 0; line-height: 1.25; }
-.three button:hover { border-color: var(--gold); }
+.three > div { display: grid; min-width: 0; } .three .plain { text-decoration: underline; }
+.three .choice { display: grid; gap: .35rem; align-content: start; padding: .4rem .4rem .8rem; border-radius: 14px; text-align: left; background: var(--panel); min-width: 0; line-height: 1.25; }
+.three .choice:hover { border-color: var(--gold); }
 .review { display: grid; grid-template-columns: 90px 1fr; gap: 1rem; align-items: start; border: 1px solid #6b5220; }
 .under { justify-content: center; }
 .up { color: var(--gold); }

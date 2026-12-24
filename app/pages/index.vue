@@ -36,6 +36,7 @@ async function act(body: Record<string, unknown>) {
   catch (e) { say((e as Error).message); busy.value = false; await load().catch(() => {}) }
   finally { busy.value = false }
 }
+watch(useTitleChanged(), () => { load().catch(() => {}) })
 const mine = () => turnBack('undo', load)   // the last thing you did yourself, the same undo as in Swipe
 watch(chosen, () => { useToast().value = '' })   // an Undo belongs to the group it was for
 watch(chosen, (id) => { localStorage.setItem('list', id); v.value = null; load().catch(e => say(e.message)) }, { immediate: true })
@@ -76,7 +77,7 @@ const leftOut = computed(() => v.value?.leftOut.filter(o => queue.value ? o.kind
 
       <template v-if="films">
         <section v-if="v.tonight" class="panel tonight">
-          <PosterImg :c="v.tonight" />
+          <PosterImg :c="v.tonight" open />
           <div class="stack">
             <p class="tag gold">Tonight's film</p><h2>{{ v.tonight.name }}</h2><p class="muted small">{{ facts(v.tonight) }}</p>
             <button v-if="v.decides" :disabled="busy" @click="act({ do: 'choose', title: null })">Clear</button>
@@ -97,7 +98,7 @@ const leftOut = computed(() => v.value?.leftOut.filter(o => queue.value ? o.kind
       <section v-if="at === 'rewatch'" class="stack" aria-label="Fancy a rewatch?">
         <h2>{{ group ? 'Fancy a rewatch?' : 'Your rewatch list' }}</h2>
         <p v-if="group" class="muted small">You have all seen these, and somebody would like to see them again.</p>
-        <ul class="stack"><li v-for="c in v.rewatch" :key="c.id" class="panel again"><PosterImg :c="c" />
+        <ul class="stack"><li v-for="c in v.rewatch" :key="c.id" class="panel again"><PosterImg :c="c" open />
           <div class="stack"><div><h3>{{ c.name }}</h3><p class="muted small">{{ facts(c) }}</p><p v-if="group" class="muted small">{{ and(c.by) }} would see it again</p></div>
             <RateIt :score="c.score" :name="c.name" :busy="busy" @rate="n => act({ do: 'rate', title: c.id, score: n })" />
             <button v-if="v.decides && c.kind === 'film'" class="main start" :disabled="busy" @click="act({ do: 'choose', title: c.id })">Watch this</button></div></li></ul>

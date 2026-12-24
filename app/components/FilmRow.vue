@@ -2,13 +2,12 @@
 type Film = ListView['films'][number]['top'][number]
 const props = defineProps<{ c: Film, place: number, decides: boolean, group: boolean, busy: boolean }>()
 const emit = defineEmits<{ act: [body: Record<string, unknown>] }>()
-const more = ref(false)
 const vote = (yes: boolean) => emit('act', { do: 'vote-film', title: props.c.id, yes: props.c.mine === yes ? null : yes })
 </script>
 
 <template>
   <li class="panel film">
-    <PosterImg :c="c" />
+    <PosterImg :c="c" open />
     <div class="about">
       <h3>{{ place }}. {{ c.name }}</h3>
       <p class="muted small">{{ facts(c) }}</p>
@@ -16,9 +15,8 @@ const vote = (yes: boolean) => emit('act', { do: 'vote-film', title: props.c.id,
       <p v-if="!c.onDisk"><span class="tag">not downloaded yet</span></p>
       <p v-if="c.yes.length" class="names">Yes: {{ and(c.yes) }}</p>
       <p v-if="c.no.length" class="names no">No: {{ and(c.no) }}</p>
-      <button class="plain small more" :aria-expanded="more" @click="more = !more">{{ more ? 'Less' : 'About' }}</button>
+      <button class="plain small more" @click="openTitle(c.id)">About</button>
     </div>
-    <p v-if="more" class="small wide">{{ c.overview || 'No description.' }}</p>
     <!-- Three columns, the same for every film: what everybody has, then what is yours or the owner's. -->
     <div class="buttons wide">
       <template v-if="group">

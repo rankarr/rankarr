@@ -46,12 +46,7 @@ onMounted(() => { eye = new IntersectionObserver((e) => { if (e[0]!.isIntersecti
 watch([end, some], () => { eye?.disconnect(); if (end.value) eye?.observe(end.value) }, { flush: 'post' })
 onUnmounted(() => eye?.disconnect())
 
-// The open title is in the address, so the phone's back button closes it.
-const route = useRoute(); const router = useRouter()
-const open = computed(() => all.value?.find(t => t.id === Number(route.query.t)))
-const show = (t: Title) => router.push({ query: { t: t.id } })
-const close = () => { if (window.history.state?.back?.startsWith('/browse')) router.back(); else router.replace({ query: {} }) }
-const mark = (t: Title) => [t.star && 'favourite', t.place && `place ${t.place}`, t.seen && 'watched', t.passed && 'passed on', !t.onDisk && 'not downloaded'].filter(Boolean).join(', ')
+const mark = (t: Title) => [t.star && 'favourite', t.place && `place ${t.place}`, t.seen && 'watched', t.score && `you gave it ${t.score}`, t.passed && 'passed on', !t.onDisk && 'not downloaded'].filter(Boolean).join(', ')
 </script>
 
 <template>
@@ -69,8 +64,8 @@ const mark = (t: Title) => [t.star && 'favourite', t.place && `place ${t.place}`
       <p class="muted small" role="status">{{ found.length }} {{ f.kind === 'film' ? (found.length === 1 ? 'film' : 'films') : 'series' }}</p>
       <ul class="grid">
         <li v-for="t in found.slice(0, some)" :key="t.id">
-          <button :aria-label="[t.name, mark(t)].filter(Boolean).join(', ')" @click="show(t)">
-            <span class="pic" :class="{ away: !t.onDisk }"><PosterImg :c="t" /><b v-if="t.star" class="star" aria-hidden="true">★{{ t.place ? ` ${t.place}` : '' }}</b><b v-if="t.passed" class="passed" aria-hidden="true">✕</b><b v-if="t.seen" class="seen" aria-hidden="true">✓</b></span>
+          <button :aria-label="[t.name, mark(t)].filter(Boolean).join(', ')" @click="openTitle(t.id)">
+            <PosterImg :c="t" marks :class="{ away: !t.onDisk }" />
             <span class="name">{{ t.name }}</span>
           </button>
         </li>
@@ -79,11 +74,10 @@ const mark = (t: Title) => [t.star && 'favourite', t.place && `place ${t.place}`
       <div v-if="!found.length" class="stack">
         <p class="muted">Nothing here with these filters.</p>
         <template v-if="elsewhere.length"><p>Found outside them:</p>
-          <button v-for="t in elsewhere" :key="t.id" class="other" @click="show(t)">{{ t.name }} <span class="muted small">{{ t.kind === 'film' ? 'Film' : 'Series' }}{{ t.year ? `, ${t.year}` : '' }}</span></button></template>
+          <button v-for="t in elsewhere" :key="t.id" class="other" @click="openTitle(t.id)">{{ t.name }} <span class="muted small">{{ t.kind === 'film' ? 'Film' : 'Series' }}{{ t.year ? `, ${t.year}` : '' }}</span></button></template>
         <p v-else-if="find.trim()" class="muted small">Not in the library, and nobody has starred it. Look for it in <a href="https://requests.example.com" target="_blank" rel="noopener">Seerr</a>; starred there, it shows up here within 15 minutes.</p>
       </div>
     </template>
-    <TitleSheet v-if="open" :key="open.id" :t="open" @close="close" @changed="load" />
   </main>
 </template>
 
@@ -95,9 +89,7 @@ a { color: var(--gold); }
 .grid { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(98px, 1fr)); gap: 1rem .7rem; }
 .grid li { min-width: 0; }
 .grid button { display: grid; gap: .35rem; width: 100%; padding: 0; border: 0; background: none; border-radius: 10px; text-align: left; align-content: start; }
-.pic { position: relative; display: block; } .pic.away :deep(img) { opacity: .5; }
-.pic b { position: absolute; top: .35rem; border-radius: 6px; padding: .05rem .4rem; font-size: .8rem; line-height: 1.4; }
-.passed { left: .35rem; background: var(--raised); color: var(--muted); } .star { left: .35rem; background: var(--gold); color: #241700; } .seen { right: .35rem; background: var(--yes); color: #06281a; }
+.away :deep(img) { opacity: .5; }
 .name { font-size: .85rem; font-weight: 600; line-height: 1.25; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .other { justify-self: stretch; text-align: left; border-radius: 12px; }
 </style>

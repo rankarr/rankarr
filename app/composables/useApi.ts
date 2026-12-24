@@ -53,6 +53,9 @@ export async function turnBack(what: 'undo' | 'redo', after: () => Promise<unkno
     say(name ? `${done}: ${name}` : `Nothing to ${what}.`, name ? () => turnBack(other, after) : undefined, word)
   } catch (e) { say((e as Error).message) }
 }
+// The window of one title (TitlePopup), from any poster; what is done there counts up, for the page underneath to look again.
+export const openTitle = (id: number) => { useRouter().push({ query: { t: id } }) }
+export const useTitleChanged = () => useState('title-changed', () => 0)
 export const until = (at: number) => new Date(at).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })
 export const and = (names: string[]) => names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`
 export const facts = (c: Pick<Card, 'year' | 'kind' | 'minutes' | 'episodes' | 'rating'>) => [c.year, c.kind === 'film' ? c.minutes && `${c.minutes}\u00a0min` : c.episodes && `${c.episodes}\u00a0episodes`, c.rating && `★\u00a0${c.rating.toFixed(1)}`].filter(Boolean).join(' · ')

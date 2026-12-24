@@ -20,6 +20,7 @@ const waiting = computed(() => me.value ? me.value.reviews + Number(me.value.pic
   <main v-else-if="error" class="page"><h1>Up Next</h1><p>{{ error }}</p></main>
   <template v-else-if="me">
     <NuxtPage />
+    <TitlePopup />
     <nav aria-label="Pages">
       <NuxtLink to="/"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11h16v9H4zM8 11l2-7h7l-1 7M8 15h8" /></svg>Vote</NuxtLink>
       <NuxtLink to="/pick"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 14h4v6H4zM10 4h4v16h-4zM16 10h4v10h-4z" /></svg>Pick<i v-if="waiting" aria-label="picks waiting" /></NuxtLink>

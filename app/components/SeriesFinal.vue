@@ -34,8 +34,9 @@ function lockIn(a: Finalist) {
       <p class="small">Tap them in the order you'd want them. One is enough, the rest then share last place.</p>
       <TransitionGroup name="move" tag="ul" class="stack">
         <li v-for="c in shown" :key="c.id" class="title" :class="{ in: rank(c.id), out: no.includes(c.id) }">
+          <PosterImg :c="c" open />
           <button class="tap" :aria-pressed="!!rank(c.id)" :aria-label="`${c.name}${rank(c.id) ? `, your ${nth(rank(c.id))}` : ''}`" @click="tap(c.id)">
-            <PosterImg :c="c" /><span class="text"><strong>{{ c.name }}</strong><span class="muted small">{{ facts(c) }}</span>
+            <span class="text"><strong>{{ c.name }}</strong><span class="muted small">{{ facts(c) }}</span>
               <span class="muted small">From {{ and(c.from.map(f => `${f.who} (${nth(f.place)})`)) }}<template v-if="c.seenBy.length">. Seen by {{ and(c.seenBy) }}</template></span></span>
             <span class="number">{{ rank(c.id) || '' }}</span></button>
           <div v-if="more" class="buttons">
@@ -56,7 +57,7 @@ function lockIn(a: Finalist) {
       <h3>{{ r.waiting.length ? 'How it stands' : 'Everybody has voted' }}</h3>
       <div v-if="v.decides" class="choice stack" data-choice>
         <template v-if="best">
-          <div class="winner"><PosterImg :c="best" /><div><p class="tag gold">{{ nth(best.place + 1) }} of {{ placed.length }}</p><h3>{{ best.name }}</h3><p class="muted small">{{ facts(best) }}</p></div></div>
+          <div class="winner"><PosterImg :c="best" open /><div><p class="tag gold">{{ nth(best.place + 1) }} of {{ placed.length }}</p><h3>{{ best.name }}</h3><p class="muted small">{{ facts(best) }}</p></div></div>
           <div class="two"><button :class="{ main: !r.waiting.length }" :disabled="busy" :aria-label="`Lock in ${best.name}`" @click="lockIn(best)">Lock it in</button>
             <button :disabled="busy" :aria-label="`Skip ${best.name}`" @click="skipped = [...passed, best.id]">Skip</button></div>
         </template>
@@ -80,8 +81,8 @@ function lockIn(a: Finalist) {
 
 <style scoped>
 ul, ol { list-style: none; margin: 0; padding: 0; }
-.title { background: var(--raised); border: 2px solid transparent; border-radius: 12px; } .title.in { border-color: var(--yes); } .title.out .tap { opacity: .5; }
-.tap { width: 100%; display: grid; grid-template-columns: 52px minmax(0, 1fr) 2.2rem; gap: .8rem; align-items: center; text-align: left; border: 0; background: none; border-radius: 12px; padding: .5rem; font-weight: 400; }
+.title { display: grid; grid-template-columns: 60px minmax(0, 1fr); align-items: center; background: var(--raised); border: 2px solid transparent; border-radius: 12px; } .title > .poster { padding: .5rem 0 .5rem .5rem; } .title > .buttons, .title > .names { grid-column: 1 / -1; } .title.in { border-color: var(--yes); } .title.out .tap { opacity: .5; }
+.tap { width: 100%; min-height: 86px; display: grid; grid-template-columns: minmax(0, 1fr) 2.2rem; gap: .8rem; align-items: center; text-align: left; border: 0; background: none; border-radius: 12px; padding: .5rem; font-weight: 400; }
 .text { display: grid; gap: .1rem; line-height: 1.3; overflow-wrap: anywhere; }
 .number { width: 2.2rem; height: 2.2rem; border-radius: 50%; border: 2px dashed var(--line); display: grid; place-items: center; font-weight: 700; } .in .number { background: var(--yes); border: 0; color: #06281a; }
 .move-move { transition: transform .25s ease; }

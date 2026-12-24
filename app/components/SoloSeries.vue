@@ -10,13 +10,12 @@ async function look(e: Event) {
 }
 const start = (id: number) => { if (!now.value || confirm(`Stop ${now.value.name} and start this instead?`)) emit('act', { do: 'current', title: id }) }
 function pickOther() { if (other.value) start(other.value); other.value = '' }
-const more = ref<number | null>(null)
 </script>
 
 <template>
   <section class="stack" :data-style="q.style">
     <section v-if="now" class="panel now">
-      <PosterImg :c="now" />
+      <PosterImg :c="now" open />
       <div class="stack"><p class="tag gold">Watching now</p><h2>{{ now.name }}</h2><p class="muted small">{{ facts(now) }}</p>
         <div class="row"><button :disabled="busy" @click="emit('act', { do: 'finished', style: q.style })">Finished it</button><button class="plain" :disabled="busy" @click="emit('act', { do: 'dropped', style: q.style })">Drop it</button></div></div>
     </section>
@@ -24,10 +23,9 @@ const more = ref<number | null>(null)
     <h2>{{ now ? 'After that, your best' : 'Pick one to watch' }}</h2>
     <p v-if="!q.top.length" class="muted">Nothing starred here yet. <NuxtLink to="/swipe">Swipe some in.</NuxtLink></p>
     <ol class="stack"><li v-for="(c, i) in q.top" :key="c.id" class="panel one">
-      <PosterImg :c="c" />
+      <PosterImg :c="c" open />
       <div><h3>{{ i + 1 }}. {{ c.name }}</h3><p class="muted small">{{ facts(c) }}</p><p v-if="!c.onDisk"><span class="tag">not downloaded yet</span></p>
-        <button class="plain small about" :aria-expanded="more === c.id" @click="more = more === c.id ? null : c.id">{{ more === c.id ? 'Less' : 'About' }}</button></div>
-      <p v-if="more === c.id" class="small wide">{{ c.overview || 'No description.' }}</p>
+        <button class="plain small about" @click="openTitle(c.id)">About</button></div>
       <div class="buttons wide">
         <button class="main" :disabled="busy" @click="start(c.id)">Watch this</button>
         <button :disabled="busy" @click="emit('act', { do: 'rest', title: c.id })">Not now</button>
