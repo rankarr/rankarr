@@ -569,6 +569,7 @@ test('redo of your own: swipes, picks, not now, seen it and ratings, there and b
 })
 test('the circles: an emoji or letters of your own, else the first letter; a dot for whom a round waits', () => {
   const db = world(); const icon = (l: string) => L.listsOf(db, 'casey').find(x => x.id === l)!.icon; assert.deepEqual([icon('us'), icon('office')], ['U', 'O'])
+  assert.deepEqual(L.listsOf(db, 'casey').filter(l => l.own).map(l => l.id), ['casey'])
   P.ownerChanges(db, 'casey', 'us', { name: '❤️' }); assert.equal(icon('us'), '❤️'); P.ownerChanges(db, 'casey', 'us', { icon: '👨‍👩‍👧' }); assert.equal(icon('us'), '👨‍👩‍👧'); assert.throws(() => P.ownerChanges(db, 'casey', 'us', { icon: 'abc' }), refused(400)); P.ownerChanges(db, 'casey', 'us', { icon: '' }); assert.equal(icon('us'), '❤️')
   star(db, 'connie', 11); assert.deepEqual([L.view(db, 'us', 'connie').waiting.toSorted(), L.view(db, 'us', 'casey').waiting], [['office', 'students', 'us'], []])
   forward(db, 'us', 'connie'); assert.deepEqual([L.waitingFor(db, 'connie'), L.waitingFor(db, 'casey')], [['us', 'office', 'students'], ['us']])   // the final in Us now waits for both

@@ -22,7 +22,7 @@ const auto = (name: string) => [...new Intl.Segmenter('en').segment(name)][0]?.s
   <main class="page">
     <header><h1>Your groups</h1><p class="muted">You own these, so you say who is in them and what they vote on. "Circle" is what stands for the group on Vote: an emoji, or one or two letters.</p></header>
     <section v-for="l in s?.groups" :key="l.id" class="panel stack" :aria-label="l.id">
-      <form class="name" @submit.prevent="save(l.id, { name: l.name, icon: l.icon })"><label><span class="small muted">Circle</span><input v-model="l.icon" class="icon" maxlength="30" :placeholder="auto(l.name)" autocomplete="off"></label><label><span class="small muted">Name</span><input v-model="l.name" maxlength="30"></label><button :disabled="busy">Save</button></form>
+      <form :class="['name', { own: l.id === me!.id }]" @submit.prevent="save(l.id, { name: l.name, icon: l.icon })"><label v-if="l.id !== me!.id"><span class="small muted">Circle</span><input v-model="l.icon" class="icon" maxlength="30" :placeholder="auto(l.name)" autocomplete="off"></label><label><span class="small muted">Name</span><input v-model="l.name" maxlength="30"></label><button :disabled="busy">Save</button></form>
       <p class="small muted">Who is in it</p>
       <div class="row"><button v-for="p in s!.people" :key="p.id" class="yes" :aria-pressed="l.members.includes(p.id)" :disabled="busy || p.id === me!.id" @click="save(l.id, { members: flip(l.members, p.id) })">{{ p.name }}</button></div>
       <template v-for="(label, kind) in ({ series: 'Series they vote on', film: 'Films they vote on' } as const)" :key="kind">
@@ -36,5 +36,5 @@ const auto = (name: string) => [...new Intl.Segmenter('en').segment(name)][0]?.s
 
 <style scoped>
 .icon { text-align: center; padding-inline: .3rem; }
-.name { display: grid; grid-template-columns: 4rem minmax(0, 1fr) auto; gap: .6rem; align-items: end; }
+.name { display: grid; grid-template-columns: 4rem minmax(0, 1fr) auto; gap: .6rem; align-items: end; } .own { grid-template-columns: minmax(0, 1fr) auto; }
 </style>

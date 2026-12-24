@@ -12,7 +12,7 @@ export type Queue = ListView['queues'][number]
 export type Round = NonNullable<Queue['round']>
 export type Finalist = Round['field'][number]
 export interface Me {
-  id: string, name: string, owns: boolean, lists: { id: string, name: string, icon: string }[], redo: boolean,
+  id: string, name: string, owns: boolean, lists: { id: string, name: string, icon: string, own: boolean }[], redo: boolean,
   reviews: number, pick: Record<Kind, boolean>,
   failed: { id: number, kind: string, name: string }[], synced: number, pushKey: string | null
 }

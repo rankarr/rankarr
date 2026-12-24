@@ -35,7 +35,7 @@ const lined = async (p) => {
 }
 // Vote shows one section at a time.
 const see = async (p, section, kind) => { await p.getByRole('tablist', { name: 'Sections' }).getByRole('tab', { name: section }).click(); if (kind) await p.getByRole('tablist', { name: 'Kind of film' }).getByRole('tab', { name: kind }).click() }
-const step = async (n, f) => { await f(); console.log('ok  ', n) }
+const step = async (n, f) => { const t = Date.now(); await f(); console.log('ok  ', n, `(${((Date.now() - t) / 1000).toFixed(1)} s)`) }
 
 const casey = await as('casey')
 await step('an unknown email is told so', async () => { const p = await as('connie'); await p.getByText('does not know this email address').waitFor() })
@@ -102,7 +102,23 @@ step('notifications: turned on, encrypted, sent, shown, and a tap opens the grou
   await sw.evaluate(async () => { const [n] = await registration.getNotifications(); dispatchEvent(new NotificationEvent('notificationclick', { notification: n })) })
   await p.getByText('Your order: anime').waitFor(); assert.equal(await sw.evaluate(async () => (await registration.getNotifications()).length), 0)
   await nav(p, 'Vote'); await p.getByRole('button', { name: 'Turn off' }).click(); await p.getByText('Notifications are off here.').waitFor()
+  const bell = p.getByRole('button', { name: 'Notifications are off' }); await bell.click(); await on.first().waitFor(); await p.getByRole('region', { name: 'Notifications' }).getByRole('button', { name: 'Not now' }).click(); await bell.waitFor()   // the offer comes back when asked for
   await p.goto(`${base}/?list=office`); await p.getByRole('heading', { name: 'Office' }).waitFor()
+}),
+step('notifications: blocked by the phone, the bell says what to do and the admin page knows', async () => {
+  const p = await as('connie'); await p.addInitScript(() => { Object.defineProperty(Notification, 'permission', { get: () => 'denied' }) })
+  const told = p.waitForRequest(r => r.url().endsWith('/api/phone') && r.postData()?.includes('blocked by the phone')); await p.reload(); await told
+  await p.getByRole('button', { name: 'Notifications are off' }).click(); await p.getByText('Hold the Up Next icon').waitFor(); await shot(p, 'notify-blocked')
+  await p.getByRole('button', { name: 'Close' }).click(); await p.getByText('This phone blocks notifications for Up Next.').waitFor(); await p.context().close()
+}),
+step('long names stay on the screen, nine groups get arrows', async () => {
+  // Long names, and nine groups: a long name gives way first; what still doesn't fit is behind an arrow.
+  const p = await as('casey'); let names = ['❤️', 'Cliffhanger', 'Matinee', 'Test']; const row = p.getByRole('tablist', { name: 'Lists' }).locator('.groups'); const arrow = s => p.locator(`.arrow.${s}`)
+  await p.route('**/api/me', async (r) => { const got = await (await r.fetch()).json(); const own = got.lists.find(l => l.own); const l = got.lists.filter(l => !l.own); await r.fulfill({ json: { ...got, lists: [own, ...names.map((name, i) => ({ id: l[i]?.id ?? `more-${i}`, name, icon: [...name][0], own: false }))] } }) })
+  const fits = () => row.evaluate(e => e.scrollWidth <= e.clientWidth + 1 && [...e.children].at(-1).getBoundingClientRect().right <= innerWidth - 15)
+  for (const w of [320, 360, 390, 412]) { await p.setViewportSize({ width: w, height: 800 }); await p.goto(`${base}/?list=office`); await p.getByRole('heading', { name: 'Office' }).waitFor({ state: 'attached' }); await p.waitForTimeout(200); assert.ok(await fits(), `five at ${w}`); assert.ok(!await arrow('left').isVisible() && !await arrow('right').isVisible()); if (w === 360) await shot(p, 'groups-long') }
+  names = [...names, 'Film Club', 'Sunday lunch', 'Horror nights', 'Mum and Dad', 'Neighbours']; await p.reload(); await arrow('right').waitFor(); assert.ok(!await arrow('left').isVisible()); await shot(p, 'groups-nine')
+  await arrow('right').click(); await arrow('left').waitFor(); await p.waitForTimeout(500); await shot(p, 'groups-nine-middle'); await row.evaluate(e => e.scrollTo(9999, 0)); await arrow('right').waitFor({ state: 'hidden' }); await p.context().close()
 }),
 ])
 beside.catch(() => {})   // reported at the end
@@ -284,12 +300,12 @@ await step('notifications: a phone that doesn\'t answer says so, and the admin p
   await p.getByRole('button', { name: 'Turn on' }).click(); await p.getByText('It stopped at signing up with the push service').waitFor(); await p.context().close()
   await adm.getByLabel('User name').fill('demo-admin'); await adm.getByLabel('Password').fill('demo'); await adm.getByRole('button', { name: 'Sign in' }).click(); await adm.locator('[data-person=alice]').getByText('AbortError: push service error').waitFor(); await shot(adm, 'admin-trouble')
 })
-await step('every group is a circle, the one you are on opens, and nothing scrolls', async () => {
+await step('your own list first, every group a circle, the one you are on opens, and nothing scrolls', async () => {
   await nav(casey, 'Vote'); const groups = casey.getByRole('tablist', { name: 'Lists' }); await groups.getByRole('tab', { name: 'Casey' }).click(); await casey.getByRole('tab', { name: 'Rewatch' }).waitFor()
-  assert.deepEqual((await groups.getByRole('tab').allInnerTexts()).map(t => t.trim()), ['U', 'O', 'S', 'Casey'])
+  assert.deepEqual((await groups.getByRole('tab').allInnerTexts()).map(t => t.trim()), ['', 'U', 'O', 'S'])
   for (const [w, both] of [[320, false], [360, true], [412, true]]) {
     await casey.setViewportSize({ width: w, height: 800 }); await casey.waitForTimeout(150)
-    for (const n of ['Lists', ...both ? ['Sections'] : []]) assert.ok(await casey.getByRole('tablist', { name: n }).evaluate(e => e.scrollWidth <= e.clientWidth + 1), `${n} at ${w}`)
+    for (const [n, e] of [['Lists', groups.locator('.groups')], ...both ? [['Sections', casey.getByRole('tablist', { name: 'Sections' })]] : []]) assert.ok(await e.evaluate(e => e.scrollWidth <= e.clientWidth + 1), `${n} at ${w}`)
   }
   await groups.getByRole('tab', { name: 'Office' }).click(); await casey.getByRole('heading', { name: 'Office' }).waitFor(); await casey.evaluate(() => scrollTo(0, 0)); await casey.waitForTimeout(300); await shot(casey, 'groups')
 })

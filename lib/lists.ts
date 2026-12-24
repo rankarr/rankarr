@@ -23,7 +23,7 @@ export function person(db: DB, id: string) {
 }
 export function listsOf(db: DB, who: string) {
   return all<{ id: string, name: string, icon: string | null }>(db, `SELECT l.id, l.name, l.icon FROM lists l JOIN members m ON m.list = l.id
-    WHERE m.person = ? ORDER BY l.sort`, who).map(l => ({ ...l, icon: l.icon || letters(l.name)[0]?.toUpperCase() || '?' }))
+    WHERE m.person = ? ORDER BY l.sort`, who).map(l => ({ ...l, own: l.id === who, icon: l.icon || letters(l.name)[0]?.toUpperCase() || '?' }))
 }
 // What looks like one letter to us can be several to a computer, an emoji above all.
 export const letters = (s: string) => [...new Intl.Segmenter('en').segment(s)].map(x => x.segment)

@@ -4,7 +4,7 @@ const chosen = useState('list', () => localStorage.getItem('list') ?? '')
 const route = useRoute()   // a notification opens its own group: /?list=office
 const show = useState('show', () => '')   // the section on screen; every start of the app begins with the first
 watch(() => route.query, (q) => { if (me.value!.lists.some(x => x.id === q.list)) { chosen.value = String(q.list); show.value = String(q.show ?? ''); navigateTo('/', { replace: true }) } }, { immediate: true })
-if (!me.value!.lists.some(l => l.id === chosen.value)) chosen.value = me.value!.lists[0]?.id ?? ''
+if (!me.value!.lists.some(l => l.id === chosen.value)) chosen.value = (me.value!.lists.find(l => !l.own) ?? me.value!.lists[0])?.id ?? ''
 const v = ref<ListView | null>(null)
 const busy = ref(false)
 
@@ -62,12 +62,10 @@ const leftOut = computed(() => v.value?.leftOut.filter(o => queue.value ? o.kind
 <template>
   <main class="page">
     <NotifyPanel at="top" />
-    <div class="groups" role="tablist" aria-label="Lists">
-      <button v-for="l in me!.lists" :key="l.id" role="tab" :aria-selected="l.id === chosen" :aria-label="waiting.includes(l.id) ? `${l.name}, waiting for you` : l.name" @click="chosen = l.id"><span>{{ l.id === chosen ? l.name : l.icon }}</span><i v-if="waiting.includes(l.id)" /></button>
-    </div>
+    <GroupPicker v-model="chosen" :waiting="waiting" />
     <template v-if="v">
       <h1 class="unseen">{{ v.name }}</h1>   <!-- the chosen button says it already -->
-      <p v-if="group" class="muted small with">{{ and(v.members) }}</p>
+      <div class="with"><p class="muted small">{{ group ? and(v.members) : 'Just you' }}</p><NotifyPanel at="bell" /></div>
       <div v-if="sections.length > 1" class="switch sections" role="tablist" aria-label="Sections">
         <button v-for="x in sections" :key="x.id" role="tab" :aria-selected="x.id === at" @click="show = x.id">{{ x.id === 'asian' ? 'Asian' : x.name }}<i v-if="x.dot" aria-label="your vote is missing" /></button>
       </div>
@@ -119,12 +117,7 @@ ol, ul { list-style: none; margin: 0; padding: 0; }
 a { color: var(--gold); }
 summary { cursor: pointer; padding: .5rem 0; } details li { flex-wrap: nowrap; padding: .4rem 0; border-bottom: 1px solid var(--line); } details button { flex: none; }
 .again { display: grid; grid-template-columns: 90px minmax(0, 1fr); gap: 1rem; align-items: start; } .start { justify-self: start; }
-/* Every group a circle, the one you are on opens to its name (owner, 2026-12-24: no scrolling, no second line). */
-.groups { display: flex; gap: .5rem; overflow-x: auto; scrollbar-width: none; }
-.groups button { position: relative; flex: none; width: 44px; height: 44px; min-height: 44px; padding: 0; border-radius: 22px; background: none; color: var(--muted); display: grid; place-items: center; }
-.groups [aria-selected="true"] { width: auto; min-width: 44px; max-width: 12rem; padding: 0 1rem; background: var(--text); border-color: var(--text); color: var(--ink); } .groups span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.groups i { position: absolute; top: -1px; right: -1px; width: 13px; height: 13px; border-radius: 50%; background: var(--gold); border: 2px solid var(--ink); }
-.with { margin-top: -.5rem; } .unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.with { margin-top: -.5rem; display: flex; justify-content: space-between; align-items: center; gap: .6rem; } .unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .sections { overflow-x: auto; scrollbar-width: none; } .sections button { white-space: nowrap; } @media (max-width: 420px) { .sections button { padding: .4rem .5rem; font-size: .9rem; } } .sections i { top: .3rem; right: .3rem; }
 .film-tonight { justify-self: start; text-align: left; }
 .tonight { display: grid; grid-template-columns: 110px 1fr; gap: 1rem; border: 1px solid #6b5220; }

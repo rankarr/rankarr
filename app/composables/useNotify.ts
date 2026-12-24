@@ -15,7 +15,12 @@ export async function checkNotify(key: string | null) {
   const state = useNotify()
   if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) { state.value = 'missing'; return }
   const r = await navigator.serviceWorker.register('/sw.js')
-  if (Notification.permission === 'denied') { state.value = 'blocked'; return }
+  if (Notification.permission === 'denied') {   // noted once, for the admin page: the person may only notice that nothing comes
+    state.value = 'blocked'
+    if (!localStorage.getItem('notify-blocked')) api('phone', { do: 'trouble', step: 'blocked by the phone' }).then(() => localStorage.setItem('notify-blocked', '1')).catch(() => {})
+    return
+  }
+  localStorage.removeItem('notify-blocked')
   let sub = await r.pushManager.getSubscription()
   if (!sub || !key || Notification.permission !== 'granted') { state.value = 'off'; return }
   if (!same(sub.options.applicationServerKey, toBytes(key))) { await sub.unsubscribe(); sub = await subscribe(await navigator.serviceWorker.ready, key) }
