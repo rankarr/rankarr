@@ -1,8 +1,9 @@
-import { all, one } from '../../lib/db.ts'
+import { all, one, run } from '../../lib/db.ts'
 import { ownedBy } from '../../lib/people.ts'
 import { pushKey } from '../../lib/phones.ts'
 import { canRedo, isSettled, listsOf, person, rankings, reviewsOf } from '../../lib/lists.ts'
-export default route(({ db, who }) => {
+export default route(({ db, who, event }) => {
+  if (getQuery(event).look) run(db, "INSERT OR REPLACE INTO meta VALUES ('look', ?)", String(Date.now()))   // just come to the app: the worker looks at Seerr's stars now
   // Only the top 5 asks for attention; carrying on past it is up to you.
   const waiting = (kind: 'film' | 'series') => rankings(db, who, kind).some(f => f.r.ask && !isSettled(f.r))
   return {

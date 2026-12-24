@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { open, all, one, run } from '../lib/db.ts'
 import * as L from '../lib/lists.ts'
 import { airingOf, isNewSeason, jellyfin, seerr, styleOf } from '../worker/apps.ts'
-import { sync } from '../worker/sync.ts'
+import { starNews, sync } from '../worker/sync.ts'
 import { doTasks } from '../worker/tasks.ts'
 import { fakes, type Made } from './fakes.ts'
 
@@ -40,6 +40,13 @@ test('a star goes to Seerr as that person, survives a read, and undo removes it'
   L.undo(db, 'alice'); await work(); assert.equal(f.stars.get('alice')!.length, 0)
   f.stars.set('jude', [f.items[1]!.m]); await read(); assert.ok(one(db, "SELECT 1 FROM stars WHERE person = 'jude'"))
   f.stars.set('jude', []); await new Promise(r => setTimeout(r, 5)); await read(); assert.ok(!one(db, "SELECT 1 FROM stars WHERE person = 'jude'"))
+})
+test('a star given or taken in Seerr is news until it has been read; one given here is not', async (t) => {
+  const { f, db, sr, id, read, work } = await world(t); await read(); const news = () => starNews(db, sr); assert.equal(await news(), null)
+  f.stars.set('connie', [film('Elsewhere', 9)]); assert.equal(await news(), 'connie film 9 true'); await read(); assert.equal(await news(), null)
+  f.stars.set('connie', []); assert.equal(await news(), 'connie film 9 false'); await new Promise(r => setTimeout(r, 5)); await read(); assert.equal(await news(), null)
+  L.swipe(db, 'casey', id(1), 'new', 'right'); assert.equal(await news(), null); await work(); assert.equal(await news(), null)
+  L.swipe(db, 'casey', id(2), 'new', 'right'); await work(''); assert.equal(await news(), null)   // writing is off: it stays here
 })
 test('seen it marks only that person\'s missing episodes, and undo restores exactly those and the place', async (t) => {
   const { f, db, id, read, work } = await world(t)

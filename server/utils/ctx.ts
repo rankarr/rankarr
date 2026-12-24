@@ -1,6 +1,6 @@
 import type { H3Event } from 'h3'
 import { createRemoteJWKSet, jwtVerify } from 'jose'
-import { one, open, plainEmail, type DB } from '../../lib/db.ts'
+import { one, open, plainEmail, run, type DB } from '../../lib/db.ts'
 import { Refused } from '../../lib/lists.ts'
 
 const E = process.env
@@ -31,11 +31,15 @@ export async function signedIn(event: H3Event): Promise<string> {
   return who.id as string
 }
 
+// Somebody has Up Next open: only then does the worker look at Seerr's stars every few seconds. Written down twice a minute at most.
+let noted = 0
+function inUse(db: DB) { if (Date.now() - noted > 30_000) { noted = Date.now(); run(db, "INSERT OR REPLACE INTO meta VALUES ('open', ?)", String(noted)) } }
+
 // Every API route: who is asking, the database, and refusals as proper answers.
 export function route<T>(fn: (c: { db: DB, who: string, event: H3Event, body: any }) => T | Promise<T>) {
   return defineEventHandler(async (event) => {
     const body = event.method === 'GET' ? undefined : await readBody(event)
-    try { return await fn({ db: useDb(), who: event.context.who as string, event, body: body && typeof body === 'object' ? body : {} }) }
+    try { inUse(useDb()); return await fn({ db: useDb(), who: event.context.who as string, event, body: body && typeof body === 'object' ? body : {} }) }
     catch (e) { if (e instanceof Refused) throw createError({ statusCode: e.code, message: e.message }); throw e }
   })
 }

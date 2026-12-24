@@ -46,7 +46,8 @@ export async function api<T = unknown>(path: string, body?: object): Promise<T> 
 }
 
 export const useMe = () => useState<Me | null>('me', () => null)
-export async function refreshMe() { useMe().value = await api<Me>('me') }
+// look: this person has just come to the app, maybe from Seerr, so the worker looks at the stars there now.
+export async function refreshMe(look = false) { useMe().value = await api<Me>(look ? 'me?look=1' : 'me') }
 // Your own last action the other way round, and back again for as long as nothing new is done. offer: the message has a button for the
 // way back; not on a page that has its own Undo and Redo.
 export async function turnBack(what: 'undo' | 'redo', after: () => Promise<unknown>, offer = false) {

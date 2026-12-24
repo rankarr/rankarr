@@ -45,6 +45,23 @@ function busy(db: DB, who: string, title: number, kinds: string[], since: number
     AND (state IN ('waiting', 'dry') OR finished >= ?)`, who, title, ...kinds, since)
 }
 
+// Seerr sends no message when somebody stars something (its notifications are for requests and issues, read in 3.5.2), so the worker
+// looks every few seconds: a handful of small questions. What differs from here, or null; the read that follows sorts it out.
+export async function starNews(db: DB, sr: Seerr): Promise<string | null> {
+  const began = Date.now(); const news: string[] = []
+  for (const u of await sr.users()) {
+    const who = u.name.toLowerCase()
+    if (!one(db, 'SELECT 1 FROM people WHERE id = ?', who)) continue
+    const theirs = new Set((await sr.stars(u.id)).map(s => `${s.kind} ${s.tmdb}`))
+    const ours = new Map(all(db, 'SELECT t.id, t.kind, t.tmdb FROM stars s JOIN titles t ON t.id = s.title WHERE s.person = ? AND t.tmdb IS NOT NULL', who).map(t => [`${t.kind} ${t.tmdb}`, t.id as number]))
+    for (const s of new Set([...theirs, ...ours.keys()])) if (theirs.has(s) !== ours.has(s)) {
+      const [kind, tmdb] = s.split(' ') as [string, string]; const id = ours.get(s) ?? one(db, 'SELECT id FROM titles WHERE kind = ? AND tmdb = ?', kind, Number(tmdb))?.id
+      if (!id || !busy(db, who, id, ['star', 'unstar'], began)) news.push(`${who} ${s} ${theirs.has(s)}`)
+    }
+  }
+  return news.length ? news.join() : null
+}
+
 export async function sync(db: DB, dir: string, jf: Jellyfin, sr: Seerr) {
   const began = Date.now()
   const people: string[] = all(db, 'SELECT id FROM people').map(p => p.id)

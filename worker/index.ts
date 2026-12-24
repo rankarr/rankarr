@@ -2,7 +2,7 @@
 import { createServer } from 'node:http'
 import { all, one, open } from '../lib/db.ts'
 import { jellyfin, seerr } from './apps.ts'
-import { sync } from './sync.ts'
+import { starNews, sync } from './sync.ts'
 import { doTasks } from './tasks.ts'
 import { moveOn } from '../lib/lists.ts'
 import { notify } from './notify.ts'
@@ -15,17 +15,33 @@ const jf = jellyfin(E.JELLYFIN_URL ?? 'http://172.28.0.20:8096', E.JELLYFIN_KEY 
 const sr = seerr(E.SEERR_URL ?? 'http://172.28.0.23:5055/api/v1', E.SEERR_KEY ?? '')
 const write = new Set((E.WRITE ?? '').split(',').map(s => s.trim()).filter(Boolean))   // e.g. "stars,seen"; empty: only reads
 const every = Number(E.SYNC_SECONDS ?? 900) * 1000
+const starsEvery = Number(E.STARS_SECONDS ?? 15) * 1000
 const log = (m: string) => console.log(new Date().toISOString().slice(0, 19).replace('T', ' '), m)
 
 let syncError: string | null = null
 let stop = false
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms))
 
+let reading = false; let readNow = () => {}
 async function syncLoop() {
   while (!stop) {
+    reading = true
     try { const r = await sync(db, dir, jf, sr); syncError = null; moveOn(db); log(`read: ${r.onDisk} titles on disk, ${r.stars} stars, ${r.missingPosters} posters missing, ${r.seconds} s`) }
     catch (e) { syncError = e instanceof Error ? e.message : String(e); log(`reading failed: ${syncError}`) }
-    await sleep(syncError ? Math.min(every, 60_000) : every)
+    reading = false
+    await Promise.race([sleep(syncError ? Math.min(every, 60_000) : every), new Promise<void>((r) => { readNow = r })])
+  }
+}
+// Something starred in Seerr itself: read everything at once. The same news only once, should a read not settle it. Seerr is asked
+// only while somebody has Up Next open (owner, 2026-12-24), and straight away when they open it.
+async function starLoop() {
+  let last: string | null = null; let asked = 0
+  while (!stop) {
+    await sleep(2000)
+    const [open, look] = ['open', 'look'].map(k => Number(one(db, 'SELECT value FROM meta WHERE key = ?', k)?.value ?? 0)) as [number, number]
+    if (Date.now() - Math.max(open, look) > 60_000 || (Date.now() - asked < starsEvery && look <= asked)) continue
+    asked = Date.now()
+    try { const news = await starNews(db, sr); if (!news) last = null; else if (news !== last && !reading) { last = news; readNow() } } catch { /* the read itself says what is wrong */ }
   }
 }
 async function taskLoop() {
@@ -58,4 +74,4 @@ createServer((req, res) => {
 }).listen(Number(E.PORT ?? 8080))
 for (const s of ['SIGTERM', 'SIGINT'] as const) process.on(s, () => { stop = true; db.close(); process.exit(0) })
 log(`started; writes: ${[...write].join(', ') || 'none (dry run)'}`)
-syncLoop(); taskLoop(); notifyLoop()
+syncLoop(); starLoop(); taskLoop(); notifyLoop()

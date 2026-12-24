@@ -13,10 +13,13 @@ const error = ref('')
 const route = useRoute(); const admin = computed(() => route.path.startsWith('/admin'))   // a page of its own, with its own sign-in
 onMounted(async () => {
   if (location.pathname.startsWith('/admin')) return
-  try { await refreshMe() } catch (e) { error.value = (e as Error).message; return }
+  try { await refreshMe(true) } catch (e) { error.value = (e as Error).message; return }
   navigator.serviceWorker?.addEventListener('message', (e) => { if (typeof e.data?.go === 'string' && e.data.go.startsWith('/')) navigateTo(e.data.go) })
   const clear = () => { if (!document.hidden) navigator.clearAppBadge?.().catch(() => {}) }
-  document.addEventListener('visibilitychange', clear); clear()
+  // Back from Seerr, say: the worker looks there as soon as somebody is here, so what is on the screen is asked for again a little later.
+  const library = useState<Title[] | null>('library', () => null)
+  const look = () => { if (document.hidden) return; useTitleChanged().value++; if (library.value) api<Title[]>('library').then((l) => { library.value = l }).catch(() => {}) }
+  document.addEventListener('visibilitychange', () => { clear(); if (!document.hidden) { refreshMe(true).catch(() => {}); setTimeout(look, 6000) } }); clear(); setTimeout(look, 6000)
   await checkNotify(me.value!.pushKey).catch(() => { useNotify().value = 'off' })
 })
 const waiting = computed(() => me.value ? me.value.reviews + Number(me.value.pick.film) + Number(me.value.pick.series) : 0)

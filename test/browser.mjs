@@ -135,7 +135,7 @@ step('notifications: blocked by the phone, the bell says what to do and the admi
 step('long names stay on the screen, nine groups get arrows', async () => {
   // Long names, and nine groups: a long name gives way first; what still doesn't fit is behind an arrow.
   const p = await as('casey'); let names = ['❤️', 'Cliffhanger', 'Matinee', 'Test']; const row = p.getByRole('tablist', { name: 'Lists' }).locator('.groups'); const arrow = s => p.locator(`.arrow.${s}`)
-  await p.route('**/api/me', async (r) => { const got = await (await r.fetch()).json(); const own = got.lists.find(l => l.own); const l = got.lists.filter(l => !l.own); await r.fulfill({ json: { ...got, lists: [own, ...names.map((name, i) => ({ id: l[i]?.id ?? `more-${i}`, name, icon: [...name][0], own: false }))] } }) })
+  await p.route('**/api/me*', async (r) => { const got = await (await r.fetch()).json(); const own = got.lists.find(l => l.own); const l = got.lists.filter(l => !l.own); await r.fulfill({ json: { ...got, lists: [own, ...names.map((name, i) => ({ id: l[i]?.id ?? `more-${i}`, name, icon: [...name][0], own: false }))] } }) })
   const fits = () => row.evaluate(e => e.scrollWidth <= e.clientWidth + 1 && [...e.children].at(-1).getBoundingClientRect().right <= innerWidth - 15)
   for (const w of [320, 360, 390, 412]) { await p.setViewportSize({ width: w, height: 800 }); await p.goto(`${base}/?list=office`); await p.getByRole('heading', { name: 'Office' }).waitFor({ state: 'attached' }); await p.waitForTimeout(200); assert.ok(await fits(), `five at ${w}`); assert.ok(!await arrow('left').isVisible() && !await arrow('right').isVisible()); if (w === 360) await shot(p, 'groups-long') }
   names = [...names, 'Film Club', 'Sunday lunch', 'Horror nights', 'Mum and Dad', 'Neighbours']; await p.reload(); await arrow('right').waitFor(); assert.ok(!await arrow('left').isVisible()); await shot(p, 'groups-nine')
@@ -352,6 +352,16 @@ await step('your own list first, every group a circle, the one you are on opens,
     for (const [n, e] of [['Lists', groups.locator('.groups')], ...both ? [['Kinds', casey.locator('.bar')]] : []]) assert.ok(await e.evaluate(e => e.scrollWidth <= e.clientWidth + 1), `${n} at ${w}`)
   }
   await groups.getByRole('tab', { name: 'Office' }).click(); await casey.getByRole('heading', { name: 'Office' }).waitFor(); await casey.evaluate(() => scrollTo(0, 0)); await casey.waitForTimeout(300); await shot(casey, 'groups')
+})
+await step('starred in Seerr with Up Next in the background: there a moment after coming back', async () => {
+  const p = await as('alice'); await nav(p, 'Browse'); await p.getByRole('tab', { name: 'Films' }).click(); await p.getByLabel('Search by name').fill('Hollow Sun'); const its = p.getByRole('button', { name: /^Hollow Sun, favourite/ })
+  await p.waitForTimeout(6500); assert.equal(await its.count(), 0)   // past the look after opening
+  // Seerr itself, as alice (person 4 there)
+  const seerr = (method, path, body) => fetch(`http://localhost:8091/api/v1/watchlist${path}`, { method, headers: { 'X-API-Key': 'sk', 'X-API-User': '4', 'Content-Type': 'application/json' }, body: body && JSON.stringify(body) }).then(r => r.status)
+  const id = 200   // the first of `elsewhere` in demo.ts
+  assert.equal(await seerr('POST', '', { tmdbId: id, mediaType: 'movie', title: 'Hollow Sun' }), 201)
+  const t = Date.now(); await p.evaluate(() => document.dispatchEvent(new Event('visibilitychange'))); await its.waitFor({ timeout: 9000 }); console.log('       there after', Date.now() - t, 'ms')
+  assert.equal(await seerr('DELETE', `/${id}`), 204); await p.context().close()
 })
 await step('Pick and Swipe fit one screen: the buttons are there without scrolling, the boxes are equally long', async () => {
   await Promise.all([[360, 620], [390, 664], [412, 780], [320, 568]].map(async ([w, h]) => {
