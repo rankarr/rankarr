@@ -12,6 +12,7 @@ export const SKIP_DAYS = 3
 export const NOES = 3
 export const EXTRA = 4         // titles in a final: one for each person, and this many more (owner, 2026-12-24)
 export const TOP = 5
+const LOW = 4                  // rated this or less: they didn't like it
 export const SHORT = 20        // favourites of one type that somebody ranks at a time; the rest wait in the backlog
 export const MOVE = 3          // how many of them change places with the backlog
 export const MOVE_DAYS = 7     // how long after the last time, and after the top 5 was last settled
@@ -83,7 +84,8 @@ const fits = (style: string | null, takes: Style[]) => style === null || takes.i
 
 // ---------------------------------------------------------------- stars and seen
 const starred = (db: DB, who: string, id: number) => !!one(db, 'SELECT 1 FROM stars WHERE person = ? AND title = ?', who, id)
-const SEEN = 's.watched >= s.total AND s.total > 0'
+// All of it, and no new season since.
+const SEEN = '(s.watched >= s.total AND s.total > 0 AND NOT EXISTS (SELECT 1 FROM sequels q WHERE q.person = s.person AND q.title = s.title))'
 
 function task(db: DB, kind: string, who: string, id: number, ref: number | null = null) {
   return Number(run(db, 'INSERT INTO tasks (kind, person, title, ref, at) VALUES (?, ?, ?, ?, ?)', kind, who, id, ref, Date.now()).lastInsertRowid)
@@ -113,8 +115,14 @@ function markSeen(db: DB, who: string, id: number, ops?: Op[]) {
   const was = one(db, 'SELECT watched, total FROM seen WHERE person = ? AND title = ?', who, id)
   const total = title(db, id).episodes || 1
   run(db, 'INSERT OR REPLACE INTO seen VALUES (?, ?, ?, ?, ?)', who, id, total, total, Date.now())
+  const had = hadOf(db, who, id); setHad(db, who, id, null)
   const ref = task(db, 'seen', who, id)
-  ops?.push({ t: 'seen', title: id, watched: was?.watched ?? null, total: was?.total ?? null, ref })
+  ops?.push({ t: 'seen', title: id, watched: was?.watched ?? null, total: was?.total ?? null, had, ref })
+}
+const hadOf = (db: DB, who: string, id: number) => (one(db, 'SELECT had FROM sequels WHERE person = ? AND title = ?', who, id)?.had ?? null) as number | null
+function setHad(db: DB, who: string, id: number, had: number | null, now = Date.now()) {
+  if (had === null) run(db, 'DELETE FROM sequels WHERE person = ? AND title = ?', who, id)
+  else run(db, 'INSERT OR IGNORE INTO sequels VALUES (?, ?, ?, ?)', who, id, had, now)
 }
 
 // Takes back a "Seen it" that was given in Up Next, whenever that was. A mark from Jellyfin itself is Jellyfin's.
@@ -128,6 +136,7 @@ function unmark(db: DB, who: string, id: number) {
   const was = all(db, 'SELECT ops FROM undo WHERE person = ? ORDER BY id DESC', who).flatMap(u => JSON.parse(u.ops) as Op[]).find(o => o.t === 'seen' && o.ref === ref)
   if (was?.t === 'seen' && was.watched !== null) run(db, 'INSERT OR REPLACE INTO seen VALUES (?, ?, ?, ?, ?)', who, id, was.watched, was.total, Date.now())
   else run(db, 'DELETE FROM seen WHERE person = ? AND title = ?', who, id)
+  if (was?.t === 'seen') setHad(db, who, id, was.had ?? null)
   task(db, 'unseen', who, id, ref)
   run(db, 'DELETE FROM redo WHERE person = ?', who)
 }
@@ -182,13 +191,33 @@ function finishedOf(db: DB, who: string): number[] {
 }
 // The worker calls this, once, when the last episode is out (owner, 2026-12-24).
 export function finishedAiring(db: DB, id: number, now = Date.now()) {
-  const t = title(db, id)
-  for (const { person: who } of all(db, 'SELECT person FROM stars WHERE title = ?', id)) {
-    if (!favourites(db, who, t.kind, partOf(t)).includes(id)) continue   // seen it, or put away for now
-    run(db, 'INSERT OR REPLACE INTO finished VALUES (?, ?, ?)', who, id, now)
-    bring(db, who, t.kind, partOf(t), [id], 'in')
-  }
+  for (const { person: who } of all(db, 'SELECT person FROM stars WHERE title = ?', id)) askPlace(db, who, id, now)
 }
+function askPlace(db: DB, who: string, id: number, now: number) {
+  const t = title(db, id)
+  if (!favourites(db, who, t.kind, partOf(t)).includes(id)) return   // seen it, or put away for now
+  run(db, 'INSERT OR REPLACE INTO finished VALUES (?, ?, ?)', who, id, now)
+  bring(db, who, t.kind, partOf(t), [id], 'in')
+}
+// A new season is out (owner, 2026-12-24): whoever had seen everything has it back as a favourite, and its place is the first question
+// in Pick; for anime once it has finished airing. "Done with it" was about what there was, so it comes back for them too; a rating
+// of 4 or less was about the series. Called by the worker, with the person when it is their new episodes on disk that gave it away.
+export function newSeason(db: DB, id: number, them?: { who: string, had: number }[], now = Date.now()) {
+  tx(db, () => {
+    const airs = airing(db, id)
+    for (const { who, had } of them ?? all<{ who: string, had: number }>(db, `SELECT s.person who, s.total had FROM seen s WHERE s.title = ? AND ${SEEN}`, id)) {
+      if (hadOf(db, who, id) !== null || (one(db, 'SELECT score FROM ratings WHERE person = ? AND title = ?', who, id)?.score ?? 10) <= LOW) continue
+      setHad(db, who, id, had, now); setRest(db, who, id, null); setStar(db, who, id, true); setDeck(db, who, id, 'keep')
+      if (!airs) askPlace(db, who, id, now)
+    }
+  })
+}
+// The worker again: they have seen the new season too.
+export function caughtUp(db: DB, who: string, id: number, watched: number, total: number) {
+  const had = hadOf(db, who, id)
+  if (had !== null && total > had && watched >= total) setHad(db, who, id, null)
+}
+export const isSequel = (db: DB, who: string, id: number) => hadOf(db, who, id) !== null
 export const justFinished = (db: DB, who: string, pool?: number[]) => finishedOf(db, who).filter(id => !pool || pool.includes(id))
 // The wanted ones come before everything else in the best guess, and are what is asked about first.
 function rankPool(db: DB, who: string, pool: number[], want = TOP): Ranking {
@@ -217,7 +246,7 @@ function weights(db: DB, who: string, kind: Kind, only: Style[]) {
 function recommends(db: DB, who: string, kind: Kind, only: Style[]): Map<number, number> {
   return new Map(all(db, `SELECT t.id, t.style, d.choice, r.score FROM seen s JOIN titles t ON t.id = s.title
     LEFT JOIN deck d ON d.person = s.person AND d.title = t.id LEFT JOIN ratings r ON r.person = s.person AND r.title = t.id
-    WHERE s.person = ? AND t.kind = ? AND ${SEEN}`, who, kind).filter(t => fits(t.style, only) && (t.choice === 'rewatch' || t.score === null || t.score > 4))
+    WHERE s.person = ? AND t.kind = ? AND ${SEEN}`, who, kind).filter(t => fits(t.style, only) && (t.choice === 'rewatch' || t.score === null || t.score > LOW))
     .map(t => [t.id as number, t.choice === 'rewatch' ? 1 : t.score === null ? 0.75 : t.score / 10]))
 }
 // Seen by somebody in the group who doesn't want to sit through it again, now or ever: not for that group.
@@ -288,7 +317,7 @@ export function cameUp(db: DB, who: string, pool: number[]): number[] {
   const fresh = new Set(ids(all(db, "SELECT title AS id FROM shortlist WHERE person = ? AND state = 'new'", who)))
   return pool.filter(id => fresh.has(id) && !known.has(id))
 }
-// What a person ranks: each part (anime, live action...) by itself, if one of their lists watches it.
+// What a person ranks: each part (anime, English...) by itself, if one of their lists watches it.
 export function rankings(db: DB, who: string, kind: Kind): { part: Part, lists: string[], r: Ranking, want: number, backlog: number[], untried: number }[] {
   const lists = listsOf(db, who).map(l => ({ name: l.name, parts: partsOf(db, l.id, kind) }))
   return PARTS[kind].map(p => ({ p, lists: lists.filter(l => l.parts.includes(p)).map(l => l.name) })).filter(f => f.lists.length).map(({ p, lists }) => {
@@ -450,6 +479,23 @@ export function act(db: DB, who: string, id: number, what: typeof ACTS[number], 
     return (one(db, 'SELECT until FROM rests WHERE person = ? AND title = ? AND until > ?', who, id, Date.now())?.until ?? null) as number | null
   })
 }
+// "Wrong type?" (owner, 2026-12-24): what Seerr's language and keywords say isn't always right. The worker only fills in a type that is
+// still empty, so what somebody chose here stays. It counts for everybody: the groups vote by type.
+export function setType(db: DB, who: string, id: number, part: unknown) {
+  tx(db, () => {
+    const t = title(db, id); const styles = PARTS[t.kind as Kind].find(p => p.id === part)?.styles
+    if (!styles) throw new Refused('Choose a type.')
+    if (styles.includes(t.style)) return
+    if (queued(db, id)) throw new Refused(`${t.name} is in a group's queue. Take it out there first.`, 409)
+    const ops: Op[] = []; restyle(db, id, styles.at(-1)!, ops); saveUndo(db, who, t.name, ops)   // films: of Asian and western, the second
+  })
+}
+const queued = (db: DB, id: number) => !!one(db, 'SELECT 1 FROM queue WHERE title = ?', id)
+function restyle(db: DB, id: number, style: Style | null, ops: Op[]) {
+  const was = one(db, 'SELECT style FROM titles WHERE id = ?', id)!.style as Style | null
+  run(db, 'UPDATE titles SET style = ?, airing = NULL, air_at = NULL WHERE id = ?', style, id)   // only anime airs; the worker looks again at its next read
+  ops.push({ t: 'style', title: id, style: was })
+}
 function setRest(db: DB, who: string, id: number, rest: { until: number, times: number } | null, ops?: Op[]) {
   const was = one<{ until: number, times: number }>(db, 'SELECT until, times FROM rests WHERE person = ? AND title = ?', who, id) ?? null
   if (!was && !rest) return
@@ -473,6 +519,7 @@ export function library(db: DB, who: string) {
   const choice = mine<string>('SELECT title, choice v FROM deck WHERE person = ?'); const score = mine<number>('SELECT title, score v FROM ratings WHERE person = ?')
   const partway = mine<number>(`SELECT title, 1 v FROM seen s WHERE person = ? AND watched > 0 AND NOT (${SEEN})`)
   const last = mine<string>("SELECT title, kind v, MAX(id) FROM tasks WHERE person = ? AND kind IN ('seen', 'unseen') GROUP BY title")
+  const sequels = mine<number>('SELECT title, had v FROM sequels WHERE person = ?')
   const rests = mine<number>(`SELECT title, until v FROM rests WHERE person = ? AND until > ${Date.now()}`)
   const known = new Set(factsOf(db, who).flat())
   const place = new Map<number, number>(); const backlog = new Set<number>(); const wants = wantedOf(db, who)
@@ -490,6 +537,7 @@ export function library(db: DB, who: string) {
       part: (PARTS[t.kind as Kind].find(p => p.styles.includes(t.style))?.id ?? null) as Part | null, overview: t.overview as string | null,
       star: stars1.includes(who), passed: !!c && !s.includes(who) && !stars1.includes(who),   // swiped left, or taken off the favourites
       stars: people(stars1), seen: s.includes(who), seenBy: people(s), partway: partway.has(t.id),
+      sequel: sequels.has(t.id) ? (t.on_disk && (t.episodes ?? 0) > sequels.get(t.id)! ? 'here' : 'out') as 'here' | 'out' : null,   // a new season: on disk or not yet
       canUnsee: last.get(t.id) === 'seen',      // marked in Up Next, so it can be taken back here
       shelf: (c === 'rewatch' || c === 'done' ? c : null) as 'rewatch' | 'done' | null, rewatch: people(rewatch.get(t.id)), score: score.get(t.id) ?? null, rest: rests.get(t.id) ?? null,
       ranked: known.has(t.id), want: wants.includes(t.id), place: place.get(t.id) ?? null, backlog: backlog.has(t.id),
@@ -511,9 +559,10 @@ export function fancy(db: DB, who: string, kind: Kind) {   // for each type apar
 // ---------------------------------------------------------------- undo
 type Op =
   | { t: 'star', title: number, on: boolean }
+  | { t: 'style', title: number, style: Style | null }
   | { t: 'deck', title: number, choice: string | null }
   | { t: 'rating', title: number, score: number | null }
-  | { t: 'seen', title: number, watched: number | null, total: number | null, ref: number }
+  | { t: 'seen', title: number, watched: number | null, total: number | null, had?: number | null, ref: number }
   | { t: 'facts', del: number[], add: number[][] }
   | { t: 'short', title: number, state: string | null, at: number | null }
   | { t: 'later', pairs: number[][] }
@@ -537,6 +586,7 @@ function putBack(db: DB, who: string, ops: Op[]): Op[] {
   for (const o of ops.toReversed()) {
     if (o.t === 'star') setStar(db, who, o.title, o.on, back)
     else if (o.t === 'deck') setDeck(db, who, o.title, o.choice, back)
+    else if (o.t === 'style') { if (!queued(db, o.title)) restyle(db, o.title, o.style, back) }   // in a queue by now: it stays what it is there
     else if (o.t === 'rating') {
       back.push({ t: 'rating', title: o.title, score: one(db, 'SELECT score FROM ratings WHERE person = ? AND title = ?', who, o.title)?.score ?? null })
       if (o.score === null) run(db, 'DELETE FROM ratings WHERE person = ? AND title = ?', who, o.title)
@@ -545,6 +595,7 @@ function putBack(db: DB, who: string, ops: Op[]): Op[] {
     else if (o.t === 'seen') {
       if (o.watched === null) run(db, 'DELETE FROM seen WHERE person = ? AND title = ?', who, o.title)
       else run(db, 'INSERT OR REPLACE INTO seen VALUES (?, ?, ?, ?, ?)', who, o.title, o.watched, o.total, Date.now())
+      setHad(db, who, o.title, o.had ?? null)
       task(db, 'unseen', who, o.title, o.ref); back.push({ t: 'see', title: o.title })
     } else if (o.t === 'short') {
       const was = one(db, 'SELECT state, at FROM shortlist WHERE person = ? AND title = ?', who, o.title)
@@ -632,10 +683,10 @@ export function card(db: DB, id: number, who?: string) {
       WHERE f.title = ? AND (s.person IS NULL OR NOT (${SEEN})) AND NOT EXISTS (SELECT 1 FROM rests r WHERE r.person = f.person AND r.title = f.title AND r.until > ?) ORDER BY p.sort`, id, Date.now()).map(r => r.name as string),
     seenBy: all(db, `SELECT p.name, r.score FROM seen s JOIN people p ON p.id = s.person LEFT JOIN ratings r ON r.person = s.person AND r.title = s.title
       WHERE s.title = ? AND ${SEEN} ORDER BY p.sort`, id).map(r => (r.score ? `${r.name} (${r.score}/10)` : r.name) as string),
-    partway: !!mine && mine.watched > 0 && mine.watched < mine.total,
+    partway: !!mine && mine.watched > 0 && !(who && seenBy(db, id).includes(who)),
     // yours to say "Not now" to: a favourite, or something you have seen
     own: !!who && (seenBy(db, id).includes(who) || (starred(db, who, id) && !one(db, 'SELECT 1 FROM rests WHERE person = ? AND title = ? AND until > ?', who, id, Date.now()))),
-    seen: !!mine && mine.total > 0 && mine.watched >= mine.total, canUnsee: !!who && marked(db, who, id) !== null,
+    seen: !!who && seenBy(db, id).includes(who), canUnsee: !!who && marked(db, who, id) !== null,
     score: who ? (one(db, 'SELECT score FROM ratings WHERE person = ? AND title = ?', who, id)?.score ?? null) as number | null : null,
   }
 }

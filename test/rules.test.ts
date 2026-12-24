@@ -453,6 +453,25 @@ test('still airing: a favourite with a place, but in no vote; finished: its plac
   L.moveOn(db); assert.deepEqual(all(db, 'SELECT person FROM finished').map(r => r.person), ['connie']); L.act(db, 'casey', 12, 'rank'); assert.deepEqual(L.justFinished(db, 'casey'), [])   // ranked again by hand is no news
   assert.ok(L.candidates(db, 'us', 'casey', 'anime').includes(12))
 })
+test('wrong type: chosen by hand, for everybody, and it can be undone; not while it is in a queue', () => {
+  const db = world(); star(db, 'casey', 11, 12, 13); star(db, 'connie', 12); rankAll(db, 'casey', 'series'); run(db, 'UPDATE titles SET airing = 1 WHERE id = 12')
+  const of = (id: number) => { const t = one(db, 'SELECT style, airing FROM titles WHERE id = ?', id)!; return [t.style, t.airing] }; const before = JSON.stringify(all(db, 'SELECT * FROM facts'))
+  L.setType(db, 'connie', 12, 'western'); assert.deepEqual(of(12), ['western', null]); assert.ok(L.candidates(db, 'us', 'connie', 'western').includes(12)); assert.ok(!L.groupOrder(db, 'us', 'series', 'anime').includes(12)); assert.equal(L.library(db, 'casey').find(t => t.id === 12)!.part, 'western')
+  assert.equal(L.undo(db, 'connie'), one(db, 'SELECT name FROM titles WHERE id = 12')!.name); assert.equal(of(12)[0], 'anime'); assert.equal(JSON.stringify(all(db, 'SELECT * FROM facts')), before); L.redo(db, 'connie'); assert.equal(of(12)[0], 'western')
+  assert.throws(() => L.setType(db, 'casey', 12, 'live'), refused(400)); assert.throws(() => L.setType(db, 'casey', 12, 'x'), refused(400))
+  L.setCurrent(db, 'us', 'casey', 12); assert.throws(() => L.setType(db, 'casey', 12, 'anime'), refused(409)); L.undo(db, 'connie'); assert.equal(of(12)[0], 'western')
+  const film = one(db, "SELECT id FROM titles WHERE kind = 'film' AND style = 'anime'")?.id ?? 1; run(db, "UPDATE titles SET style = 'anime' WHERE id = ?", film); L.setType(db, 'casey', film, 'live'); assert.equal(of(film)[0], 'western')
+  run(db, "UPDATE titles SET style = 'asian' WHERE id = ?", film); L.setType(db, 'casey', film, 'live'); assert.equal(of(film)[0], 'asian')   // the same list already
+})
+test('a new season: back for whoever had seen it all, not for who disliked it; seen again, and undone', () => {
+  const db = world(); star(db, 'casey', 11, 13); for (const p of ['casey', 'connie', 'alice']) L.act(db, p, 12, 'seen'); L.act(db, 'casey', 12, 'done'); L.act(db, 'connie', 12, 'rewatch'); L.act(db, 'alice', 12, 'rate', 3); rankAll(db, 'casey', 'series')
+  L.newSeason(db, 12); const of = (p: string) => { const x = L.library(db, p).find(x => x.id === 12)!; return [x.star, x.seen, x.shelf, !!x.sequel] }
+  assert.deepEqual(['casey', 'connie', 'alice', 'jude'].map(of), [[true, false, null, true], [true, false, null, true], [false, true, null, false], [false, false, null, false]])
+  const c = L.card(db, 12, 'casey'); assert.deepEqual([c.seen, c.partway, c.seenBy], [false, true, ['Alice (3/10)']]); assert.ok(L.toPick(db, 'casey', 'series')!.r.ask!.includes(12)); assert.ok(L.candidates(db, 'us', 'casey', 'anime').includes(12))
+  const n = all(db, 'SELECT * FROM tasks').length; L.newSeason(db, 12); assert.equal(all(db, 'SELECT * FROM tasks').length, n)   // once
+  L.act(db, 'casey', 12, 'seen'); assert.deepEqual(of('casey'), [false, true, null, false]); L.undo(db, 'casey'); assert.deepEqual(of('casey'), [true, false, null, true]); L.redo(db, 'casey'); assert.equal(of('casey')[1], true)
+  L.act(db, 'casey', 12, 'unseen'); assert.deepEqual(of('casey'), [true, false, null, true])
+})
 test('really want to watch this, from a backlog: it comes up, and stays when others come up', () => {
   const db = world(); for (let i = 100; i < 130; i++) run(db, "INSERT INTO titles (id, kind, name, style) VALUES (?, 'series', ?, 'anime')", i, `More ${i}`)
   star(db, 'casey', ...Array.from({ length: 30 }, (_, i) => 100 + i)); const f = () => L.rankings(db, 'casey', 'series')[0]!; const back = f().backlog; assert.equal(back.length, 10)

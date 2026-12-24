@@ -70,6 +70,11 @@ test('a favourite has finished airing: said once, by day, not to who has ranked 
   L.finishedAiring(w.db, 1, at(3)); await w.go(at(3)); assert.deepEqual(w.took(), []); L.pick(w.db, 'connie', 1, [2]); run(w.db, "UPDATE titles SET air_next = '2027-04-02' WHERE id = 1")
   await w.go(at(9)); assert.match(w.p.sent[0]!.message.body, /The next ones start on 2 April\.$/); assert.deepEqual(w.took(), [['casey', 'T1 has finished airing', '/pick?kind=series&part=anime']]); await w.go(at(10)); await w.go(at(10, 9)); assert.deepEqual(w.took(), [])
 })
+test('a new season of something watched: said once, apart from what has finished airing', async (t) => {
+  const w = await world(t); w.phone('casey'); quiet(w.db, 'us', 'office', 'students'); star(w.db, 'casey', 2, 3); L.act(w.db, 'casey', 1, 'seen'); L.newSeason(w.db, 1, undefined, at(3)); L.finishedAiring(w.db, 2, at(4))
+  await w.go(at(9)); await w.go(at(9) + 5000); await w.go(at(10)); assert.match(w.p.sent[0]!.message.body, /^You have watched the rest, so it is back in your favourites\./)
+  assert.deepEqual(w.took(), ['T1 has a new season', 'T2 has finished airing'].map(m => ['casey', m, '/pick?kind=series&part=anime']))
+})
 test('once a week, in the evening: what came up from the backlog, and what dropped', async (t) => {
   const w = await world(t); w.phone('casey'); quiet(w.db, 'us', 'office', 'students'); star(w.db, 'casey', ...Array.from({ length: 30 }, (_, i) => i + 1))
   for (let q; (q = L.toPick(w.db, 'casey', 'series')?.r.ask);) L.pick(w.db, 'casey', Math.min(...q), q.filter(i => i !== Math.min(...q)))

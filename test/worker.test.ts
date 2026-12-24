@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { open, all, one, run } from '../lib/db.ts'
 import * as L from '../lib/lists.ts'
-import { airingOf, jellyfin, seerr, styleOf } from '../worker/apps.ts'
+import { airingOf, isNewSeason, jellyfin, seerr, styleOf } from '../worker/apps.ts'
 import { sync } from '../worker/sync.ts'
 import { doTasks } from '../worker/tasks.ts'
 import { fakes, type Made } from './fakes.ts'
@@ -95,6 +95,38 @@ test('an anime that finishes airing is asked about once, and Seerr once a day', 
   run(db, 'UPDATE titles SET air_at = 0'); await read(); assert.deepEqual([airing().airing, pending()], [0, 1])
   run(db, 'DELETE FROM finished; '); run(db, 'UPDATE titles SET air_at = 0'); await read(); assert.equal(pending(), 0)
 })
+test('a new season: a higher number, or for anime episodes again after a break', () => {
+  const is = (style: string, was: [number | null, string | null], now: [number | null, string | null]) => isNewSeason(style, { season: was[0], aired: was[1] }, { season: now[0], last: now[1] })
+  assert.ok(is('western', [1, '2026-01-01'], [2, '2026-12-01'])); assert.ok(is('anime', [1, '2026-12-18'], [1, '2027-04-02']))   // as TMDB counts The Apothecary Diaries
+  assert.ok(!is('western', [1, '2026-10-01'], [1, '2026-12-20'])); assert.ok(!is('anime', [1, '2026-12-09'], [1, '2027-01-06']))      // a winter break
+  assert.ok(!is('anime', [null, null], [3, '2026-12-01'])); assert.ok(!is('anime', [2, '2026-12-01'], [null, null]))                  // the first look; no answer
+})
+test('watched, then a new season comes out: a favourite again, until that has been watched too', async (t) => {
+  const { f, db, read, work } = await world(t); const m = f.items[2]!.m; m.episodes = 12; const s = id2(db)
+  const play = (who: string, from: number, to: number) => { for (let n = from; n < to; n++) f.played.set(`u-${who}/i2e${n}`, { Played: true, PlaybackPositionTicks: 0 }) }
+  const mine = (who = 'casey') => { const x = L.library(db, who).find(x => x.id === s())!; return [x.star, x.seen, x.sequel, L.justFinished(db, who).length] }
+  play('casey', 0, 12); play('connie', 0, 5); await read(); assert.deepEqual([mine(), mine('connie')], [[false, true, null, 0], [false, false, null, 0]])
+  m.airs = { season: 2, last: '2020-09-01' }; await read(); assert.deepEqual(mine(), [false, true, null, 0])   // Seerr is asked once a day
+  run(db, 'UPDATE titles SET air_at = 0'); await read(); assert.deepEqual([mine(), mine('connie')], [[true, false, 'out', 1], [false, false, null, 0]])
+  await work(); assert.deepEqual(f.stars.get('casey')!.map(x => x.name), ['Show']); await read(); assert.deepEqual(mine(), [true, false, 'out', 1])
+  m.episodes = 24; await read(); assert.deepEqual(mine(), [true, false, 'here', 1]); play('casey', 12, 20); await read(); assert.equal(mine()[1], false)
+  play('casey', 20, 24); await read(); assert.deepEqual(mine().slice(0, 3), [false, true, null]); assert.equal(all(db, 'SELECT * FROM sequels').length, 0)
+})
+test('the new season is on disk before Seerr knows; more of the same season is no news', async (t) => {
+  const { f, db, read } = await world(t); const m = f.items[2]!.m; const s = id2(db); m.episodes = 11
+  for (let n = 0; n < 11; n++) f.played.set(`u-casey/i2e${n}`, { Played: true, PlaybackPositionTicks: 0 }); await read()
+  m.episodes = 12; await read(); assert.ok(!L.isSequel(db, 'casey', s())); assert.equal(all(db, 'SELECT * FROM stars').length, 0)
+  f.played.set('u-casey/i2e11', { Played: true, PlaybackPositionTicks: 0 }); await read(); m.episodes = 14; await read()
+  assert.ok(L.isSequel(db, 'casey', s())); assert.deepEqual(L.justFinished(db, 'casey'), [s()]); assert.equal(all(db, 'SELECT * FROM stars').length, 1)
+})
+test('an anime\'s new season waits until it has finished airing', async (t) => {
+  const { f, db, read } = await world(t); const m = f.items[2]!.m; m.genres = ['Animation']; const s = id2(db); const day = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10)
+  m.airs = { last: day(-200), next: day(-2) }; for (let n = 0; n < 3; n++) f.played.set(`u-casey/i2e${n}`, { Played: true, PlaybackPositionTicks: 0 }); await read()
+  const look = async () => { run(db, 'UPDATE titles SET air_at = 0'); await read(); return [L.isSequel(db, 'casey', s()), L.library(db, 'casey').find(x => x.id === s())!.star, L.justFinished(db, 'casey').length] }
+  assert.deepEqual(await look(), [false, false, 0]); m.airs = { last: day(-2), next: day(5), status: 'Returning Series' }; assert.deepEqual(await look(), [true, true, 0])
+  m.airs = { last: day(0), status: 'Ended' }; assert.deepEqual(await look(), [true, true, 1])
+})
+const id2 = (db: any) => () => one(db, 'SELECT id FROM titles WHERE tmdb = 3')!.id as number
 test('a big change needs no scratch file: the containers\' disks are read-only', async (t) => {
   const { db } = await world(t)
   assert.equal(one(db, 'PRAGMA temp_store')!.temp_store, 2)   // 2: in memory. Without it every read but the first failed (2026-12-24)

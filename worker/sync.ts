@@ -2,8 +2,8 @@
 import { existsSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { all, one, run, tx, type DB } from '../lib/db.ts'
-import { finishedAiring } from '../lib/lists.ts'
-import { airingOf, list, num, styleOf, text, tmdbPoster, type Jellyfin, type Json, type Seerr } from './apps.ts'
+import { caughtUp, finishedAiring, isSequel, newSeason } from '../lib/lists.ts'
+import { airingOf, isNewSeason, list, num, styleOf, text, tmdbPoster, type Jellyfin, type Json, type Seerr } from './apps.ts'
 
 interface Found { kind: 'film' | 'series', tmdb: number | null, tvdb: number | null, anidb: number | null, name: string,
   year: number | null, overview: string | null, genres: string[], rating: number | null, minutes: number | null, added: string | null }
@@ -70,10 +70,12 @@ export async function sync(db: DB, dir: string, jf: Jellyfin, sr: Seerr) {
   // --- Jellyfin: who has watched what
   const users = new Map((await jf.users()).map(u => [u.name.toLowerCase(), u.id]))
   run(db, "INSERT OR REPLACE INTO meta VALUES ('jellyfin-users', ?)", JSON.stringify([...users.keys()].filter(n => n !== 'seerr-admin').sort()))   // for the admin page
+  const more: { who: string, had: number, id: number }[] = []   // had seen it all, and now there is a season they haven't begun
   for (const who of people) {
     const user = users.get(who)
     if (!user) continue
     const count = new Map<number, [number, number]>()
+    const seasons = new Map<number, { all: number, begun: number }>()   // the newest there is, the newest they have watched something of
     const add = (id: number | undefined, played: unknown) => {
       if (id === undefined) return
       const c = count.get(id) ?? [0, 0]
@@ -81,7 +83,11 @@ export async function sync(db: DB, dir: string, jf: Jellyfin, sr: Seerr) {
     }
     for (const m of await jf.watched(user, 'Movie')) add(byItem.get(String(m.Id)), m.UserData?.Played)
     for (const e of await jf.watched(user, 'Episode'))
-      if (e.ParentIndexNumber !== 0 && e.LocationType !== 'Virtual') add(byItem.get(String(e.SeriesId)), e.UserData?.Played)   // no specials
+      if (e.ParentIndexNumber !== 0 && e.LocationType !== 'Virtual') {   // no specials
+        const id = byItem.get(String(e.SeriesId)); add(id, e.UserData?.Played)
+        const n = num(e.ParentIndexNumber); if (id === undefined || n === null) continue
+        const s = seasons.get(id) ?? { all: 0, begun: 0 }; seasons.set(id, { all: Math.max(s.all, n), begun: e.UserData?.Played === true ? Math.max(s.begun, n) : s.begun })
+      }
     tx(db, () => {
       for (const [id, [w, n]] of count) {
         const kind = one(db, 'SELECT kind FROM titles WHERE id = ?', id)!.kind
@@ -90,9 +96,12 @@ export async function sync(db: DB, dir: string, jf: Jellyfin, sr: Seerr) {
         if (kind === 'series') run(db, 'UPDATE titles SET episodes = ? WHERE id = ? AND episodes IS NOT ?', total, id, total)
         if (busy(db, who, id, ['seen', 'unseen'], began)) continue
         const was = one(db, 'SELECT watched, total FROM seen WHERE person = ? AND title = ?', who, id)
+        caughtUp(db, who, id, watched, total)
         if (was?.watched === watched && was?.total === total) continue
+        const s = seasons.get(id)
+        if (s && s.begun && s.all > s.begun && was && was.total > 0 && was.watched >= was.total && !isSequel(db, who, id)) { more.push({ who, had: was.total, id }); run(db, 'UPDATE titles SET air_at = 0 WHERE id = ?', id) }
         if (watched) run(db, 'INSERT OR REPLACE INTO seen VALUES (?, ?, ?, ?, ?)', who, id, watched, total, Date.now())
-        else if (was && was.watched >= was.total && !before.has(id))   // back on disk: Jellyfin has forgotten, Up Next hasn't
+        else if (was && was.watched >= was.total && !before.has(id) && !isSequel(db, who, id))   // back on disk: Jellyfin has forgotten, Up Next hasn't
           run(db, "INSERT INTO tasks (kind, person, title, at) VALUES ('seen', ?, ?, ?)", who, id, Date.now())
         else if (was) run(db, 'DELETE FROM seen WHERE person = ? AND title = ?', who, id)
       }
@@ -128,16 +137,20 @@ export async function sync(db: DB, dir: string, jf: Jellyfin, sr: Seerr) {
     try { run(db, 'UPDATE titles SET style = ? WHERE id = ?', styleOf(await sr.details(t.kind, t.tmdb)), t.id) } catch { /* next time */ }
   }
 
-  // --- anime series: still airing? Once a day. The first answer is only written down; from airing to finished is news.
-  for (const t of all(db, "SELECT id, tmdb, airing FROM titles WHERE kind = 'series' AND style = 'anime' AND tmdb IS NOT NULL AND COALESCE(air_at, 0) < ?", began - 23 * 3_600_000)) {
+  // --- series: a new season? Anime: still airing? Once a day. The first answer is only written down; a season more, and from
+  // airing to finished, is news.
+  for (const t of all(db, "SELECT id, tmdb, style, airing, season, aired FROM titles WHERE kind = 'series' AND style IS NOT NULL AND tmdb IS NOT NULL AND COALESCE(air_at, 0) < ?", began - 23 * 3_600_000)) {
     try {
       const a = airingOf(await sr.details('series', t.tmdb))
       tx(db, () => {
-        run(db, 'UPDATE titles SET airing = ?, air_next = ?, air_at = ? WHERE id = ?', a.airing ? 1 : 0, a.next, began, t.id)
+        const anime = t.style === 'anime'
+        run(db, 'UPDATE titles SET airing = ?, air_next = ?, air_at = ?, season = COALESCE(?, season), aired = COALESCE(?, aired) WHERE id = ?', anime ? Number(a.airing) : null, a.next, began, a.season, a.last, t.id)
+        if (isNewSeason(t.style, { season: t.season, aired: t.aired }, a)) newSeason(db, t.id)
         if (t.airing === 1 && !a.airing) finishedAiring(db, t.id)
       })
     } catch { /* next time */ }
   }
+  for (const m of more) newSeason(db, m.id, [m])   // after that, so that it is known whether it is still airing
 
   // --- posters, once per title: Jellyfin's, else TMDB's. A missing one is no reason to stop.
   let missing = 0

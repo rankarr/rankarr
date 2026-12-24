@@ -28,8 +28,8 @@ async function act(body: Record<string, unknown>) {
     if (gone[String(body.do)]) say(gone[String(body.do)]!, mine)
     if (body.do === 'seen' && it) say(!group.value ? `${it.name}: watched` : v.value!.members.some(m => m !== me.value!.name && !it.seenBy.some(s => s === m || s.startsWith(`${m} (`))) ? `${it.name}: watched. It stays until everybody has seen it.` : `Everybody has seen ${it.name}. It's under Watched now, in Swipe and Browse.`, mine)
     if (body.do === 'rate') say(`You gave it ${body.score}`)
-    if (body.do === 'undo') say('Taken back. It is as it was before.', () => act({ do: 'redo', id: body.id }), 'Redo')
-    if (body.do === 'redo') say('Done again.', () => act({ do: 'undo', id: body.id }))
+    if (body.do === 'undo') say('Taken back. It is as it was before.')   // Undo and Redo are on the page itself (UndoLast)
+    if (body.do === 'redo') say('Done again.')
     // A decision for the group: what it did, and the way back.
     const last = [...got.queues, ...got.films].map(x => x.undo).find(u => u && ({ confirm: 'voted in', skip: it?.kind === 'film' ? 'skipped' : 'swapped', choose: 'chosen' } as Record<string, string>)[String(body.do)] === u.what && u.name === it?.name)
     if (last) say(body.do === 'confirm' ? `${last.name} is locked in.${got.queues.some(q => q.undo?.id === last.id && q.round) ? ' Next up: what comes after it.' : ''}` : body.do === 'choose' ? `Tonight: ${last.name}.` : `${last.name} is out for three days.`, () => act({ do: 'undo', id: last.id }))
@@ -38,7 +38,7 @@ async function act(body: Record<string, unknown>) {
   finally { busy.value = false }
 }
 watch(useTitleChanged(), () => { load().catch(() => {}) })
-const mine = () => turnBack('undo', load)   // the last thing you did yourself, the same undo as in Swipe
+const mine = () => turnBack('undo', load, true)   // the last thing you did yourself, the same undo as in Swipe
 watch(chosen, () => { useToast().value = '' })   // an Undo belongs to the group it was for
 watch(chosen, (id) => { localStorage.setItem('list', id); v.value = null; load().catch(e => say(e.message)) }, { immediate: true })
 let timer: ReturnType<typeof setInterval>

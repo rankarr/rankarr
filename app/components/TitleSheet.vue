@@ -4,6 +4,12 @@ const props = defineProps<{ t: Title }>()
 const emit = defineEmits<{ close: [], changed: [] }>()
 const busy = ref(false)
 const rating = ref(false)
+const types = ref(false)
+async function setType(part: PartName) {
+  busy.value = true
+  try { await api('type', { title: props.t.id, part }); types.value = false; say(`${props.t.name} is ${inText(part)} now, for everybody`, () => turnBack('undo', async () => { emit('changed') })); emit('changed'); refreshMe().catch(() => {}) }
+  catch (e) { say((e as Error).message) } finally { busy.value = false }
+}
 const box = ref<HTMLElement>()
 async function act(what: string, done: string, more: object = {}) {
   busy.value = true
@@ -47,7 +53,8 @@ onUnmounted(() => { removeEventListener('keydown', key); document.body.style.ove
           <p v-if="t.passed" class="muted small">You passed on this</p>
           <p v-if="t.stars.length" class="muted small">Favourite of {{ and(t.stars) }}</p>
           <p v-if="t.seenBy.length" class="muted small">Seen by {{ and(t.seenBy) }}</p>
-          <p v-if="t.partway" class="muted small">You are partway through</p>
+          <p v-if="t.sequel" class="small gold">You have watched the rest, and a new season is out{{ t.sequel === 'out' ? ', not downloaded yet' : '' }}</p>
+          <p v-else-if="t.partway" class="muted small">You are partway through</p>
           <p v-if="others.length" class="muted small">{{ and(others) }} would rewatch it</p>
           <p v-if="t.airing" class="small gold">Still airing{{ t.airNext ? `, next episode ${until(t.airNext)}` : '' }}. It joins the votes when it has finished.</p>
           <p v-if="!t.onDisk"><span class="tag">not downloaded yet</span></p>
@@ -75,6 +82,10 @@ onUnmounted(() => { removeEventListener('keydown', key); document.body.style.ove
         <div v-if="rating" class="scores"><button v-for="n in 10" :key="n" :aria-pressed="t.score === n" :disabled="busy" @click="rate(n)">{{ n }}</button></div>
       </template>
       <p class="small">{{ t.overview || 'No description.' }}</p>
+      <div class="stack types">
+        <button class="plain small" :aria-expanded="types" @click="types = !types">{{ t.part ? `${PART_NAMES[t.part]}: wrong type?` : 'Which type is it?' }}</button>
+        <div v-if="types" class="row" role="group" aria-label="Type"><button v-for="x in PARTS_OF[t.kind]" :key="x" :class="{ chosen: t.part === x }" :aria-pressed="t.part === x" :disabled="busy || t.part === x" @click="setType(x)">{{ PART_NAMES[x] }}</button></div>
+      </div>
     </section>
   </div>
 </template>
@@ -86,6 +97,7 @@ onUnmounted(() => { removeEventListener('keydown', key); document.body.style.ove
 .head { display: grid; grid-template-columns: 110px 1fr auto; gap: 1rem; align-items: start; } .head .stack { gap: .35rem; }
 h1 { font-size: 1.3rem; line-height: 1.2; }
 .gold { color: var(--gold); } .want { border-color: var(--gold); color: var(--gold); background: none; } .want[aria-pressed="true"] { background: var(--gold); color: #241700; }
+.types { justify-items: start; } .types .plain { padding-inline: 0; text-decoration: underline; } .types .chosen { border-color: var(--gold); color: var(--gold); opacity: 1; }
 .hint { border-left: 3px solid var(--gold); padding-left: .7rem; }
 .x { min-width: 44px; margin: -.4rem -.4rem 0 0; }
 .scores { display: grid; grid-template-columns: repeat(5, 1fr); gap: .5rem; } .scores button { padding: 0; } .scores [aria-pressed="true"] { background: var(--gold); color: #241700; }

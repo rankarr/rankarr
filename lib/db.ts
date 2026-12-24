@@ -63,7 +63,8 @@ CREATE TABLE IF NOT EXISTS titles (
   added TEXT,
   style TEXT,                     -- anime, asian, western (STYLES); empty until the worker has asked Seerr
   airing INTEGER,                 -- anime series only: 1 while episodes still come out; empty until the worker has asked Seerr
-  air_next TEXT, air_at INTEGER   -- the date of the next episode, if one is known; when Seerr was last asked
+  air_next TEXT, air_at INTEGER,  -- the date of the next episode, if one is known; when Seerr was last asked
+  season INTEGER, aired TEXT      -- series: the newest season with an episode out, and the date of the last one, as TMDB counts
 );
 CREATE UNIQUE INDEX IF NOT EXISTS titles_tmdb ON titles(kind, tmdb) WHERE tmdb IS NOT NULL;
 CREATE TABLE IF NOT EXISTS takes (  -- what a list watches, so what it votes on; no rows for a kind: everything
@@ -111,6 +112,9 @@ CREATE TABLE IF NOT EXISTS wants (   -- "I really want to watch this": first of 
 );
 CREATE TABLE IF NOT EXISTS finished (   -- a favourite that has finished airing: its place is asked again, first of all, until its first pick
   person TEXT NOT NULL, title INTEGER NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (person, title)
+);
+CREATE TABLE IF NOT EXISTS sequels (   -- a new season of something this person had seen all of (had: that many episodes): not seen until they have seen that too
+  person TEXT NOT NULL, title INTEGER NOT NULL, had INTEGER NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (person, title)
 );
 CREATE TABLE IF NOT EXISTS not_here (   -- "Not for this group": this person doesn't put it forward there; their own ranking stays as it is
   person TEXT NOT NULL, list TEXT NOT NULL, title INTEGER NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (person, list, title)
@@ -165,7 +169,7 @@ export const GROUPS: Record<string, [string, string[]]> = {   // first start onl
 }
 export const STYLES = ['anime', 'asian', 'western'] as const
 export type Style = typeof STYLES[number]   // the type is exactly those three words
-// How the lists are split: series three ways, films two (owner, 2026-12-24). Western animation counts as live action there.
+// How the lists are split: series three ways, films two (owner, 2026-12-24). On the screen `western` and `live` are both "English".
 export type Part = Style | 'live'
 export const PARTS: Record<'film' | 'series', { id: Part, styles: Style[] }[]> = {
   series: STYLES.map(s => ({ id: s, styles: [s] })),
@@ -192,6 +196,7 @@ export function open(dir: string, ownerEmail?: string): DB {
     if (!db.prepare("SELECT 1 FROM pragma_table_info('titles') WHERE name = 'style'").get()) db.exec('ALTER TABLE titles ADD COLUMN style TEXT')
     if (!db.prepare("SELECT 1 FROM pragma_table_info('titles') WHERE name = 'airing'").get())
       db.exec('ALTER TABLE titles ADD COLUMN airing INTEGER; ALTER TABLE titles ADD COLUMN air_next TEXT; ALTER TABLE titles ADD COLUMN air_at INTEGER')
+    if (!db.prepare("SELECT 1 FROM pragma_table_info('titles') WHERE name = 'season'").get()) db.exec('ALTER TABLE titles ADD COLUMN season INTEGER; ALTER TABLE titles ADD COLUMN aired TEXT')
     if (!db.prepare("SELECT 1 FROM pragma_table_info('rests') WHERE name = 'times'").get()) db.exec('ALTER TABLE rests ADD COLUMN times INTEGER NOT NULL DEFAULT 1')
     if (!db.prepare("SELECT 1 FROM meta WHERE key = 'takes'").get()) {
       for (const [list, styles] of TAKES) for (const s of styles) db.prepare("INSERT INTO takes VALUES (?, 'series', ?)").run(list, s)

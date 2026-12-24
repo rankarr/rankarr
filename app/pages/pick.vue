@@ -14,10 +14,22 @@ watch(() => route.query, (q) => {
 const find = ref('')
 const behind = computed(() => (p.value?.backlog ?? []).filter(c => c.name.toLowerCase().includes(find.value.trim().toLowerCase())))
 const p = computed(() => all.value?.find(x => x.part === part.value))
+// A title that is asked about again never stays where it was, and nothing looks chosen already: it has to be plain that this is a new
+// question (owner, 2026-12-24). The same question, asked for again, stays as it is.
+const asked = ref<Card[]>([])
+const spot = (i: number, of: number) => of === 2 ? i * 2 : i   // left, middle, right
+watch(() => p.value?.ask ?? [], (now) => {
+  const was = asked.value; const at = new Map(was.map((c, i) => [c.id, spot(i, was.length)]))
+  if (now.length === was.length && now.every(c => at.has(c.id))) { asked.value = was.map(c => now.find(n => n.id === c.id)!); return }
+  const ways = (l: Card[]): Card[][] => l.length < 2 ? [l] : l.flatMap((c, i) => ways(l.filter((_, j) => j !== i)).map(r => [c, ...r]))
+  asked.value = ways(now).find(l => l.every((c, i) => at.get(c.id) !== spot(i, l.length))) ?? now
+}, { immediate: true })
+const set = computed(() => asked.value.map(c => c.id).join())
 // What the question is about, after how far you are.
 const note = computed(() => {
   const x = p.value
   if (!x) return ''
+  if (x.season) return `new season: ${x.season}`
   if (x.finished) return `finished: ${x.finished}`
   if (x.placing) return `placing ${x.placing}`
   if (x.cameUp.length) return `from your backlog: ${and(x.cameUp)}`
@@ -62,7 +74,7 @@ watch(kind, () => { all.value = null; rewatch.value = []; part.value = ''; load(
     <template v-if="all">
       <template v-if="p">
         <header v-if="p.ask" class="asking"><h1>Which would you watch first?</h1>
-          <p class="line"><b>{{ p.settled }} of {{ p.want }}</b> settled<span v-if="note" class="small" :class="p.finished ? 'up' : 'muted'"> · {{ note }}</span></p></header>
+          <p class="line"><b>{{ p.settled }} of {{ p.want }}</b> settled<span v-if="note" class="small" :class="p.finished || p.season ? 'up' : 'muted'"> · {{ note }}</span></p></header>
         <header v-else-if="p.skipped" class="stack"><h1>That's all for now</h1><p class="muted">The ones you couldn't decide on come back tomorrow. Until then a best guess counts.</p>
           <div class="row"><button v-if="next" class="main" @click="part = next.part">On to {{ inText(next.part) }}</button>
             <button :disabled="busy" @click="send('pick-later', { now: true })">Ask me again now</button></div></header>
@@ -71,8 +83,8 @@ watch(kind, () => { all.value = null; rewatch.value = []; part.value = ''; load(
             <button v-if="p.settled < p.total" :class="{ main: !next }" :disabled="busy" @click="carryOn('next')">Rank the next 5</button>
             <button v-if="p.untried" :class="{ main: !next && p.settled >= p.total }" :disabled="busy" @click="carryOn('backlog')">{{ Math.min(5, p.untried) }} from your backlog</button></div>
           <p v-if="p.untried" class="muted small">{{ p.untried }} in your backlog haven't had a turn yet.</p></header>
-        <div v-if="p.ask" class="three" :class="{ pair: p.ask.length === 2 }">
-          <div v-for="c in p.ask" :key="c.id"><button class="choice" :disabled="busy" @click="pick(c.id)"><PosterImg :c="c" /><strong>{{ c.name }}</strong><span class="muted small">{{ facts(c) }}</span></button>
+        <div v-if="p.ask" :key="set" class="three" :class="{ pair: asked.length === 2 }">
+          <div v-for="c in asked" :key="c.id"><button class="choice" :disabled="busy" @click="pick(c.id)"><PosterImg :c="c" /><strong>{{ c.name }}</strong><span class="muted small">{{ facts(c) }}</span></button>
             <button class="plain small" :aria-label="`About ${c.name}`" @click="openTitle(c.id)">About</button></div>
         </div>
         <div class="row under">
@@ -139,7 +151,8 @@ header h1 { font-size: clamp(1.1rem, 5.7vw, 1.6rem); } .asking h1, .line { white
 .three.pair { grid-template-columns: repeat(2, minmax(0, 1fr)); width: min(100%, calc((100dvh - 27.5rem) * 1.333 + 2.2rem)); min-width: min(100%, 14rem); }
 .three > div { display: grid; grid-template-rows: 1fr auto; min-width: 0; } .three strong { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; } .three .plain { text-decoration: underline; }
 .three .choice { display: grid; gap: .35rem; align-content: start; padding: .4rem .4rem .8rem; border-radius: 14px; text-align: left; background: var(--panel); min-width: 0; line-height: 1.25; }
-.three .choice:hover { border-color: var(--gold); }
+@media (hover: hover) { .three .choice:hover { border-color: var(--gold); } }   /* a phone keeps the last thing tapped "hovered" */
+@media (prefers-reduced-motion: no-preference) { .three { animation: new .25s ease-out; } } @keyframes new { from { opacity: 0; transform: translateY(8px); } }
 .review { display: grid; grid-template-columns: 90px 1fr; gap: 1rem; align-items: start; border: 1px solid #6b5220; }
 .under { justify-content: center; margin-top: -.6rem; } .more { justify-self: start; }
 .up { color: var(--gold); } .line b { color: var(--gold); }

@@ -1,12 +1,12 @@
 // Who gets a notification, and when (README "Notifications"). Each thing is said once, in the daytime, and never repeated.
-import { all, one, run, tx, type DB, type Style } from '../lib/db.ts'
-import { cameUp, justFinished, membersOf, rankings, reviewsOf, roundOf, takesOf } from '../lib/lists.ts'
+import { all, one, run, tx, PARTS, type DB, type Style } from '../lib/db.ts'
+import { cameUp, isSequel, justFinished, membersOf, rankings, reviewsOf, roundOf, takesOf } from '../lib/lists.ts'
 import { type Message, type Phone } from './push.ts'
 
 const MINUTE = 60_000
 export const SETTLE = 10 * MINUTE          // a vote that has just opened may still change, or everybody is in the room
 const WEEK = 6.5 * 24 * 60 * MINUTE        // so that "once a week" stays on the same evening
-const WORDS: Record<Style, string> = { anime: 'anime', asian: 'Asian', western: 'live action' }
+const WORDS: Record<Style, string> = { anime: 'anime', asian: 'Asian', western: 'English' }
 const and = (n: string[]) => n.length < 2 ? n.join('') : `${n.slice(0, -1).join(', ')} and ${n.at(-1)}`
 const hour = (now: number) => Number(new Intl.DateTimeFormat('en-GB', { hour: 'numeric', hourCycle: 'h23', timeZone: 'Europe/London' }).format(now))
 
@@ -60,15 +60,20 @@ function voteMessage(db: DB, who: string, votes: ReturnType<typeof openVotes>, n
   const names = v.field.map(id => one(db, 'SELECT name FROM titles WHERE id = ?', id)!.name as string)
   return { title: `${v.name}: the final is on`, body: `${and(names.length > 3 ? [...names.slice(0, 3), `${names.length - 3} more`] : names)}. Put them in order.`, ...m }
 }
-// Favourites whose last episode is out: said once, whoever has ranked it already meanwhile doesn't need it.
+// Favourites whose last episode is out, and new seasons of what somebody had seen (one message for each of the two): said once, whoever has ranked it already meanwhile doesn't need it.
 function finishedMessage(db: DB, who: string, now: number): Message | null {
   const news = justFinished(db, who).map(id => ({ id, what: `finished ${id} ${one(db, 'SELECT at FROM finished WHERE person = ? AND title = ?', who, id)!.at}` })).filter(x => !told(db, who, x.what))
+    .filter((x, _, l) => isSequel(db, who, x.id) === isSequel(db, who, l[0]!.id))   // the others in the next round, seconds later
   if (!news.length) return null
   for (const x of news) mark(db, who, x.what, now)
-  const t = news.map(x => one(db, 'SELECT name, air_next FROM titles WHERE id = ?', x.id)!); const next = t[0]!.air_next as string | null
+  const t = news.map(x => one(db, 'SELECT name, style, air_next FROM titles WHERE id = ?', x.id)!); const names = and(t.length > 3 ? [...t.slice(0, 3).map(x => x.name), `${t.length - 3} more`] : t.map(x => x.name))
+  const url = `/pick?kind=series&part=${PARTS.series.find(p => p.styles.includes(t[0]!.style))?.id ?? ''}`
+  if (isSequel(db, who, news[0]!.id)) return { title: `${names} ${t.length > 1 ? 'have new seasons' : 'has a new season'}`,
+    body: `You have watched the rest, so ${t.length > 1 ? 'they are' : 'it is'} back in your favourites. Where ${t.length > 1 ? 'do they' : 'does it'} belong in your ranking?`, url, tag: 'season' }
+  const next = t[0]!.air_next as string | null
   const back = next && t.length === 1 ? ` The next ones start on ${new Date(next).toLocaleDateString('en-GB', { day: 'numeric', month: 'long' })}.` : ''
-  return { title: `${and(t.length > 3 ? [...t.slice(0, 3).map(x => x.name), `${t.length - 3} more`] : t.map(x => x.name))} ${t.length > 1 ? 'have' : 'has'} finished airing`,
-    body: `Where ${t.length > 1 ? 'do they' : 'does it'} belong in your ranking? From now on ${t.length > 1 ? 'they' : 'it'} can come up in the votes.${back}`, url: '/pick?kind=series&part=anime', tag: 'finished' }
+  return { title: `${names} ${t.length > 1 ? 'have' : 'has'} finished airing`,
+    body: `Where ${t.length > 1 ? 'do they' : 'does it'} belong in your ranking? From now on ${t.length > 1 ? 'they' : 'it'} can come up in the votes.${back}`, url, tag: 'finished' }
 }
 // What came up from the backlog, and favourites that dropped: one message for all of it, a week apart.
 function weekly(db: DB, who: string, now: number): Message | null {

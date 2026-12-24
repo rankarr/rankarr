@@ -84,14 +84,21 @@ export function styleOf(d: Json): 'anime' | 'asian' | 'western' {
 // Are its episodes still coming out? Nothing has aired yet, or the next one follows the last within weeks. A longer gap is a
 // break between seasons: what is out can be watched. Nothing announced right after an episode may only mean that nobody has
 // filled it in yet, so wait a little (checked on the house's own series, 2026-12-24).
-const GAP = 45; const QUIET = 10; const DAY = 86_400_000
-export function airingOf(d: Json, now = Date.now()): { airing: boolean, next: string | null } {
+export const GAP = 45; const QUIET = 10; const DAY = 86_400_000
+export function airingOf(d: Json, now = Date.now()): { airing: boolean, next: string | null, season: number | null, last: string | null } {
   const day = (v: unknown) => { const t = Date.parse(text(v) ?? ''); return Number.isNaN(t) ? null : t }
   const last = day(d.lastEpisodeToAir?.airDate); const next = day(d.nextEpisodeToAir?.airDate); const first = day(d.firstAirDate)
   const when = next === null ? null : new Date(next).toISOString().slice(0, 10)
-  if (last === null) return { airing: first === null || first > now, next: when }
-  if (next !== null) return { airing: next - last <= GAP * DAY, next: when }
-  return { airing: !['Ended', 'Canceled'].includes(d.status) && now - last < QUIET * DAY, next: null }
+  const out = { season: num(d.lastEpisodeToAir?.seasonNumber) || null, last: last === null ? null : new Date(last).toISOString().slice(0, 10) }
+  if (last === null) return { airing: first === null || first > now, next: when, ...out }
+  if (next !== null) return { airing: next - last <= GAP * DAY, next: when, ...out }
+  return { airing: !['Ended', 'Canceled'].includes(d.status) && now - last < QUIET * DAY, next: null, ...out }
+}
+// Has a new season begun since the last look? A higher number, or for anime episodes again after a break: TMDB often counts an
+// anime's seasons as one (Oshi no Ko: season 1, 35 episodes), while other series also stop for weeks in the middle of a season.
+export function isNewSeason(style: string, was: { season: number | null, aired: string | null }, is: { season: number | null, last: string | null }) {
+  if (was.season !== null && is.season !== null && is.season > was.season) return true
+  return style === 'anime' && was.aired !== null && is.last !== null && Date.parse(is.last) - Date.parse(was.aired) > GAP * DAY
 }
 export async function tmdbPoster(path: string) {
   if (!/^\/[\w-]+\.(jpg|png)$/.test(path)) throw new Error('odd poster path')

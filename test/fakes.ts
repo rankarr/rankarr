@@ -2,12 +2,12 @@
 import { createServer } from 'node:http'
 import { createDecipheriv, createECDH, createPublicKey, hkdfSync, randomBytes, verify, type ECDH } from 'node:crypto'
 
-export interface Made { type: 'Movie' | 'Series', name: string, tmdb: number, year: number, rating: number, genres: string[], episodes?: number, about?: string, lang?: string, airs?: { last?: string, next?: string, status?: string } }
+export interface Made { type: 'Movie' | 'Series', name: string, tmdb: number, year: number, rating: number, genres: string[], episodes?: number, about?: string, lang?: string, airs?: { season?: number, last?: string, next?: string, status?: string } }
 export function fakes(made: Made[], notOnDisk: Made[], people: string[]) {
   const played = new Map<string, { Played: boolean, PlaybackPositionTicks: number }>()   // "user/item"
   const stars = new Map<string, Made[]>(people.map(p => [p, []]))
   const items = made.map((m, i) => ({ m, id: `i${i}` }))
-  const eps = items.flatMap(({ m, id }) => Array.from({ length: m.episodes ?? 0 }, (_, n) => ({ Id: `${id}e${n}`, Type: 'Episode', SeriesId: id, ParentIndexNumber: 1 + Math.floor(n / 12) }))
+  const eps = () => items.flatMap(({ m, id }) => Array.from({ length: m.episodes ?? 0 }, (_, n) => ({ Id: `${id}e${n}`, Type: 'Episode', SeriesId: id, ParentIndexNumber: 1 + Math.floor(n / 12) }))
     .concat(m.episodes ? [{ Id: `${id}special`, Type: 'Episode', SeriesId: id, ParentIndexNumber: 0 }] : []))
   const calls: string[] = []
   let down = false
@@ -26,7 +26,7 @@ export function fakes(made: Made[], notOnDisk: Made[], people: string[]) {
       const who = people[Number(req.headers['x-api-user']) - 2]!
       if (p === '/api/v1/watchlist') { const b = JSON.parse(raw); if (stars.get(who)!.some(t => t.tmdb === b.tmdbId)) return send({}, 409); stars.get(who)!.push(all.find(t => t.tmdb === b.tmdbId)!); return send({}, 201) }
       if ((m = p.match(/watchlist\/(\d+)$/))) { stars.set(who, stars.get(who)!.filter(t => t.tmdb !== +m![1]!)); res.writeHead(204).end(); return }
-      if ((m = p.match(/(movie|tv)\/(\d+)$/))) { const t = all.find(t => t.tmdb === +m![2]!)!; return send({ title: t.name, overview: t.about, releaseDate: `${t.year}-01-01`, firstAirDate: `${t.year}-01-01`, status: t.airs?.status ?? 'Ended', lastEpisodeToAir: { airDate: t.airs ? t.airs.last : `${t.year}-03-01` }, nextEpisodeToAir: t.airs?.next ? { airDate: t.airs.next } : null,
+      if ((m = p.match(/(movie|tv)\/(\d+)$/))) { const t = all.find(t => t.tmdb === +m![2]!)!; return send({ title: t.name, overview: t.about, releaseDate: `${t.year}-01-01`, firstAirDate: `${t.year}-01-01`, status: t.airs?.status ?? 'Ended', lastEpisodeToAir: { airDate: t.airs ? t.airs.last : `${t.year}-03-01`, seasonNumber: t.airs?.season ?? 1 }, nextEpisodeToAir: t.airs?.next ? { airDate: t.airs.next } : null,
         genres: t.genres.map(name => ({ name })), voteAverage: t.rating, runtime: 110,
         originalLanguage: t.lang ?? (t.genres.includes('Animation') ? 'ja' : 'en'), keywords: t.genres.includes('Animation') ? [{ id: 210024, name: 'anime' }] : [] }) }
       return send({}, 404)
@@ -39,7 +39,7 @@ export function fakes(made: Made[], notOnDisk: Made[], people: string[]) {
     if (p === '/Items') {
       const u = q.get('userId')!
       if (q.get('Ids')) return send({ Items: [{ Id: q.get('Ids'), UserData: data(u, q.get('Ids')!) }] })
-      if (q.get('IncludeItemTypes') === 'Episode') return send({ Items: eps.filter(e => !q.get('ParentId') || e.SeriesId === q.get('ParentId')).map(e => ({ ...e, UserData: data(u, e.Id) })) })
+      if (q.get('IncludeItemTypes') === 'Episode') return send({ Items: eps().filter(e => !q.get('ParentId') || e.SeriesId === q.get('ParentId')).map(e => ({ ...e, UserData: data(u, e.Id) })) })
       if (q.get('IncludeItemTypes') === 'Movie') return send({ Items: items.filter(i => i.m.type === 'Movie').map(i => ({ Id: i.id, Type: 'Movie', UserData: data(u, i.id) })) })
       return send({ Items: items.map(({ m, id }) => ({ Id: id, Type: m.type, Name: m.name, ProductionYear: m.year, CommunityRating: m.rating, Genres: m.genres, Overview: m.about, RunTimeTicks: 66e9, ProviderIds: { Tmdb: String(m.tmdb) }, DateCreated: '2026-12-01T00:00:00Z' })) })
     }

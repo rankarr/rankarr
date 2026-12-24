@@ -6,7 +6,7 @@ export type Cards = ReturnType<typeof cards> & { more: { deck: 'mine' | 'new' | 
 export type Fancy = ReturnType<typeof fancy>[number]
 export type Title = ReturnType<typeof library>[number]
 export type ListView = ReturnType<typeof view>
-export interface PickPart { part: PartName, settled: number, total: number, want: number, untried: number, placing: string | null, ask: Card[] | null, skipped: boolean, cameUp: string[], finished: string | null, order: Named[], backlog: Named[] }
+export interface PickPart { part: PartName, settled: number, total: number, want: number, untried: number, placing: string | null, ask: Card[] | null, skipped: boolean, cameUp: string[], finished: string | null, season: string | null, order: Named[], backlog: Named[] }
 export interface Named { id: number, name: string, year: number | null }
 export type Queue = ListView['queues'][number]
 export type Round = NonNullable<Queue['round']>
@@ -17,9 +17,9 @@ export interface Me {
   failed: { id: number, kind: string, name: string }[], synced: number, pushKey: string | null
 }
 
-// One set of words (owner, 2026-12-24): anime, Asian, and live action for the rest. Films have no Asian of their own.
-export const PART_NAMES = { anime: 'Anime', asian: 'Asian', western: 'Live action', live: 'Live action' } as const
-export const inText = (p: PartName) => p === 'asian' ? PART_NAMES[p] : PART_NAMES[p].toLowerCase()   // in a sentence
+// One set of words (owner, 2026-12-24): anime, Asian, and English for the rest (not "live action": Encanto and Vox Machina are in it). Films have no Asian of their own.
+export const PART_NAMES = { anime: 'Anime', asian: 'Asian', western: 'English', live: 'English' } as const
+export const inText = (p: PartName) => p === 'anime' ? 'anime' : PART_NAMES[p]   // in a sentence
 export type PartName = keyof typeof PART_NAMES   // 'anime' | 'asian' | 'western' | 'live'
 export const PARTS_OF: Record<Kind, PartName[]> = { film: ['anime', 'live'], series: ['anime', 'asian', 'western'] }
 
@@ -47,12 +47,13 @@ export async function api<T = unknown>(path: string, body?: object): Promise<T> 
 
 export const useMe = () => useState<Me | null>('me', () => null)
 export async function refreshMe() { useMe().value = await api<Me>('me') }
-// Your own last action the other way round, and back again for as long as nothing new is done.
-export async function turnBack(what: 'undo' | 'redo', after: () => Promise<unknown>) {
+// Your own last action the other way round, and back again for as long as nothing new is done. offer: the message has a button for the
+// way back; not on a page that has its own Undo and Redo.
+export async function turnBack(what: 'undo' | 'redo', after: () => Promise<unknown>, offer = false) {
   const [done, other, word] = what === 'undo' ? ['Undone', 'redo', 'Redo'] as const : ['Done again', 'undo', 'Undo'] as const
   try {
     const { name, redo } = await api<{ name: string | null, redo: boolean }>(what, {}); await after(); if (useMe().value) useMe().value!.redo = redo
-    say(name ? `${done}: ${name}` : `Nothing to ${what}.`, name ? () => turnBack(other, after) : undefined, word)
+    say(name ? `${done}: ${name}` : `Nothing to ${what}.`, name && offer ? () => turnBack(other, after, true) : undefined, word)
   } catch (e) { say((e as Error).message) }
 }
 // The window of one title (TitlePopup), from any poster; what is done there counts up, for the page underneath to look again.
