@@ -151,29 +151,29 @@ const show = (name: string, tmdb: number, more: Partial<Made> = {}): Made => ({ 
 const names = (db: any, who: string, y = 2026, s: Season = 'autumn') => L.seasonCards(db, who, y, s).cards.map(c => c.name)
 async function autumn(t: any) {
   const w = await world(t)
-  w.f.known.push(show('New A', 30, { airs: { last: '2026-12-20', next: '2026-12-27', status: 'Returning Series' } }), show('Old B', 31, { year: 2020 }), show('New C', 32), show('Late D', 33, { airs: { last: '2026-10-10' } }))
+  w.f.known.push(show('New A', 30, { airs: { last: '2026-12-20', next: '2026-12-27', status: 'Returning Series' } }), show('Old B', 31, { year: 2020 }), show('New C', 32), show('Old E', 34, { year: 2022 }), show('Late D! (It\'s *new*)', 33, { airs: { last: '2026-10-10' } }))
   w.f.seasons.set('2020 FALL', [{ id: 500, name: 'Old B', tmdb: 31 }])
-  w.f.seasons.set('2026 FALL', [{ id: 501, name: 'Old B Season 2', day: '2026-10-02', after: [500] }, { id: 502, name: 'New A', tmdb: 30, day: '2026-10-03' }, { id: 503, name: 'New C', tmdb: 32, day: '2026-10-04' }, { id: 505, name: 'Nowhere', day: '2026-10-05' }])
+  w.f.seasons.set('2026 FALL', [{ id: 501, name: 'Old B Season 2', day: '2026-10-02', after: [500] }, { id: 506, name: 'Old E 2', tmdb: 34, day: '2026-10-02' }, { id: 502, name: 'New A', tmdb: 30, day: '2026-10-03' }, { id: 503, name: 'New C', tmdb: 32, day: '2026-10-04' }, { id: 505, name: 'Nowhere', day: '2026-10-05' }])
   await w.read(); await w.season(); return w
 }
 test('a season: new shows first, then returning ones, linked through the season before; nothing of it is in Up Next yet', async (t) => {
   const { db, f } = await autumn(t)
-  assert.deepEqual(names(db, 'casey'), ['New A', 'New C', 'Old B']); assert.deepEqual(L.seasonCards(db, 'casey', 2026, 'autumn').cards.map(c => c.airs.returning), [false, false, true])
+  assert.deepEqual(names(db, 'casey'), ['New A', 'New C', 'Old B', 'Old E']); assert.deepEqual(L.seasonCards(db, 'casey', 2026, 'autumn').cards.map(c => c.airs.returning), [false, false, true, true])
   assert.equal(L.library(db, 'casey').length, 3); assert.equal(L.cards(db, 'connie', 'new', 'series').left, 1); assert.ok(!f.calls.some(c => !c.startsWith('GET')))
   assert.equal(one(db, 'SELECT airing FROM titles WHERE tmdb = 30')!.airing, 1)
 })
 test('a season: a yes is a favourite and reaches the others once; a no is only yours, and stays', async (t) => {
   const { db, f, id, read, work, season } = await autumn(t)
   L.swipeSeason(db, 'casey', id(30), 2026, 'autumn', 'right'); L.swipeSeason(db, 'casey', id(31), 2026, 'autumn', 'left'); L.swipeSeason(db, 'connie', id(30), 2026, 'autumn', 'left'); await work(); await read()
-  assert.deepEqual(f.stars.get('casey')!.map(s => s.name), ['New A']); assert.deepEqual(names(db, 'casey'), ['New C']); assert.deepEqual(names(db, 'connie'), ['New C', 'Old B'])
+  assert.deepEqual(f.stars.get('casey')!.map(s => s.name), ['New A']); assert.deepEqual(names(db, 'casey'), ['New C', 'Old E']); assert.deepEqual(names(db, 'connie'), ['New C', 'Old B', 'Old E'])
   const deck = (who: string) => L.cards(db, who, 'new', 'series').cards.map(c => c.name)
   assert.deepEqual(deck('connie'), ['Show']); assert.ok(deck('alice').includes('New A')); assert.ok(!deck('alice').includes('Old B'))   // connie said no already
   assert.ok(!L.library(db, 'connie').some(x => x.name === 'Old B')); assert.ok(L.library(db, 'connie').some(x => x.name === 'New A'))
   f.seasons.set('2027 WINTER', [{ id: 600, name: 'Old B Season 3', day: '2027-01-05', after: [501] }]); f.seasons.get('2026 FALL')![0]!.tmdb = 31
   const al2 = anilist(`${await base(f)}/anilist`, `${await base(f)}/animelist`); await readSeason(db, mkdtempSync(join(tmpdir(), 'upnext-')), seerr(`${await base(f)}/api/v1`, 'sk'), al2, 2027, 'winter')
   assert.deepEqual(names(db, 'casey', 2027, 'winter'), []); assert.deepEqual(names(db, 'connie', 2027, 'winter'), ['Old B'])
-  L.startAgain(db, 'casey', 'new', 'series'); await season(); assert.deepEqual(names(db, 'casey'), ['New C'])
-  L.seasonAgain(db, 'casey', 2026, 'autumn'); assert.deepEqual(names(db, 'casey'), ['New C', 'Old B'])
+  L.startAgain(db, 'casey', 'new', 'series'); await season(); assert.deepEqual(names(db, 'casey'), ['New C', 'Old E'])
+  L.seasonAgain(db, 'casey', 2026, 'autumn'); assert.deepEqual(names(db, 'casey'), ['New C', 'Old B', 'Old E'])
   L.swipeSeason(db, 'casey', id(32), 2026, 'autumn', 'right'); L.undo(db, 'casey'); assert.ok(!L.library(db, 'alice').some(x => x.name === 'New C'))
   assert.throws(() => L.swipeSeason(db, 'casey', id(1), 2026, 'autumn', 'left'), /not in this season/)
 })
@@ -181,8 +181,8 @@ const base = async (f: any) => `http://127.0.0.1:${f.server.address().port}`
 test('a season: what Seerr only knows later comes on top, for who had begun on it', async (t) => {
   const { db, f, id, season } = await autumn(t); assert.deepEqual(L.lateOnes(db, 'casey'), [])
   L.swipeSeason(db, 'casey', id(30), 2026, 'autumn', 'left'); await new Promise(r => setTimeout(r, 5))
-  f.seasons.get('2026 FALL')!.push({ id: 504, name: 'Late D', day: '2026-10-09' }); await season()   // not in the community list: found by its name
-  assert.deepEqual(names(db, 'casey'), ['Late D', 'New C', 'Old B']); assert.deepEqual(L.lateOnes(db, 'casey').map(x => x.name), ['Late D']); assert.equal(names(db, 'connie').at(0), 'New A'); assert.deepEqual(L.lateOnes(db, 'connie'), [])
+  f.seasons.get('2026 FALL')!.push({ id: 504, name: 'Late D! (It\'s *new*)', day: '2026-10-09' }); await season()   // not in the community list: found by its name
+  assert.deepEqual(names(db, 'casey'), ['Late D! (It\'s *new*)', 'New C', 'Old B', 'Old E']); assert.deepEqual(L.lateOnes(db, 'casey').map(x => x.name), ['Late D! (It\'s *new*)']); assert.equal(names(db, 'connie').at(0), 'New A'); assert.deepEqual(L.lateOnes(db, 'connie'), [])
   await season(); assert.equal(L.lateOnes(db, 'casey').length, 1); L.swipeSeason(db, 'casey', id(33), 2026, 'autumn', 'left'); assert.deepEqual(L.lateOnes(db, 'casey'), [])
 })
 test('seasons to choose from: not the empty ones, and those to come only once something is known', async (t) => {

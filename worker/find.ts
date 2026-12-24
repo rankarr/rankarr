@@ -4,7 +4,7 @@ import { existsSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { all, one, run, tx, SEASONS, type DB, type Season } from '../lib/db.ts'
 import { FIRST_YEAR, seasonRead } from '../lib/lists.ts'
-import { airingOf, list, num, styleOf, text, tmdbPoster, type AniList, type Json, type Listed, type Seerr } from './apps.ts'
+import { airingOf, HttpError, list, num, styleOf, text, tmdbPoster, type AniList, type Json, type Listed, type Seerr } from './apps.ts'
 import { fromSeerr, saveTitle } from './sync.ts'
 
 const DAY = 86_400_000
@@ -59,7 +59,8 @@ const plain = (s: string | null) => (s ?? '').normalize('NFKD').toLowerCase().re
 async function byName(sr: Seerr, m: Listed): Promise<number | null> {
   const names = [m.english, m.romaji].filter(n => n !== null)
   for (const n of names) {
-    const got = (await sr.search(n, 1)).results.filter(r => r.kind === 'series' && r.d.originalLanguage === 'ja' && Array.isArray(r.d.genreIds) && r.d.genreIds.includes(16))
+    const said = await sr.search(n, 1).catch((e) => { if (e instanceof HttpError && e.status < 500) return { results: [] }; throw e })   // one odd name isn't worth the whole season
+    const got = said.results.filter(r => r.kind === 'series' && r.d.originalLanguage === 'ja' && Array.isArray(r.d.genreIds) && r.d.genreIds.includes(16))
     for (const r of got) {
       const day = Date.parse(text(r.d.firstAirDate) ?? ''); const same = [r.d.name, r.d.originalName].some(x => names.map(plain).includes(plain(text(x))))
       if (Number.isNaN(day) ? same : m.starts ? Math.abs(day - Date.parse(m.starts)) < 100 * DAY : same && Math.abs(new Date(day).getFullYear() - m.year) <= 1) return r.tmdb
@@ -94,7 +95,7 @@ export async function readSeason(db: DB, dir: string, sr: Seerr, al: AniList, ye
     run(db, 'DELETE FROM season_titles WHERE year = ? AND season = ?', year, season)
     found.forEach((x, i) => {
       const before = x.before.filter(t => t !== x.tmdb).map(t => known(db, 'series', t)).filter(t => t !== undefined)
-      run(db, 'INSERT OR IGNORE INTO season_titles VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', year, season, x.id, i, x.m.english ?? x.m.romaji ?? '', Number(x.m.before.length > 0), x.m.starts, x.m.episodes,
+      run(db, 'INSERT OR IGNORE INTO season_titles VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', year, season, x.id, i, x.m.english ?? x.m.romaji ?? '', Number(x.m.before.length > 0 || (one(db, 'SELECT year FROM titles WHERE id = ?', x.id)!.year ?? year) < year), x.m.starts, x.m.episodes,
         JSON.stringify(before), was.has(x.id) ? was.get(x.id)! : again ? now : null)
     })
     run(db, 'INSERT OR REPLACE INTO season_reads VALUES (?, ?, ?)', year, season, now)

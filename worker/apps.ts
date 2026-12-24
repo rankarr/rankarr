@@ -63,7 +63,8 @@ export function seerr(base: string, key: string) {
     },
     details: (kind: string, tmdb: number): Promise<Json> => get(`/${media(kind)}/${tmdb}`),
     async search(q: string, page: number) {   // people are left out
-      const s = await get(`/search?query=${encodeURIComponent(q)}&page=${page}`)
+      const words = encodeURIComponent(q).replace(/[!'()*]/g, c => `%${c.charCodeAt(0).toString(16).toUpperCase()}`)   // Seerr answers 400 to a bare "!"
+      const s = await get(`/search?query=${words}&page=${page}`)
       return { pages: num(s?.totalPages) ?? 1, results: list(s?.results).filter(r => ['movie', 'tv'].includes(r.mediaType) && num(r.id)).map(r => ({ kind: r.mediaType === 'movie' ? 'film' as const : 'series' as const, tmdb: num(r.id)!, d: r })) }
     },
     // A request by that person, with their own rights; true: it is new, false: it had been asked for or is here already.

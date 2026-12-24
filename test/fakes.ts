@@ -32,6 +32,7 @@ export function fakes(made: Made[], notOnDisk: Made[], people: string[]) {
       if ((m = p.match(/user\/(\d+)\/watchlist$/))) return send({ page: 1, totalPages: 1, results: (stars.get(people[+m[1]! - 2]!) ?? []).map(t => ({ tmdbId: t.tmdb, mediaType: t.type === 'Movie' ? 'movie' : 'tv', title: t.name })) })
       const who = people[Number(req.headers['x-api-user']) - 2]!
       if (p === '/api/v1/search') {
+        if (/[!'()*]/.test(url.search)) return send({}, 400)   // as the real one
         const l = all.filter(t => t.name.toLowerCase().includes(q.get('query')!.toLowerCase())); const n = Number(q.get('page'))
         return send({ page: n, totalPages: Math.ceil(l.length / 20), totalResults: l.length, results: [{ id: 5, mediaType: 'person', name: 'Somebody' }, ...l.slice((n - 1) * 20, n * 20).map(t => ({ id: t.tmdb, mediaType: t.type === 'Movie' ? 'movie' : 'tv', name: t.name, title: t.name, overview: t.about,
           firstAirDate: t.airs?.last ?? `${t.year}-01-01`, releaseDate: `${t.year}-01-01`, originalLanguage: t.lang ?? (t.genres.includes('Animation') ? 'ja' : 'en'), genreIds: t.genres.includes('Animation') ? [16] : [], voteAverage: t.rating }))] })
