@@ -23,7 +23,7 @@ const made = [
   S('Moon Rabbit Express', 2023, 8.4, 'Animation/Comedy', 26, 'A courier company with one bike, three employees and no sense of direction.'),
   S('Ironwood', 2015, 7.2, 'Drama/Western', 40, 'A sawmill town decides what it owes the forest.'),
   S('Second Breakfast Club', 2020, 6.8, 'Comedy', 20, 'Night-shift workers meet when everybody else is asleep.'),
-].map((m, i) => ({ ...m, tmdb: 100 + i }))
+].map((m, i) => ({ ...m, tmdb: 100 + i, lang: ['The Long Corridor', 'Saltmarsh'].includes(m.name) ? 'ko' : undefined }))
 const elsewhere = [F('Hollow Sun', 2025, 7.6, 'Science Fiction', 'An expedition to find out why it is dark.'), S('Nine Tailed Notary', 2026, 7.9, 'Animation/Fantasy', 13, 'All contracts with spirits must be signed in triplicate.')].map((m, i) => ({ ...m, tmdb: 200 + i }))
 const PEOPLE = ['casey', 'connie', 'alice', 'cooper', 'jude']
 const f = fakes(made, elsewhere, PEOPLE)

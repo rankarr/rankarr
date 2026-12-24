@@ -1,6 +1,7 @@
 <script setup lang="ts">
 interface Person { id: string, name: string, email: string | null, admin: number }
-interface List { id: string, name: string, members: string[] }
+type Kinds = Record<'series' | 'film', StyleName[]>
+interface List { id: string, name: string, members: string[], takes: Kinds }
 const s = ref<{ people: Person[], lists: List[] } | null>(null)
 const load = async () => { s.value = await api('settings') }
 load().catch(e => say(e.message))
@@ -9,6 +10,8 @@ async function save(body: object) {
   await load().catch(e => say(e.message))
 }
 const toggle = (l: List, id: string) => save({ list: l.id, members: l.members.includes(id) ? l.members.filter(m => m !== id) : [...l.members, id] })
+const toggleStyle = (l: List, kind: keyof Kinds, s: StyleName) =>
+  save({ list: l.id, kind, styles: l.takes[kind].includes(s) ? l.takes[kind].filter(x => x !== s) : [...l.takes[kind], s] })
 </script>
 
 <template>
@@ -29,6 +32,10 @@ const toggle = (l: List, id: string) => save({ list: l.id, members: l.members.in
         <div v-for="l in s.lists.filter(l => l.members.length > 1)" :key="l.id" class="panel stack">
           <h3>{{ l.name }}</h3>
           <div class="row"><button v-for="p in s.people" :key="p.id" class="yes" :aria-pressed="l.members.includes(p.id)" @click="toggle(l, p.id)">{{ p.name }}</button></div>
+          <div v-for="(label, kind) in { series: 'Series they vote on', film: 'Films they vote on' }" :key="kind" class="stack">
+            <p class="small muted">{{ label }}</p>
+            <div class="row"><button v-for="(n, s) in STYLE_NAMES" :key="s" class="yes" :aria-label="`${l.name}, ${label}: ${n}`" :aria-pressed="l.takes[kind].includes(s)" @click="toggleStyle(l, kind, s)">{{ n }}</button></div>
+          </div>
         </div>
       </section>
     </template>

@@ -4,12 +4,15 @@ import type { cards, card, view, Kind } from '../../lib/lists'
 export type Card = ReturnType<typeof card>
 export type Cards = ReturnType<typeof cards>
 export type ListView = ReturnType<typeof view>
-export interface PickView { ask: Card[] | null, settled: number, total: number, unplaced: number, order: Card[] }
+export interface PickView { ask: Card[] | null, lists: string[], settled: number, total: number, unplaced: number, order: Card[] }
 export interface Me {
   id: string, name: string, admin: number, lists: { id: string, name: string }[],
   pick: Record<Kind, { ask: boolean, unplaced: number }>,
   failed: { id: number, kind: string, name: string }[], synced: number
 }
+
+export const STYLE_NAMES = { anime: 'Anime', asian: 'Asian live action', western: 'Western' } as const
+export type StyleName = keyof typeof STYLE_NAMES   // 'anime' | 'asian' | 'western'
 
 export const useToast = () => useState<string>('toast', () => '')
 let timer: ReturnType<typeof setTimeout> | undefined

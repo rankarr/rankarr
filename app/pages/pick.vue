@@ -20,7 +20,7 @@ watch(kind, () => { p.value = null; load().catch(e => say(e.message)) }, { immed
       <button role="tab" :aria-selected="kind === 'series'" @click="kind = 'series'">Series</button>
     </div>
     <template v-if="p">
-      <header v-if="p.ask"><h1>Which would you watch first?</h1><p class="muted">{{ p.settled }} of your top {{ Math.min(5, p.total) }} settled</p></header>
+      <header v-if="p.ask"><h1>Which would you watch first?</h1><p class="muted">{{ p.settled }} of your top {{ Math.min(5, p.total) }} settled, for {{ and(p.lists) }}</p></header>
       <header v-else-if="p.total"><h1>Your top {{ Math.min(5, p.total) }} is settled</h1><p class="muted">Star something new and it gets its turn here.</p></header>
       <header v-else><h1>Nothing to rank yet</h1><p class="muted">Star some {{ kind === 'film' ? 'films' : 'series' }} first. <NuxtLink to="/swipe">Swipe</NuxtLink></p></header>
       <div v-if="p.ask" class="three" :class="{ pair: p.ask.length === 2 }">

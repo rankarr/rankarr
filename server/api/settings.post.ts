@@ -1,5 +1,5 @@
-import { all, one, plainEmail, run, tx } from '../../lib/db.ts'
-import { membersOf, person, Refused } from '../../lib/lists.ts'
+import { one, plainEmail, run, STYLES, tx } from '../../lib/db.ts'
+import { membersOf, person, Refused, setTakes } from '../../lib/lists.ts'
 export default route(({ db, who, body }) => tx(db, () => {
   if (!person(db, who)?.admin) throw new Refused('Only Casey can change the settings.', 403)
   if (body.person) {
@@ -12,6 +12,9 @@ export default route(({ db, who, body }) => tx(db, () => {
     if (p.admin && !email) throw new Refused('Without your own email you would lock yourself out.')
     if (email && one(db, 'SELECT 1 FROM people WHERE email = ? AND id <> ?', email, p.id)) throw new Refused('Somebody else already has that email address.')
     run(db, 'UPDATE people SET name = ?, email = ? WHERE id = ?', name, email, p.id)
+  } else if (body.list && body.kind) {
+    if (!one(db, 'SELECT 1 FROM lists WHERE id = ?', String(body.list)) || !Array.isArray(body.styles)) throw new Refused('Unknown group.', 404)
+    setTakes(db, String(body.list), oneOf(body.kind, 'film', 'series'), body.styles.map((s: unknown) => oneOf(s, ...STYLES)))
   } else if (body.list) {
     const l = one(db, 'SELECT id FROM lists WHERE id = ?', String(body.list))
     if (!l || !Array.isArray(body.members)) throw new Refused('Unknown group.', 404)

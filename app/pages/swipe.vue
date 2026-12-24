@@ -10,6 +10,7 @@ const LABELS: Record<Deck, Record<Way, string>> = {
 const NAMES: Record<Deck, string> = { new: 'Everything else', mine: 'Favourites', watched: 'Watched' }
 const deck = useState<Deck>('deck', () => 'new')
 const kind = useState<'film' | 'series'>('deck-kind', () => localStorage.getItem('deck-kind') === 'series' ? 'series' : 'film')
+const style = useState<StyleName | ''>('deck-style', () => (localStorage.getItem('deck-style') ?? '') as StyleName | '')
 const cards = ref<Card[] | null>(null)
 const left = ref(0)
 const rating = ref(false)
@@ -17,8 +18,8 @@ const drag = reactive({ on: false, x: 0, y: 0, out: '' as '' | Way })
 const top = computed(() => cards.value?.[0])
 
 async function load() {
-  const d = deck.value; const k = kind.value; const got = await api<Cards>(`deck?deck=${d}&kind=${k}`)
-  if (d === deck.value && k === kind.value) { cards.value = got.cards; left.value = got.left }
+  const d = deck.value; const k = kind.value; const s = style.value; const got = await api<Cards>(`deck?deck=${d}&kind=${k}&style=${s}`)
+  if (d === deck.value && k === kind.value && s === style.value) { cards.value = got.cards; left.value = got.left }
 }
 async function go(way: Way, score?: number) {
   const c = top.value
@@ -37,14 +38,14 @@ async function go(way: Way, score?: number) {
 async function undo() {
   try { const r = await api<{ undone: string | null }>('undo', {}); say(r.undone ? `Undone: ${r.undone}` : 'Nothing to undo'); await load() } catch (e) { say((e as Error).message) }
 }
-async function again() { try { await api('again', { deck: deck.value, kind: kind.value }); await load() } catch (e) { say((e as Error).message) } }
+async function again() { try { await api('again', { deck: deck.value, kind: kind.value, style: style.value }); await load() } catch (e) { say((e as Error).message) } }
 
 let from = { x: 0, y: 0 }
 function down(e: PointerEvent) { if (rating.value || drag.out) return; from = { x: e.clientX, y: e.clientY }; drag.on = true; (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId) }
 function move(e: PointerEvent) { if (drag.on) { drag.x = e.clientX - from.x; drag.y = Math.min(0, e.clientY - from.y) } }
 function up() { if (!drag.on) return; drag.on = false; const w = way.value; if (w) go(w); else Object.assign(drag, { x: 0, y: 0 }) }
 const way = computed<Way | ''>(() => Math.abs(drag.x) > 90 ? drag.x < 0 ? 'left' : 'right' : drag.y < -100 ? 'up' : '')
-const style = computed(() => {
+const moved = computed(() => {
   const o = drag.out
   const [x, y] = o === 'left' ? [-600, 0] : o === 'right' ? [600, 0] : o === 'up' ? [0, -800] : [drag.x, drag.y]
   return { transform: `translate(${x}px, ${y}px) rotate(${x / 24}deg)`, transition: drag.on ? 'none' : 'transform .2s ease-out' }
@@ -52,7 +53,7 @@ const style = computed(() => {
 function key(e: KeyboardEvent) { const w = ({ ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up' } as const)[e.key as 'ArrowUp']; if (w && !rating.value) { e.preventDefault(); go(w) } }
 onMounted(() => addEventListener('keydown', key))
 onUnmounted(() => { removeEventListener('keydown', key); refreshMe().catch(() => {}) })
-watch([deck, kind], () => { localStorage.setItem('deck-kind', kind.value); cards.value = null; rating.value = false; load().catch(e => say(e.message)) }, { immediate: true })
+watch([deck, kind, style], () => { localStorage.setItem('deck-kind', kind.value); localStorage.setItem('deck-style', style.value); cards.value = null; rating.value = false; load().catch(e => say(e.message)) }, { immediate: true })
 </script>
 
 <template>
@@ -64,12 +65,13 @@ watch([deck, kind], () => { localStorage.setItem('deck-kind', kind.value); cards
       <div class="switch" role="tablist" aria-label="Films or series">
         <button role="tab" :aria-selected="kind === 'film'" @click="kind = 'film'">Films</button><button role="tab" :aria-selected="kind === 'series'" @click="kind = 'series'">Series</button>
       </div>
-      <p class="muted small">{{ top ? `${left} to go` : '' }}</p>
+      <select v-model="style" aria-label="Which kind"><option value="">All</option><option v-for="(n, s) in STYLE_NAMES" :key="s" :value="s">{{ n }}</option></select>
+      <p class="muted small count">{{ top ? `${left} to go` : '' }}</p>
     </div>
     <template v-if="cards">
       <template v-if="top">
         <div class="deck">
-          <article v-for="c in cards.slice(0, 2).reverse()" :key="c.id" :style="c === top ? style : undefined" :class="{ under: c !== top }" :aria-hidden="c !== top"
+          <article v-for="c in cards.slice(0, 2).reverse()" :key="c.id" :style="c === top ? moved : undefined" :class="{ under: c !== top }" :aria-hidden="c !== top"
             v-on="c === top ? { pointerdown: down, pointermove: move, pointerup: up, pointercancel: up } : {}">
             <PosterImg :c="c" bare />
             <div class="about">
@@ -94,7 +96,7 @@ watch([deck, kind], () => { localStorage.setItem('deck-kind', kind.value); cards
         </div>
       </template>
       <div v-else class="panel stack">
-        <h1>{{ deck === 'watched' ? 'Nothing waiting here' : kind === 'film' ? 'That was the last film' : 'That was the last series' }}</h1>
+        <h1>{{ deck === 'watched' ? 'Nothing waiting here' : `That was the last ${kind === 'film' ? 'film' : 'series'}${style ? ' of this kind' : ''}` }}</h1>
         <p class="muted">{{ { new: 'New titles and other people\'s stars turn up here by themselves.', mine: 'Every favourite has had its turn.', watched: 'Finished titles turn up here, to rate, keep for a rewatch, or be done with.' }[deck] }}</p>
         <button v-if="deck !== 'watched'" @click="again">Go through them again</button>
       </div>
@@ -105,10 +107,11 @@ watch([deck, kind], () => { localStorage.setItem('deck-kind', kind.value); cards
 
 <style scoped>
 .page { gap: .8rem; justify-items: stretch; }
-.kinds { flex-wrap: nowrap; }
+.kinds { flex-wrap: nowrap; gap: .5rem; } .count { white-space: nowrap; }
+.kinds select { flex: 1; min-width: 0; max-width: 12rem; border-radius: 999px; font-weight: 600; text-overflow: ellipsis; padding: .4rem .7rem; }
 .switch { display: flex; border: 1px solid var(--line); border-radius: 999px; }
-.switch button { border: 0; background: none; color: var(--muted); padding: .4rem 1.1rem; } .switch [aria-selected="true"] { background: var(--raised); color: var(--text); }
-.deck { position: relative; width: min(100%, calc((100dvh - 21rem) * .667)); min-width: 220px; aspect-ratio: 2 / 3; margin: 0 auto; }
+.switch button { border: 0; background: none; color: var(--muted); padding: .4rem .85rem; } .switch [aria-selected="true"] { background: var(--raised); color: var(--text); }
+.deck { position: relative; width: min(100%, calc((100dvh - 21rem) * .667)); min-width: 170px; aspect-ratio: 2 / 3; margin: 0 auto; }
 article { position: absolute; inset: 0; border-radius: 18px; overflow: hidden; touch-action: none; user-select: none; cursor: grab; background: var(--panel); }
 article.under { transform: scale(.95) translateY(12px); filter: brightness(.5); }
 article :deep(img) { height: 100%; border-radius: 0; }

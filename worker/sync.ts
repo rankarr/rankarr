@@ -2,7 +2,7 @@
 import { existsSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { all, one, run, tx, type DB } from '../lib/db.ts'
-import { list, num, text, tmdbPoster, type Jellyfin, type Json, type Seerr } from './apps.ts'
+import { list, num, styleOf, text, tmdbPoster, type Jellyfin, type Json, type Seerr } from './apps.ts'
 
 interface Found { kind: 'film' | 'series', tmdb: number | null, tvdb: number | null, anidb: number | null, name: string,
   year: number | null, overview: string | null, genres: string[], rating: number | null, minutes: number | null, added: string | null }
@@ -119,6 +119,11 @@ export async function sync(db: DB, dir: string, jf: Jellyfin, sr: Seerr) {
       for (const id of here) if (!theirs.has(id) && !busy(db, who, id, ['star', 'unstar'], began)
         && one(db, 'SELECT tmdb FROM titles WHERE id = ?', id)?.tmdb) run(db, 'DELETE FROM stars WHERE person = ? AND title = ?', who, id)
     })
+  }
+
+  // --- anime, Asian or western, once per title. One Seerr can't answer for is tried again next time.
+  for (const t of all(db, 'SELECT id, kind, tmdb FROM titles WHERE style IS NULL AND tmdb IS NOT NULL')) {
+    try { run(db, 'UPDATE titles SET style = ? WHERE id = ?', styleOf(await sr.details(t.kind, t.tmdb)), t.id) } catch { /* next time */ }
   }
 
   // --- posters, once per title: Jellyfin's, else TMDB's. A missing one is no reason to stop.

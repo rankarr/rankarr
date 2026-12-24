@@ -1,7 +1,7 @@
 import { all, one } from '../../lib/db.ts'
-import { listsOf, person, rankingOf } from '../../lib/lists.ts'
+import { listsOf, person, toPick } from '../../lib/lists.ts'
 export default route(({ db, who }) => {
-  const left = (kind: 'film' | 'series') => { const r = rankingOf(db, who, kind); return { ask: !!r.ask, unplaced: r.unplaced.length } }
+  const left = (kind: 'film' | 'series') => { const { r } = toPick(db, who, kind); return { ask: !!r.ask, unplaced: r.unplaced.length } }
   return {
     ...person(db, who)!, lists: listsOf(db, who),
     pick: { film: left('film'), series: left('series') },

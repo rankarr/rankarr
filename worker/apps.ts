@@ -74,6 +74,13 @@ export function seerr(base: string, key: string) {
     },
   }
 }
+// Anime, Asian live action or western, from what Seerr says about a title. The keyword is what sends a request to the Anime
+// library too; a brand-new title may not have it yet, so animation from Japan, China or Korea counts as well.
+export function styleOf(d: Json): 'anime' | 'asian' | 'western' {
+  const asian = ['ja', 'zh', 'cn', 'ko'].includes(text(d.originalLanguage) ?? '')
+  if (list(d.keywords).some(k => k.name === 'anime') || (asian && list(d.genres).some(g => g.name === 'Animation'))) return 'anime'
+  return asian ? 'asian' : 'western'
+}
 export async function tmdbPoster(path: string) {
   if (!/^\/[\w-]+\.(jpg|png)$/.test(path)) throw new Error('odd poster path')
   return Buffer.from(await (await call('TMDB poster', `https://image.tmdb.org/t/p/w500${path}`)).arrayBuffer())

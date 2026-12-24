@@ -1,7 +1,7 @@
 // Stand-ins for Jellyfin and Seerr with made-up titles, in the shape the real ones answer (checked 2026-12-23).
 import { createServer } from 'node:http'
 
-export interface Made { type: 'Movie' | 'Series', name: string, tmdb: number, year: number, rating: number, genres: string[], episodes?: number, about?: string }
+export interface Made { type: 'Movie' | 'Series', name: string, tmdb: number, year: number, rating: number, genres: string[], episodes?: number, about?: string, lang?: string }
 export function fakes(made: Made[], notOnDisk: Made[], people: string[]) {
   const played = new Map<string, { Played: boolean, PlaybackPositionTicks: number }>()   // "user/item"
   const stars = new Map<string, Made[]>(people.map(p => [p, []]))
@@ -25,7 +25,8 @@ export function fakes(made: Made[], notOnDisk: Made[], people: string[]) {
       const who = people[Number(req.headers['x-api-user']) - 2]!
       if (p === '/api/v1/watchlist') { const b = JSON.parse(raw); if (stars.get(who)!.some(t => t.tmdb === b.tmdbId)) return send({}, 409); stars.get(who)!.push(all.find(t => t.tmdb === b.tmdbId)!); return send({}, 201) }
       if ((m = p.match(/watchlist\/(\d+)$/))) { stars.set(who, stars.get(who)!.filter(t => t.tmdb !== +m![1]!)); res.writeHead(204).end(); return }
-      if ((m = p.match(/(movie|tv)\/(\d+)$/))) { const t = all.find(t => t.tmdb === +m![2]!)!; return send({ title: t.name, overview: t.about, releaseDate: `${t.year}-01-01`, genres: t.genres.map(name => ({ name })), voteAverage: t.rating, runtime: 110 }) }
+      if ((m = p.match(/(movie|tv)\/(\d+)$/))) { const t = all.find(t => t.tmdb === +m![2]!)!; return send({ title: t.name, overview: t.about, releaseDate: `${t.year}-01-01`, genres: t.genres.map(name => ({ name })), voteAverage: t.rating, runtime: 110,
+        originalLanguage: t.lang ?? (t.genres.includes('Animation') ? 'ja' : 'en'), keywords: t.genres.includes('Animation') ? [{ id: 210024, name: 'anime' }] : [] }) }
       return send({}, 404)
     }
     if (req.headers.authorization !== 'MediaBrowser Token="jk"') return send({}, 401)

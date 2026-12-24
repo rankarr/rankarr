@@ -31,9 +31,13 @@ CREATE TABLE IF NOT EXISTS titles (
   name TEXT NOT NULL, year INTEGER, overview TEXT, genres TEXT NOT NULL DEFAULT '[]',
   rating REAL, minutes INTEGER, episodes INTEGER,
   on_disk INTEGER NOT NULL DEFAULT 0,
-  added TEXT
+  added TEXT,
+  style TEXT                      -- anime, asian, western (STYLES); empty until the worker has asked Seerr
 );
 CREATE UNIQUE INDEX IF NOT EXISTS titles_tmdb ON titles(kind, tmdb) WHERE tmdb IS NOT NULL;
+CREATE TABLE IF NOT EXISTS takes (  -- what a list watches, so what it votes on; no rows for a kind: everything
+  list TEXT NOT NULL, kind TEXT NOT NULL, style TEXT NOT NULL, PRIMARY KEY (list, kind, style)
+);
 CREATE TABLE IF NOT EXISTS stars (
   person TEXT NOT NULL, title INTEGER NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (person, title)
 );
@@ -98,6 +102,9 @@ export const GROUPS: Record<string, [string, string[]]> = {   // first start onl
   casey: ['Casey', ['casey']],
   connie: ['Connie', ['connie']],
 }
+export const STYLES = ['anime', 'asian', 'western'] as const
+export type Style = typeof STYLES[number]   // the type is exactly those three words
+const TAKES: [string, Style[]][] = [['us', ['anime']], ['office', ['anime', 'asian']], ['students', ['anime']]]   // series (owner, 2026-12-24); then Settings
 const PEOPLE: [string, string][] = [['casey', 'Casey'], ['connie', 'Connie'], ['alice', 'Alice'], ['cooper', 'Bea'], ['jude', 'Jude']]
 
 export function open(dir: string, ownerEmail?: string): DB {
@@ -114,6 +121,11 @@ export function open(dir: string, ownerEmail?: string): DB {
         db.prepare('INSERT INTO lists (id, name, sort) VALUES (?, ?, ?)').run(id, name, i)
         for (const p of who) db.prepare('INSERT INTO members VALUES (?, ?)').run(id, p)
       })
+    }
+    if (!db.prepare("SELECT 1 FROM pragma_table_info('titles') WHERE name = 'style'").get()) db.exec('ALTER TABLE titles ADD COLUMN style TEXT')
+    if (!db.prepare("SELECT 1 FROM meta WHERE key = 'takes'").get()) {
+      for (const [list, styles] of TAKES) for (const s of styles) db.prepare("INSERT INTO takes VALUES (?, 'series', ?)").run(list, s)
+      db.exec("INSERT INTO meta VALUES ('takes', '1')")
     }
     if (ownerEmail) db.prepare('UPDATE people SET email = ? WHERE admin = 1 AND email IS NULL').run(plainEmail(ownerEmail))
   })

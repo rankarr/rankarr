@@ -173,6 +173,24 @@ test('films and series are swiped apart, and going through one again leaves the 
   L.startAgain(db, 'casey', 'new', 'film')
   assert.deepEqual(all(db, 'SELECT title FROM deck').map(d => d.title), [11])
 })
+test('a group ranks and votes only on what it watches; everybody still sees and stars the rest', () => {
+  const db = world(); const style = (s: string, ...t: number[]) => { for (const id of t) run(db, 'UPDATE titles SET style = ? WHERE id = ?', s, id) }
+  style('anime', 11, 12); style('asian', 13); style('western', 14)
+  star(db, 'casey', 11, 12, 13, 14); star(db, 'jude', 14); star(db, 'alice', 13)
+  assert.deepEqual(L.groupOrder(db, 'students', 'series').sort(), [11, 12])
+  assert.deepEqual(L.groupOrder(db, 'office', 'series').sort(), [11, 12, 13])
+  assert.deepEqual(L.groupOrder(db, 'casey', 'series').sort(), [11, 12, 13, 14])
+  assert.deepEqual(L.favourites(db, 'jude', 'series'), [])            // his only group never watches it: nothing to rank
+  const first = L.toPick(db, 'casey', 'series')                        // anime first, for the groups that watch only that
+  assert.deepEqual([first.r.ask!.sort(), first.lists], [[11, 12], ['Us', 'Students']])
+  L.pick(db, 'casey', 11, [12])
+  assert.deepEqual(L.toPick(db, 'casey', 'series').lists, ['Office'])
+  assert.deepEqual(L.toPick(db, 'casey', 'series').r.ask!.sort(), [11, 13])   // 11 already beat 12
+  L.setTakes(db, 'students', 'series', ['anime', 'western'])
+  assert.deepEqual(L.groupOrder(db, 'students', 'series').sort(), [11, 12, 14])
+  assert.throws(() => L.setTakes(db, 'students', 'series', []), refused(400))
+  assert.deepEqual(L.cards(db, 'casey', 'mine', 'series', 'asian').cards.map(c => c.id), [13])
+})
 test('done with it leaves Up Next; rewatch stays out of the deck', () => {
   const db = world(); star(db, 'casey', 1); L.swipe(db, 'casey', 1, 'mine', 'up')
   L.swipe(db, 'casey', 1, 'watched', 'up', 9)

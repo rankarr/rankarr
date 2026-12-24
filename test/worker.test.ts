@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { open, all, one, run } from '../lib/db.ts'
 import * as L from '../lib/lists.ts'
-import { jellyfin, seerr } from '../worker/apps.ts'
+import { jellyfin, seerr, styleOf } from '../worker/apps.ts'
 import { sync } from '../worker/sync.ts'
 import { doTasks } from '../worker/tasks.ts'
 import { fakes, type Made } from './fakes.ts'
@@ -69,6 +69,14 @@ test('a title that comes back gets its watched mark back', async (t) => {
   const gone = f.remove('i0'); f.played.clear(); await read()
   assert.equal(L.card(db, id(1), 'casey').onDisk, false); assert.deepEqual(L.card(db, id(1), 'casey').seenBy, ['Casey'])
   f.putBack(gone); await read(); await work(); assert.equal(f.played.get('u-casey/i0')!.Played, true)
+})
+test('anime, Asian live action and western come from Seerr', async (t) => {
+  assert.equal(styleOf({ originalLanguage: 'ja', genres: [{ name: 'Animation' }] }), 'anime')   // new, no keyword yet
+  assert.equal(styleOf({ originalLanguage: 'en', genres: [{ name: 'Animation' }], keywords: [] }), 'western')
+  assert.equal(styleOf({ originalLanguage: 'cn', genres: [{ name: 'Action' }] }), 'asian')
+  assert.equal(styleOf({}), 'western')
+  const { db, read } = await world(t); await read()
+  assert.deepEqual(all(db, 'SELECT DISTINCT style FROM titles').map(r => r.style), ['western'])
 })
 test('a big change needs no scratch file: the containers\' disks are read-only', async (t) => {
   const { db } = await world(t)

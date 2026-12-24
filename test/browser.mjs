@@ -49,6 +49,16 @@ await step('films and series are swiped apart, and the choice is remembered', as
   await alice.getByRole('tab', { name: 'Series' }).click(); await alice.locator('article:not(.under) .about', { hasText: 'episodes' }).waitFor(); await shot(alice, 'swipe-series')
   await alice.reload(); await alice.locator('article:not(.under) .about', { hasText: 'episodes' }).waitFor()
 })
+await step('the style filter shows only that kind', async () => {
+  await alice.locator('.kinds select').selectOption('asian'); await alice.locator('article:not(.under) h1', { hasText: 'The Long Corridor' }).waitFor()
+  await alice.getByText('1 to go').waitFor(); await shot(alice, 'swipe-asian'); await alice.locator('.kinds select').selectOption('')
+})
+await step('settings: what a group votes on', async () => {
+  await casey.reload(); const b = casey.getByRole('button', { name: 'Students, Series they vote on: Western' }); await b.waitFor()
+  assert.equal(await b.getAttribute('aria-pressed'), 'false'); await b.click(); await casey.waitForFunction(() => document.querySelector('[aria-label="Students, Series they vote on: Western"]').ariaPressed === 'true')
+  await b.click(); await casey.waitForFunction(() => document.querySelector('[aria-label="Students, Series they vote on: Western"]').ariaPressed === 'false')
+  await b.scrollIntoViewIfNeeded(); await shot(casey, 'settings-kinds')
+})
 await step('pick one of three until the top 5 is settled', async () => {
   await nav(casey, 'Pick'); await casey.locator('.three').waitFor(); await shot(casey, 'pick')
   let n = 0
