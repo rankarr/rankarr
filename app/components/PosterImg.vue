@@ -1,18 +1,28 @@
 <script setup lang="ts">
+// A poster with the same marks everywhere (owner, 2026-12-24, chosen from mockups): a ribbon with your place (#3), or a heart for a favourite
+// without one; a tick for watched; ★ 9 your own rating. A star is only ever a rating. Vote knows the last two, Browse all of them.
 // open: pressing it shows the title's own window. bare: Swipe's big card, which has the name and the rest written over the picture.
-// marks: a favourite with its place, passed on, watched.
-defineProps<{ c: { id: number, name: string, seen?: boolean, star?: boolean, place?: number | null, passed?: boolean }, bare?: boolean, open?: boolean, marks?: boolean }>()
+interface Marked { id: number, name: string, seen?: boolean, score?: number | null, star?: boolean, place?: number | null, passed?: boolean }
+const props = defineProps<{ c: Marked, bare?: boolean, open?: boolean }>()
+const label = computed(() => [`About ${props.c.name}`, props.c.seen && 'you have seen it', props.c.score && `you gave it ${props.c.score}`].filter(Boolean).join(', '))
 </script>
 <template>
   <img v-if="bare" :src="`/api/poster/${c.id}?bare=1`" :alt="c.name" draggable="false" loading="lazy">
-  <component :is="open ? 'button' : 'span'" v-else class="poster" :type="open ? 'button' : undefined" :aria-label="open ? `About ${c.name}` : undefined" @click="open && openTitle(c.id)">
+  <component :is="open ? 'button' : 'span'" v-else class="poster" :type="open ? 'button' : undefined" :aria-label="open ? label : undefined" @click="open && openTitle(c.id)">
     <img :src="`/api/poster/${c.id}`" :alt="c.name" draggable="false" loading="lazy">
-    <template v-if="marks"><b v-if="c.star" class="star" aria-hidden="true">★{{ c.place ? ` ${c.place}` : '' }}</b><b v-if="c.passed" class="passed" aria-hidden="true">✕</b><b v-if="c.seen" class="seen" aria-hidden="true">✓</b></template>
+    <b v-if="c.star" class="ribbon" aria-hidden="true"><template v-if="c.place">#{{ c.place }}</template><svg v-else viewBox="0 0 24 24" fill="currentColor"><path d="M12 20.5S3.5 15.4 3.5 9.3A4.7 4.7 0 0 1 12 6.6a4.7 4.7 0 0 1 8.5 2.7c0 6.1-8.5 11.2-8.5 11.2z" /></svg></b>
+    <b v-else-if="c.passed" class="round passed" aria-hidden="true"><svg viewBox="0 0 24 24" class="line"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11" /></svg></b>
+    <b v-if="c.seen" class="round seen" aria-hidden="true"><svg viewBox="0 0 24 24" class="line"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg></b>
+    <b v-if="c.score" class="score" aria-hidden="true">★ {{ c.score }}</b>
   </component>
 </template>
 <style scoped>
 img { display: block; width: 100%; aspect-ratio: 2 / 3; object-fit: cover; border-radius: 10px; background: var(--raised); }
-.poster { position: relative; display: block; width: 100%; min-width: 0; min-height: 0; padding: 0; border: 0; background: none; border-radius: 10px; align-self: start; }
-b { position: absolute; top: .35rem; border-radius: 6px; padding: .05rem .4rem; font-size: .8rem; line-height: 1.4; }
-.passed { left: .35rem; background: var(--raised); color: var(--muted); } .star { left: .35rem; background: var(--gold); color: #241700; } .seen { right: .35rem; background: var(--yes); color: #06281a; }
+.poster { position: relative; display: block; width: 100%; min-width: 0; min-height: 0; padding: 0; border: 0; background: none; border-radius: 10px; align-self: start; container-type: inline-size; }
+/* As large as the poster allows: readable on the small ones in a final, not shouting on the large ones. */
+b { position: absolute; display: flex; align-items: center; justify-content: center; font-size: clamp(.62rem, 14.5cqw, .95rem); font-weight: 700; line-height: 1.5; } svg { width: 1.15em; height: 1.15em; }
+.line { fill: none; stroke: currentColor; stroke-width: 2.8; stroke-linecap: round; stroke-linejoin: round; }
+.ribbon { top: 0; left: .5em; min-width: 1.9em; min-height: 2.5em; padding: .25em .4em .7em; background: var(--gold); color: #241700; clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 78%, 0 100%); }
+.round { top: .35em; padding: .25em; border-radius: 50%; } .passed { left: .35em; background: var(--raised); color: var(--muted); } .seen { right: .35em; background: var(--yes); color: #06281a; }
+.score { right: .35em; bottom: .35em; padding: 0 .4em; border-radius: 6px; background: #15121be6; color: var(--gold); white-space: nowrap; }
 </style>

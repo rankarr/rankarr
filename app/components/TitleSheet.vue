@@ -55,7 +55,7 @@ onUnmounted(() => { removeEventListener('keydown', key); document.body.style.ove
       </div>
       <button v-if="!t.seen && t.place !== 1" class="want" :aria-pressed="t.want" :disabled="busy" @click="want">{{ t.want ? '✓ I really want to watch this' : 'I really want to watch this' }}</button>
       <div class="row">
-        <button v-if="!t.seen" class="yes" :aria-pressed="t.star" :disabled="busy" @click="t.star ? act('unstar', 'No longer a favourite') : act('star', `${t.name} is a favourite`)">{{ t.star ? '★ Favourite' : '☆ Favourite' }}</button>
+        <button v-if="!t.seen" class="yes" :aria-pressed="t.star" :disabled="busy" @click="t.star ? act('unstar', 'No longer a favourite') : act('star', `${t.name} is a favourite`)">{{ t.star ? '♥' : '♡' }}︎ Favourite</button>
         <button v-if="!t.seen" :disabled="busy" @click="rank">{{ t.ranked || t.place ? 'Rank it again' : 'Rank it now' }}</button>
         <button v-if="!t.seen" :disabled="busy" @click="seen">Seen it</button>
         <button v-else-if="t.canUnsee" class="yes" aria-pressed="true" :disabled="busy" @click="act('unseen', 'Not watched after all')">✓ Seen it</button>

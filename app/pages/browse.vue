@@ -65,7 +65,7 @@ const mark = (t: Title) => [t.star && 'favourite', t.place && `place ${t.place}`
       <ul class="grid">
         <li v-for="t in found.slice(0, some)" :key="t.id">
           <button :aria-label="[t.name, mark(t)].filter(Boolean).join(', ')" @click="openTitle(t.id)">
-            <PosterImg :c="t" marks :class="{ away: !t.onDisk }" />
+            <PosterImg :c="t" :class="{ away: !t.onDisk }" />
             <span class="name">{{ t.name }}</span>
           </button>
         </li>

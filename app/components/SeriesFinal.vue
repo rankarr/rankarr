@@ -81,7 +81,7 @@ function lockIn(a: Finalist) {
 
 <style scoped>
 ul, ol { list-style: none; margin: 0; padding: 0; }
-.title { display: grid; grid-template-columns: 60px minmax(0, 1fr); align-items: center; background: var(--raised); border: 2px solid transparent; border-radius: 12px; } .title > .poster { padding: .5rem 0 .5rem .5rem; } .title > .buttons, .title > .names { grid-column: 1 / -1; } .title.in { border-color: var(--yes); } .title.out .tap { opacity: .5; }
+.title { display: grid; grid-template-columns: 60px minmax(0, 1fr); align-items: center; background: var(--raised); border: 2px solid transparent; border-radius: 12px; } .title > .poster { width: calc(100% - .5rem); margin: .5rem 0 .5rem .5rem; } .title > .buttons, .title > .names { grid-column: 1 / -1; } .title.in { border-color: var(--yes); } .title.out .tap { opacity: .5; }
 .tap { width: 100%; min-height: 86px; display: grid; grid-template-columns: minmax(0, 1fr) 2.2rem; gap: .8rem; align-items: center; text-align: left; border: 0; background: none; border-radius: 12px; padding: .5rem; font-weight: 400; }
 .text { display: grid; gap: .1rem; line-height: 1.3; overflow-wrap: anywhere; }
 .number { width: 2.2rem; height: 2.2rem; border-radius: 50%; border: 2px dashed var(--line); display: grid; place-items: center; font-weight: 700; } .in .number { background: var(--yes); border: 0; color: #06281a; }
