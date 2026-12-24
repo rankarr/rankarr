@@ -21,13 +21,27 @@ export async function checkNotify(key: string | null) {
   if (!same(sub.options.applicationServerKey, toBytes(key))) { await sub.unsubscribe(); sub = await subscribe(await navigator.serviceWorker.ready, key) }
   await keep(sub); state.value = 'on'
 }
+// Each step can stop on the phone without a word: the question can be waved away or never shown, and Google or Apple may
+// not answer. So each has a time limit and says what happened, here and in the server's log.
+const within = <T>(p: Promise<T>, seconds: number) => Promise.race([p, new Promise<never>((_, no) => setTimeout(() => no(new Error('no answer')), seconds * 1000))])
 export async function turnOn(key: string | null) {
-  const state = useNotify()
-  const allowed = await Notification.requestPermission()   // first: an iPhone only asks straight after a tap
-  if (allowed !== 'granted') { state.value = allowed === 'denied' ? 'blocked' : 'off'; return }
+  const state = useNotify(); let step = 'asking the phone'
+  const failed = (step: string, message: string) => { api('phone', { do: 'trouble', step }).catch(() => {}); return new Error(message) }
+  let allowed: NotificationPermission
+  try { allowed = await within(Notification.requestPermission(), 60) }   // first: an iPhone only asks straight after a tap
+  catch { throw failed('the question was never answered', 'Your phone never got an answer. It may have asked quietly: look for a bell at the top, or allow notifications for Up Next in the phone\'s settings, then try again.') }
+  if (allowed === 'denied') { state.value = 'blocked'; throw failed('blocked by the phone', 'This phone blocks notifications for Up Next. Allow them in the phone\'s settings, under Apps, for Up Next and for the browser. Then open Up Next again.') }
+  if (allowed !== 'granted') throw failed('the question was closed or not shown', 'The phone didn\'t give permission. Press "Turn on" again and choose Allow. If nothing asks you, allow notifications for the browser in the phone\'s settings first.')
   if (!key) throw new Error('Not ready yet. Try again in a minute.')
-  try { await keep(await subscribe(await navigator.serviceWorker.ready, key)) }
-  catch (e) { throw new Error(e instanceof DOMException ? 'This browser refused. Try it in Chrome, or in the installed app.' : (e as Error).message) }
+  try {
+    step = 'starting the background part'; await navigator.serviceWorker.register('/sw.js'); const r = await within(navigator.serviceWorker.ready, 15)
+    step = 'an older sign-up'; const old = await within(r.pushManager.getSubscription(), 10); if (old && !same(old.options.applicationServerKey, toBytes(key))) await old.unsubscribe()
+    step = 'signing up with the push service'; const sub = await within(subscribe(r, key), 30)
+    step = 'telling Up Next'; await keep(sub)
+  } catch (e) {
+    const what = e instanceof Error ? `${e.name}: ${e.message}` : String(e)
+    throw failed(`${step}, ${what}`, `It stopped at ${step} (${(e as Error).message}). Close Up Next, open it again and try once more. Casey can see what went wrong.`)
+  }
   state.value = 'on'
 }
 export async function turnOff() {

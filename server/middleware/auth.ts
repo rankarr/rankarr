@@ -1,5 +1,7 @@
 // Runs before everything, pages and files included. Only /health is open (Docker's health check).
-import { ORIGIN, signedIn } from '../utils/ctx'
+import type { H3Event } from 'h3'
+import { ADMIN, isAdmin } from '../utils/admin'
+import { fromProxy, ORIGIN, signedIn } from '../utils/ctx'
 
 export default defineEventHandler(async (event) => {
   setHeaders(event, {
@@ -7,6 +9,8 @@ export default defineEventHandler(async (event) => {
     'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'same-origin',
   })
   if (event.path === '/health') return
+  if (ADMIN) return admin(event)
+  if (/^\/(api\/)?admin/.test(event.path)) throw createError({ statusCode: 404, statusMessage: 'Not found' })
   try { event.context.who = await signedIn(event) }
   catch (e: any) {
     // Signed in with Cloudflare but not known here: say so on a page of its own, the app itself isn't served to strangers.
@@ -15,6 +19,20 @@ export default defineEventHandler(async (event) => {
     return `<!doctype html><html lang="en-GB"><meta name="viewport" content="width=device-width"><title>Up Next</title><style>body{background:#15121b;color:#f3eefb;font:18px/1.5 system-ui;max-width:32rem;margin:20vh auto;padding:0 1.5rem}a{color:#ffb62e}</style><h1>Up Next</h1><p>${e.message}<p><a href="/cdn-cgi/access/logout">Sign in with another address</a>`
   }
   if (event.path.startsWith('/api/')) setHeader(event, 'Cache-Control', 'private, no-store')
-  // A change must come from Up Next's own page, not from another website open in the same browser.
-  if (!['GET', 'HEAD'].includes(event.method) && getHeader(event, 'origin') !== ORIGIN) throw createError({ statusCode: 403, statusMessage: 'Forbidden' })
+  ownPage(event)
 })
+// A change must come from Up Next's own page, not from another website open in the same browser.
+function ownPage(event: H3Event) {
+  if (!['GET', 'HEAD'].includes(event.method) && getHeader(event, 'origin') !== ORIGIN) throw createError({ statusCode: 403, statusMessage: 'Forbidden' })
+}
+// The container upnext-admin: the page itself is open to the house, what it shows only after its sign-in, and nothing else is here.
+function admin(event: H3Event) {
+  fromProxy(event)
+  const path = event.path.split('?')[0]!
+  if (path === '/') return sendRedirect(event, '/admin')
+  if (path.startsWith('/api/')) {
+    setHeader(event, 'Cache-Control', 'private, no-store'); ownPage(event)
+    if (!path.startsWith('/api/admin/')) throw createError({ statusCode: 404, statusMessage: 'Not found' })
+    if (path !== '/api/admin/login' && !isAdmin(event)) throw createError({ statusCode: 401, statusMessage: 'Not signed in' })
+  }
+}

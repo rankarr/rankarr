@@ -19,7 +19,7 @@ const vote = (yes: boolean) => emit('act', { do: 'vote-film', title: props.c.id,
       <button class="plain small more" :aria-expanded="more" @click="more = !more">{{ more ? 'Less' : 'About' }}</button>
     </div>
     <p v-if="more" class="small wide">{{ c.overview || 'No description.' }}</p>
-    <!-- Three columns, the same for every film: what everybody has, then what is yours or Casey's. -->
+    <!-- Three columns, the same for every film: what everybody has, then what is yours or the owner's. -->
     <div class="buttons wide">
       <template v-if="group">
         <button class="yes" :aria-pressed="c.mine === true" :disabled="busy" @click="vote(true)">Yes</button>

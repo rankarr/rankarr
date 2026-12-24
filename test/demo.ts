@@ -1,7 +1,7 @@
 // A made-up house to try Up Next in: stand-ins for Jellyfin and Seerr, and one for Cloudflare that really signs
 // people in (its own keys), so the web app runs exactly as it does live. README "Trying it out".
 //   test/demo-up.sh, then open http://localhost:8190/as/casey (or connie, alice, cooper, jude)
-import { createServer, request } from 'node:http'
+import { createServer, request, type IncomingMessage, type OutgoingHttpHeaders, type ServerResponse } from 'node:http'
 import { exportJWK, generateKeyPair, SignJWT } from 'jose'
 import { fakes, pushService, type Made } from './fakes.ts'
 
@@ -45,6 +45,13 @@ const push = pushService(); await push.start(8092, host)   // GET /phone: a made
 const { publicKey, privateKey } = await generateKeyPair('RS256')
 const issuer = process.env.ACCESS_ISSUER ?? 'http://127.0.0.1:8090'
 const web = new URL(process.env.DEMO_WEB ?? 'http://127.0.0.1:8080')
+const pass = (to: URL, req: IncomingMessage, res: ServerResponse, headers: OutgoingHttpHeaders) => {
+  const up = request({ host: to.hostname, port: to.port, path: req.url, method: req.method, headers }, (r) => { res.writeHead(r.statusCode!, r.headers); r.pipe(res) })
+  up.on('error', () => res.writeHead(502).end()); req.pipe(up)
+}
+// Stands in for the reverse proxy, in front of the admin page.
+const adminAt = new URL(process.env.DEMO_ADMIN ?? 'http://127.0.0.1:8081')
+createServer((req, res) => pass(adminAt, req, res, req.headers)).listen(8093, host)
 createServer(async (req, res) => {
   if (req.url === '/cdn-cgi/access/certs') return res.end(JSON.stringify({ keys: [{ ...await exportJWK(publicKey), kid: 'demo', alg: 'RS256' }] }))
   const as = req.url!.match(/^\/as\/([\w-]+)$/)
@@ -52,6 +59,5 @@ createServer(async (req, res) => {
   const who = req.headers.cookie?.match(/as=([\w-]+)/)?.[1]
   if (!who) return res.writeHead(200, { 'Content-Type': 'text/html' }).end(PEOPLE.map(p => `<p><a href="/as/${p}">${p}</a>`).join(''))
   const jwt = await new SignJWT({ email: `${who}@example.com` }).setProtectedHeader({ alg: 'RS256', kid: 'demo' }).setIssuer(issuer).setAudience('demo').setExpirationTime('5m').sign(privateKey)
-  const up = request({ host: web.hostname, port: web.port, path: req.url, method: req.method, headers: { ...req.headers, 'cf-access-jwt-assertion': jwt } }, (r) => { res.writeHead(r.statusCode!, r.headers); r.pipe(res) })
-  up.on('error', () => res.writeHead(502).end()); req.pipe(up)
+  pass(web, req, res, { ...req.headers, 'cf-access-jwt-assertion': jwt })
 }).listen(8090, host, () => console.log('demo ready'))

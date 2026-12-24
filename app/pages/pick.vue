@@ -20,15 +20,17 @@ const reviews = ref<Card[]>([])
 const loadReviews = async () => { reviews.value = await api<Card[]>('review') }
 loadReviews().catch(e => say(e.message))
 const answer = async (c: Card, how: 'want' | 'low' | 'remove', done: string) => { await send('review', { title: c.id, answer: how }, done); await loadReviews().catch(e => say(e.message)) }
-const again = ref<Fancy>(null)
+const rewatch = ref<Fancy[]>([]); const again = computed(() => rewatch.value.find(f => f.part === part.value))   // of the type on screen
+// A type with nothing to rank but something you have seen has its tab too.
+const tabs = computed(() => PARTS_OF[kind.value].filter(x => all.value?.some(p => p.part === x) || rewatch.value.some(f => f.part === x)).map(x => ({ part: x, ask: !!all.value?.find(p => p.part === x)?.ask })))
 async function load() {
-  const k = kind.value; const [got, a] = await Promise.all([api<PickPart[]>(`pick?kind=${k}`), api<Fancy | { left: 0, card: null }>(`fancy?kind=${k}`)])
+  const k = kind.value; const [got, a] = await Promise.all([api<PickPart[]>(`pick?kind=${k}`), api<Fancy[]>(`fancy?kind=${k}`)])
   if (k !== kind.value) return
-  again.value = a?.card ? a : null
+  rewatch.value = a
   all.value = got
-  if (got.some(x => x.part === wanted)) part.value = wanted as PartName
+  if (tabs.value.some(x => x.part === wanted)) part.value = wanted as PartName
   wanted = ''
-  if (!p.value) part.value = (got.find(x => x.ask) ?? got[0])?.part ?? ''   // the first with something to ask; after that, yours to choose
+  if (!tabs.value.some(x => x.part === part.value)) part.value = (got.find(x => x.ask) ?? got[0] ?? tabs.value[0])?.part ?? ''   // the first with something to ask; after that, yours to choose
 }
 async function send(path: string, body: object, done?: string) {
   busy.value = true
@@ -38,7 +40,7 @@ async function send(path: string, body: object, done?: string) {
 const carryOn = (what: string) => send('carry-on', { kind: kind.value, part: part.value, what })
 const about = (what: string, done: string) => send('title', { title: again.value!.card.id, do: what }, done)
 const pick = (id: number) => send('pick', { winner: id, losers: p.value!.ask!.filter(c => c.id !== id).map(c => c.id) })
-watch(kind, () => { all.value = null; part.value = ''; load().catch(e => say(e.message)) }, { immediate: true })
+watch(kind, () => { all.value = null; rewatch.value = []; part.value = ''; load().catch(e => say(e.message)) }, { immediate: true })
 </script>
 
 <template>
@@ -60,8 +62,8 @@ watch(kind, () => { all.value = null; part.value = ''; load().catch(e => say(e.m
       <button role="tab" :aria-selected="kind === 'series'" @click="kind = 'series'">Series</button>
     </div>
     <template v-if="all">
-      <div v-if="all.length > 1" class="switch" role="tablist" aria-label="Which kind">
-        <button v-for="x in all" :key="x.part" role="tab" :aria-selected="x.part === part" @click="part = x.part">{{ PART_NAMES[x.part] }}<i v-if="x.ask" aria-label="picks waiting" /></button>
+      <div v-if="tabs.length > 1" class="switch" role="tablist" aria-label="Which kind">
+        <button v-for="x in tabs" :key="x.part" role="tab" :aria-selected="x.part === part" @click="part = x.part">{{ PART_NAMES[x.part] }}<i v-if="x.ask" aria-label="picks waiting" /></button>
       </div>
       <template v-if="p">
         <header v-if="p.ask"><h1>Which would you watch first?</h1>
@@ -109,6 +111,7 @@ watch(kind, () => { all.value = null; part.value = ''; load().catch(e => say(e.m
           <h2>Fancy a rewatch?</h2>
           <p><strong>{{ again.card.name }}</strong> <span class="muted small">{{ facts(again.card) }}</span></p>
           <p class="muted small">You've seen it. A yes recommends it to everybody who hasn't, and keeps it on the rewatch list of your groups.</p>
+          <RateIt :score="again.card.score" :name="again.card.name" :busy="busy" @rate="n => send('title', { title: again!.card.id, do: 'rate', score: n }, `You gave it ${n}`)" />
           <div class="row"><button class="main" :disabled="busy" @click="about('rewatch', 'On your rewatch list')">Yes, someday</button>
             <button :disabled="busy" @click="about('rest', 'Not now, then')">Not now</button>
             <button class="plain" :disabled="busy" @click="about('done', `Done with ${again.card.name}`)">Done with it</button></div>

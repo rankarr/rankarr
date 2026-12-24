@@ -1,8 +1,7 @@
 <script setup lang="ts">
-// One queue of a list: what is on now, what comes next and third, and the vote for the free place.
+// One queue of a group: what is on now, what comes next and third, and the vote for the free places.
 const props = defineProps<{ v: ListView, q: Queue, busy: boolean, me: string }>()
 const emit = defineEmits<{ act: [body: Record<string, unknown>] }>()
-const group = computed(() => props.v.members.length > 1)
 const name = computed(() => PART_NAMES[props.q.style])
 const known = ref<{ id: number, name: string, year: number | null, style: string }[]>([])
 const current = ref<number | ''>('')
@@ -22,7 +21,7 @@ function end(how: 'finished' | 'dropped') {
     <template v-if="q.queue[0]">
       <div class="queue">
         <figure v-for="(c, i) in q.queue" :key="i">
-          <PosterImg v-if="c" :c="c" /><div v-else class="empty">{{ q.round?.free.includes(i) ? (group ? 'voting' : 'choosing') : 'open' }}</div>
+          <PosterImg v-if="c" :c="c" /><div v-else class="empty">{{ q.round?.free.includes(i) ? 'voting' : 'open' }}</div>
           <figcaption><span class="muted small">{{ ['Watching now', 'Next', 'After that'][i] }}</span><strong v-if="c">{{ c.name }}</strong></figcaption>
         </figure>
       </div>
@@ -32,19 +31,19 @@ function end(how: 'finished' | 'dropped') {
       <UndoLast :u="q.undo" :busy="busy" @act="b => emit('act', b)" />
       <section v-if="q.round" class="panel stack round">
         <div><h2>What comes after {{ q.queue[q.round.free[0]! - 1]!.name }}?</h2>
-          <p v-if="group" class="steps small"><span :class="{ on: q.round.step === 'propose' }">1 Your five</span><span :class="{ on: q.round.step === 'final' }">2 The final</span></p></div>
+          <p class="steps small"><span :class="{ on: q.round.step === 'propose' }">1 Your five</span><span :class="{ on: q.round.step === 'final' }">2 The final</span></p></div>
         <SeriesPropose v-if="q.round.step === 'propose'" :v="v" :r="q.round" :busy="busy" :me="me" @act="b => emit('act', b)" />
         <SeriesFinal v-else :v="v" :r="q.round" :busy="busy" :me="me" @act="b => emit('act', b)" />
       </section>
       <p v-else-if="!q.queue[2]" class="muted">Nothing starred here to choose from. <NuxtLink to="/swipe">Swipe some in.</NuxtLink></p>
     </template>
     <form v-else-if="v.decides" class="panel stack" @submit.prevent="setCurrent">
-      <label class="stack"><span>What {{ group ? 'is this group' : 'are you' }} watching now?</span>
+      <label class="stack"><span>What is this group watching now?</span>
         <select v-model="current"><option value="" disabled>Choose a series</option><option v-for="s in known" :key="s.id" :value="s.id">{{ s.name }}{{ s.year ? ` (${s.year})` : '' }}</option></select></label>
       <button class="main" :disabled="!current || busy">Set as current series</button>
       <UndoLast :u="q.undo" :busy="busy" @act="b => emit('act', b)" />
     </form>
-    <p v-else class="muted">Casey still has to enter what this group is watching. Voting starts after that.</p>
+    <p v-else class="muted">{{ v.owner }} still has to enter what this group is watching. Voting starts after that.</p>
   </section>
 </template>
 

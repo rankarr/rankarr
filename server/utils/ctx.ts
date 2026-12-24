@@ -14,9 +14,12 @@ let db: DB | undefined
 export const useDb = () => db ??= open(DATA, E.OWNER_EMAIL)
 
 let keys: ReturnType<typeof createRemoteJWKSet> | undefined
+export function fromProxy(event: H3Event) {
+  if ((event.node.req.socket.remoteAddress ?? '').replace(/^::ffff:/, '') !== PROXY) throw createError({ statusCode: 403, statusMessage: 'Forbidden' })
+}
 export async function signedIn(event: H3Event): Promise<string> {
-  const from = (event.node.req.socket.remoteAddress ?? '').replace(/^::ffff:/, '')
-  if (from !== PROXY || !ISSUER || !AUDIENCE) throw createError({ statusCode: 403, statusMessage: 'Forbidden' })
+  fromProxy(event)
+  if (!ISSUER || !AUDIENCE) throw createError({ statusCode: 403, statusMessage: 'Forbidden' })
   const token = getHeader(event, 'cf-access-jwt-assertion')
   if (!token) throw createError({ statusCode: 401, statusMessage: 'Not signed in' })
   keys ??= createRemoteJWKSet(new URL(`${ISSUER}/cdn-cgi/access/certs`))

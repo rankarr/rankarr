@@ -12,6 +12,8 @@ function strong(id: number) { order.value = order.value.filter(x => x !== id); n
 const send = () => { emit('act', { do: 'vote', style: props.r.style, order: order.value, no: no.value }); voting.value = false }
 const rank = (id: number) => order.value.indexOf(id) + 1
 const nth = (n: number) => ['1st', '2nd', '3rd'][n - 1] ?? `${n}th`
+// Yours come to the top in your order; untapped, one goes back to where it was (owner, 2026-12-24).
+const shown = computed(() => [...order.value.map(id => props.r.field.find(c => c.id === id)).filter(c => !!c), ...props.r.field.filter(c => !order.value.includes(c.id))])
 const placed = computed(() => [...props.r.field].sort((a, b) => a.place - b.place))
 const name = (id: number) => props.r.field.find(c => c.id === id)?.name ?? ''
 const best = computed(() => placed.value[0]); const second = computed(() => props.r.free.length > 1 ? placed.value[1] : undefined)
@@ -26,8 +28,8 @@ function lockIn(a: Finalist, b?: Finalist) {
   <div class="stack">
     <template v-if="voting">
       <p class="small">Tap them in the order you'd want them. One is enough, the rest then share last place.</p>
-      <ul class="stack">
-        <li v-for="c in r.field" :key="c.id" class="title" :class="{ in: rank(c.id), out: no.includes(c.id) }">
+      <TransitionGroup name="move" tag="ul" class="stack">
+        <li v-for="c in shown" :key="c.id" class="title" :class="{ in: rank(c.id), out: no.includes(c.id) }">
           <button class="tap" :aria-pressed="!!rank(c.id)" :aria-label="`${c.name}${rank(c.id) ? `, your ${nth(rank(c.id))}` : ''}`" @click="tap(c.id)">
             <PosterImg :c="c" /><span class="text"><strong>{{ c.name }}</strong><span class="muted small">{{ facts(c) }}</span>
               <span class="muted small">From {{ and(c.from.map(f => `${f.who} (${nth(f.place)})`)) }}<template v-if="c.seenBy.length">. Seen by {{ and(c.seenBy) }}</template></span></span>
@@ -40,7 +42,7 @@ function lockIn(a: Finalist, b?: Finalist) {
           </div>
           <p v-else-if="no.includes(c.id)" class="names no">Your strong no</p>
         </li>
-      </ul>
+      </TransitionGroup>
       <button class="main" :disabled="busy || !(order.length + no.length)" @click="send">Send my vote</button>
       <div class="row spread"><button class="plain small" :aria-expanded="more" @click="more = !more">{{ more ? 'Fewer choices' : 'More choices' }}</button>
         <button v-if="order.length || no.length" class="plain small" @click="order = []; no = []">Start over</button>
@@ -59,7 +61,7 @@ function lockIn(a: Finalist, b?: Finalist) {
     </template>
     <div class="end stack">
       <p class="muted small"><template v-if="r.done.length">Voted: {{ and(r.done) }}. </template><template v-if="others.length">Still to vote: {{ and(others) }}.</template>
-        <template v-if="!v.decides && !voting"> Then Casey locks it in.</template></p>
+        <template v-if="!v.decides && !voting"> Then {{ v.owner }} locks it in.</template></p>
       <template v-if="v.decides && best && (!voting || peek)">
         <button :class="{ main: !r.waiting.length }" :disabled="busy" @click="lockIn(best, second)">Lock in {{ best.name }}{{ second ? `, then ${second.name}` : '' }}</button>
         <button v-if="second" class="plain" :disabled="busy" @click="lockIn(best)">Only {{ best.name }}</button>
@@ -74,6 +76,7 @@ ul, ol { list-style: none; margin: 0; padding: 0; }
 .tap { width: 100%; display: grid; grid-template-columns: 52px minmax(0, 1fr) 2.2rem; gap: .8rem; align-items: center; text-align: left; border: 0; background: none; border-radius: 12px; padding: .5rem; font-weight: 400; }
 .text { display: grid; gap: .1rem; line-height: 1.3; overflow-wrap: anywhere; }
 .number { width: 2.2rem; height: 2.2rem; border-radius: 50%; border: 2px dashed var(--line); display: grid; place-items: center; font-weight: 700; } .in .number { background: var(--yes); border: 0; color: #06281a; }
+.move-move { transition: transform .25s ease; }
 .title .names { padding: 0 .6rem .5rem; } .buttons { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .5rem; padding: 0 .5rem .5rem; } .buttons button { padding: .4rem .3rem; line-height: 1.15; background: var(--panel); }
 .stand > li { display: grid; grid-template-columns: 1.6rem minmax(0, 1fr) auto; align-items: start; padding: .5rem 0; border-bottom: 1px solid var(--line); } .stand b { color: var(--gold); }
 .duels { color: var(--muted); margin-top: .3rem; } .duels .won { color: var(--yes); }

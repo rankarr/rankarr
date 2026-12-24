@@ -3,7 +3,7 @@
 const props = defineProps<{ u: Queue['undo'], busy: boolean }>()
 const emit = defineEmits<{ act: [body: Record<string, unknown>] }>()
 const words = computed(() => props.u && {
-  'current': `Set as current: ${props.u.name}`, 'voted in': `Locked in: ${props.u.name}`, 'finished': `Finished: ${props.u.name}`, 'dropped': `Dropped: ${props.u.name}`, 'final': 'The final has begun',
+  'current': `Started: ${props.u.name}`, 'voted in': `Locked in: ${props.u.name}`, 'finished': `Finished: ${props.u.name}`, 'dropped': `Dropped: ${props.u.name}`, 'final': 'The final has begun',
   'swapped': `Swapped out: ${props.u.name}`, 'chosen': `Chosen: ${props.u.name}`, 'skipped': `Skipped: ${props.u.name}`,
 }[props.u.what])
 </script>

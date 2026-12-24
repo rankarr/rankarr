@@ -1,10 +1,10 @@
 // Goes through Up Next as several people, on a phone's screen, against test/demo-up.sh. Needs Playwright (its Docker image),
 // on the demo's own network (--network container:upnext-demo) and ORIGIN=http://localhost:8090 for demo-up.sh: browsers only
 // allow notifications on https and localhost.
-// node test/browser.mjs http://localhost:8090 SCREENSHOTDIR
+// node test/browser.mjs http://localhost:8090 SCREENSHOTDIR http://localhost:8093 (the admin page, ADMIN_ORIGIN for demo-up.sh)
 import assert from 'node:assert/strict'
 import { chromium, devices } from 'playwright'
-const [base, shots] = process.argv.slice(2)
+const [base, shots, adminAt] = process.argv.slice(2)
 const browser = await chromium.launch({ channel: 'chromium' })   // the full one: the cut-down default refuses notifications
 const pushAt = 'http://172.31.99.2:8092'   // as the worker sees it (PUSH_DEMO in demo-up.sh)
 const phone = await (await fetch(`${pushAt}/phone`)).json()
@@ -33,22 +33,32 @@ const lined = async (p) => {
   const films = await p.evaluate(() => [...document.querySelectorAll('li.film')].map(f => [...f.querySelectorAll('.buttons button')].map(b => Math.round(b.getBoundingClientRect().left)).slice(0, 3).join()))
   assert.ok(films.length > 1); assert.equal(new Set(films).size, 1, 'buttons out of line')
 }
-// Tonight shows one section at a time.
+// Vote shows one section at a time.
 const see = async (p, section, kind) => { await p.getByRole('tablist', { name: 'Sections' }).getByRole('tab', { name: section }).click(); if (kind) await p.getByRole('tablist', { name: 'Kind of film' }).getByRole('tab', { name: kind }).click() }
 const step = async (n, f) => { await f(); console.log('ok  ', n) }
 
 const casey = await as('casey')
 await step('an unknown email is told so', async () => { const p = await as('connie'); await p.getByText('does not know this email address').waitFor() })
-await step('casey enters the others\' emails', async () => {
-  await nav(casey, 'Settings')
-  for (const [id, name] of [['connie', 'Connie'], ['alice', 'Alice'], ['cooper', 'Bea'], ['jude', 'Jude']]) {
-    await casey.locator('form', { hasText: `Jellyfin user ${id}` }).locator('input[type=email]').fill(`${id}@example.com`)
-    await casey.getByRole('button', { name: `Save ${name}` }).click(); await casey.getByText('Saved').waitFor()
-  }
-  // Saved for real, even when typing goes on while the one before is still being saved.
-  await casey.waitForLoadState('networkidle'); await casey.reload(); await casey.locator('form').nth(4).waitFor()
-  assert.deepEqual(await casey.locator('input[type=email]').evaluateAll(l => l.map(e => e.value)), ['casey', 'connie', 'alice', 'cooper', 'jude'].map(n => `${n}@example.com`))
-  await shot(casey, 'settings')
+// The admin page, on a computer.
+const adm = await (await browser.newContext({ viewport: { width: 1440, height: 900 } })).newPage(); adm.setDefaultTimeout(12_000)
+adm.on('pageerror', e => problems.push(`admin: ${e.message}`)); adm.on('console', m => { if (m.type() === 'error' && !/40[1]/.test(m.text())) problems.push(`admin: ${m.text()}`) }); adm.on('dialog', d => d.accept())
+await step('the admin page wants its login, and the app itself has no such page', async () => {
+  for (const at of ['/admin', '/api/admin/all', '//api/admin/all', '/api/%61dmin/all']) { const [status, type] = await casey.evaluate(async u => { const r = await fetch(u); return [r.status, r.headers.get('content-type')] }, base + at); assert.ok(status === 404 || type.startsWith('text/html'), `${at}: ${status} ${type}`) }   // the app's empty page at most
+  await adm.goto(adminAt); await adm.getByLabel('User name').waitFor(); await shot(adm, 'admin-login')
+  const ask = (path, o) => adm.evaluate(async ([p, o]) => (await fetch(p, o)).status, [path, o]); assert.deepEqual([await ask('/api/admin/all'), await ask('/api/admin/save', { method: 'POST', body: '{}' }), await ask('/api/me')], [401, 401, 404])
+  assert.equal((await fetch(`${adminAt}/api/admin/login`, { method: 'POST', body: JSON.stringify({ name: 'demo-admin', password: 'demo' }), headers: { 'Content-Type': 'application/json', Origin: 'https://elsewhere.example' } })).status, 403)
+  await adm.getByLabel('User name').fill('demo-admin'); await adm.getByLabel('Password').fill('wrong'); await adm.getByRole('button', { name: 'Sign in' }).click(); await adm.getByText('Wrong user name or password.').waitFor()
+  await adm.getByLabel('Password').fill('demo'); await adm.getByRole('button', { name: 'Sign in' }).click(); await adm.getByRole('heading', { name: 'People' }).waitFor()
+  assert.equal(problems.length, 4); assert.ok(problems.splice(0).every(x => x.includes('404')))   // the ones just asked for
+})
+await step('the emails go in there', async () => {
+  const mail = id => adm.getByLabel(`Email of ${id}`)
+  // Typed all at once and saved one by one: what isn't saved yet stays.
+  for (const id of ['connie', 'alice', 'cooper', 'jude']) await mail(id).fill(`${id}@example.com`)
+  for (const [id, name] of [['connie', 'Connie'], ['alice', 'Alice'], ['cooper', 'Bea'], ['jude', 'Jude']]) { await adm.locator(`[data-person=${id}]`).getByRole('button', { name: 'Save' }).click(); await adm.getByText(`${name} saved`).waitFor() }
+  await adm.reload(); await mail('jude').waitFor()
+  assert.deepEqual(await adm.locator('[data-person] input[type=email]').evaluateAll(l => l.map(e => e.value)), ['casey', 'connie', 'alice', 'cooper', 'jude'].map(n => `${n}@example.com`))
+  await shot(adm, 'admin')
 })
 const connie = await as('connie'); const alice = await as('alice', 'iPhone 14')
 // These don't touch each other or the story below, so they all run at once.
@@ -91,7 +101,7 @@ step('notifications: turned on, encrypted, sent, shown, and a tap opens the grou
   assert.deepEqual(await sw.evaluate(async () => (await registration.getNotifications()).map(n => [n.title, n.data.url])), [['Notifications are on', '/pick?kind=series&part=anime']])
   await sw.evaluate(async () => { const [n] = await registration.getNotifications(); dispatchEvent(new NotificationEvent('notificationclick', { notification: n })) })
   await p.getByText('Your order: anime').waitFor(); assert.equal(await sw.evaluate(async () => (await registration.getNotifications()).length), 0)
-  await nav(p, 'Tonight'); await p.getByRole('button', { name: 'Turn off' }).click(); await p.getByText('Notifications are off here.').waitFor()
+  await nav(p, 'Vote'); await p.getByRole('button', { name: 'Turn off' }).click(); await p.getByText('Notifications are off here.').waitFor()
   await p.goto(`${base}/?list=office`); await p.getByRole('heading', { name: 'Office' }).waitFor()
 }),
 ])
@@ -121,10 +131,10 @@ await step('the style filter shows only that kind', async () => {
   await alice.getByText('1 to go').waitFor(); await shot(alice, 'swipe-asian'); await alice.locator('.kinds select').selectOption('')
 })
 await step('settings: what a group votes on', async () => {
-  await casey.reload(); const b = casey.getByRole('button', { name: 'Students, Series they vote on: Western' }); await b.waitFor()
+  await nav(casey, 'Settings'); const b = casey.getByRole('button', { name: 'Students, Series they vote on: Western' }); await b.waitFor()
   assert.equal(await b.getAttribute('aria-pressed'), 'false'); await b.click(); await casey.waitForFunction(() => document.querySelector('[aria-label="Students, Series they vote on: Western"]').ariaPressed === 'true')
   await b.click(); await casey.waitForFunction(() => document.querySelector('[aria-label="Students, Series they vote on: Western"]').ariaPressed === 'false')
-  await b.scrollIntoViewIfNeeded(); await shot(casey, 'settings-kinds')
+  await casey.evaluate(() => scrollTo(0, 0)); await shot(casey, 'settings')
 })
 await step('can\'t decide: another question, and when none is left they come back on request', async () => {
   await nav(casey, 'Pick'); await casey.locator('.three').waitFor(); const names = () => casey.locator('.three strong').allInnerTexts()
@@ -140,9 +150,9 @@ await step('pick one of three until the top 5 is settled', async () => {
   await casey.getByText('All 3 are ranked').waitFor(); await shot(casey, 'pick-done'); console.log('      ', n, 'picks')
 })
 await step('films: everyone votes, the others see it live, only casey decides', async () => {
-  await nav(casey, 'Tonight'); await casey.getByRole('tab', { name: 'Office' }).click()
+  await nav(casey, 'Vote'); await casey.getByRole('tab', { name: 'Office' }).click()
   assert.equal(await casey.locator('li.film').count(), 0); await see(casey, 'Films', 'Live action')   // films only when asked for
-  await nav(alice, 'Tonight'); await see(alice, 'Films', 'Live action'); const film = alice.locator('[data-films=live] li.film').first(); await film.waitFor()
+  await nav(alice, 'Vote'); await see(alice, 'Films', 'Live action'); const film = alice.locator('[data-films=live] li.film').first(); await film.waitFor()
   await film.getByRole('button', { name: 'No', exact: true }).click(); await film.getByText('No: Alice').waitFor()
   await casey.locator('[data-films=live] li.film').first().getByText('No: Alice').waitFor({ timeout: 9000 })
   assert.equal(await alice.getByRole('button', { name: 'Skip' }).count(), 0)
@@ -166,10 +176,10 @@ await step('a favourite turned down three times asks for a review', async () => 
     await mine.getByText('No: Alice').waitFor({ state: 'detached', timeout: 9000 })   // her phone has seen the round end
   }
   await nav(alice, 'Pick'); await alice.getByText(`Still want to watch ${name}?`).waitFor(); await alice.waitForTimeout(300); await shot(alice, 'review')
-  await alice.getByRole('button', { name: 'Leave it low' }).click(); await alice.getByText('Still want to watch').waitFor({ state: 'detached' }); await nav(alice, 'Tonight')
+  await alice.getByRole('button', { name: 'Leave it low' }).click(); await alice.getByText('Still want to watch').waitFor({ state: 'detached' }); await nav(alice, 'Vote')
 })
 await step('the series queue: everybody puts some forward, a final, lock in two, and all of it back', async () => {
-  await see(casey, 'Anime'); await see(alice, 'Anime'); await nav(connie, 'Tonight'); await connie.getByRole('tab', { name: 'Office' }).click(); await see(connie, 'Anime')
+  await see(casey, 'Anime'); await see(alice, 'Anime'); await nav(connie, 'Vote'); await connie.getByRole('tab', { name: 'Office' }).click(); await see(connie, 'Anime')
   const q = p => p.locator('[data-style=anime]'); const [c, a, l] = [casey, alice, connie].map(q); const dot = alice.getByLabel('your vote is missing')
   await a.getByText('Casey still has to enter').waitFor(); assert.equal(await casey.locator('li.film').count(), 0)
   await c.locator('select').selectOption({ label: 'Ironwood (2015)' }); await c.getByRole('button', { name: 'Set as current' }).click()
@@ -182,7 +192,11 @@ await step('the series queue: everybody puts some forward, a final, lock in two,
   await dot.waitFor(); await all(a); await a.getByRole('button', { name: /^Hand in my/ }).click(); await dot.waitFor({ state: 'detached' }); assert.equal(await a.getByRole('button', { name: 'Start the final now' }).count(), 0)
   await all(l); await l.getByRole('button', { name: /^Hand in my/ }).click(); await l.getByText('Tap them in the order').waitFor(); await c.getByText('Tap them in the order').waitFor({ timeout: 9000 }); await a.getByText('Tap them in the order').waitFor({ timeout: 9000 }); await dot.waitFor()
   const tap = (x, n) => x.locator('.tap', { hasText: n }).click()
-  await tap(c, 'Kestrel Station'); await tap(c, 'Moon Rabbit Express'); await c.locator('.tap', { hasText: 'Moon Rabbit' }).locator('.number', { hasText: '2' }).waitFor(); await c.locator('.title').first().scrollIntoViewIfNeeded(); await shot(casey, 'final')
+  await tap(c, 'Kestrel Station'); await tap(c, 'Moon Rabbit Express'); await c.locator('.tap', { hasText: 'Moon Rabbit' }).locator('.number', { hasText: '2' }).waitFor()
+  const inFinal = () => c.locator('.title h3, .title strong').allInnerTexts(); await casey.waitForTimeout(400); const chosen = await inFinal(); assert.match(chosen[0], /Kestrel/); assert.match(chosen[1], /Moon Rabbit/)
+  await tap(c, 'Kestrel Station'); await casey.waitForTimeout(400); assert.match((await inFinal())[0], /Moon Rabbit/); await tap(c, 'Moon Rabbit Express'); await casey.waitForTimeout(400); const back = await inFinal(); assert.ok(back.length >= 5)
+  await tap(c, 'Kestrel Station'); await tap(c, 'Moon Rabbit Express'); await casey.waitForTimeout(400); assert.deepEqual(await inFinal(), chosen); assert.deepEqual(back.filter(x => !/Kestrel|Moon Rabbit/.test(x)), chosen.slice(2))
+  await c.locator('.title').first().scrollIntoViewIfNeeded(); await shot(casey, 'final')
   await c.getByRole('button', { name: 'Send my vote' }).click(); await c.getByText('How it stands').waitFor()
   await tap(a, 'Teahouse'); await tap(a, 'Moon Rabbit'); await a.getByRole('button', { name: 'More choices' }).click(); await a.locator('.title', { hasText: 'Kestrel' }).getByRole('button', { name: 'Strong no' }).click(); await a.locator('.title').first().scrollIntoViewIfNeeded(); await shot(alice, 'final-more')
   await a.getByRole('button', { name: 'Send my vote' }).click(); await dot.waitFor({ state: 'detached' }); assert.equal(await a.getByRole('button', { name: /^Lock in/ }).count(), 0)
@@ -208,7 +222,7 @@ await step('another type has a queue of its own', async () => {
   await casey.evaluate(() => scrollTo(0, 0)); await casey.screenshot({ path: `${shots}/tonight-us.png`, fullPage: true })
   await nav(casey, 'Pick'); await casey.getByRole('tab', { name: 'Series' }).click(); await casey.getByRole('tab', { name: 'Asian live action' }).click(); await casey.getByText('Your order: asian live action').waitFor()
   await casey.getByRole('tab', { name: 'Anime' }).click(); await casey.getByText('Your order: anime').waitFor(); await casey.locator('.three').waitFor(); await shot(casey, 'pick-series')
-  await nav(casey, 'Tonight'); await casey.getByRole('tab', { name: 'Office' }).click(); await see(casey, 'Films', 'Live action'); await casey.locator('[data-films=live] li.film').first().waitFor()
+  await nav(casey, 'Vote'); await casey.getByRole('tab', { name: 'Office' }).click(); await see(casey, 'Films', 'Live action'); await casey.locator('[data-films=live] li.film').first().waitFor()
 })
 await step('seen by everybody: it leaves the vote', async () => {
   await casey.getByRole('tab', { name: 'Us' }).click(); await see(casey, 'Films', 'Anime'); const p = await as('connie'); await p.getByRole('tab', { name: 'Us' }).click(); await see(p, 'Films', 'Anime')
@@ -224,10 +238,11 @@ await step('seen by everybody: it leaves the vote', async () => {
   for (let n = 0; await now.innerText() !== what; n++) { const t = await now.innerText(); await ask.getByRole('button', { name: 'Recommend' }).click(); await change(t); assert.ok(n < 5) }
   await ask.scrollIntoViewIfNeeded(); await shot(casey, 'propose-seen'); await ask.getByRole('button', { name: 'Done with it' }).click()
   await casey.getByText('Left out for now: 1').click(); await casey.getByText('Casey has seen it, and is done with it').waitFor(); await shot(casey, 'left-out'); await casey.getByRole('button', { name: 'Bring it back' }).click(); await ask.getByText(what).waitFor()
-  await nav(casey, 'Pick'); await casey.getByRole('tab', { name: 'Series' }).click(); const f = casey.getByRole('region', { name: 'Fancy a rewatch?' }); await f.waitFor()
-  for (let n = 0; !(await f.getByText('Second Breakfast Club').count()); n++) { await f.getByRole('button', { name: 'Not now' }).click(); await casey.waitForTimeout(500); assert.ok(n < 4) }; await f.scrollIntoViewIfNeeded(); await shot(casey, 'fancy')
-  await f.getByRole('button', { name: 'Yes, someday' }).click(); await f.getByText('Second Breakfast Club').waitFor({ state: 'detached' }); await nav(casey, 'Tonight'); await see(casey, 'Rewatch')
-  const shelf = casey.getByRole('region', { name: 'Fancy a rewatch?' }); await shelf.getByText('Second Breakfast Club').waitFor(); await shelf.scrollIntoViewIfNeeded(); await shot(casey, 'shelf')
+  await nav(casey, 'Pick'); await casey.getByRole('tab', { name: 'Series' }).click(); const f = casey.getByRole('region', { name: 'Fancy a rewatch?' })
+  await casey.getByRole('tab', { name: 'Anime' }).click(); await casey.getByText('Your order: anime').waitFor(); assert.equal(await f.getByText('Second Breakfast Club').count(), 0); await casey.getByRole('tab', { name: 'Western' }).click(); await f.waitFor()
+  for (let n = 0; !(await f.getByText('Second Breakfast Club').count()); n++) { await f.getByRole('button', { name: 'Not now' }).click(); await casey.waitForTimeout(500); assert.ok(n < 4) }; await f.getByRole('button', { name: /^Rate it/ }).click(); await f.getByRole('button', { name: '7', exact: true }).click(); await f.getByText('You gave it 7').waitFor(); await f.scrollIntoViewIfNeeded(); await shot(casey, 'fancy')
+  await f.getByRole('button', { name: 'Yes, someday' }).click(); await f.getByText('Second Breakfast Club').waitFor({ state: 'detached' }); await nav(casey, 'Vote'); await see(casey, 'Rewatch')
+  const shelf = casey.getByRole('region', { name: 'Fancy a rewatch?' }); await shelf.getByText('Second Breakfast Club').waitFor(); await shelf.getByRole('button', { name: /^You gave it 7/ }).click(); await shelf.getByRole('button', { name: '9', exact: true }).click(); await shelf.getByText('★ You gave it 9').waitFor(); await shelf.scrollIntoViewIfNeeded(); await shot(casey, 'shelf')
   await p.context().close(); await casey.getByRole('tab', { name: 'Office' }).click(); await see(casey, 'Films', 'Live action'); await casey.locator('[data-films=live] li.film').first().waitFor()
 })
 await step('choosing tonight\'s film shows on everyone\'s phone', async () => {
@@ -238,7 +253,32 @@ await step('watched deck: rate, then done', async () => {
   await connie.getByRole('button', { name: 'Rate' }).click(); await connie.getByRole('button', { name: '8', exact: true }).click(); await connie.getByText('You gave it 8').waitFor(); await shot(connie, 'watched')
   await connie.getByRole('button', { name: 'Done with it' }).click(); await connie.getByText('Nothing waiting here').waitFor()
 })
+await step('on your own: pick one of your best five and watch it', async () => {
+  await nav(casey, 'Vote'); await casey.getByRole('tablist', { name: 'Lists' }).getByRole('tab', { name: 'Casey' }).click(); await see(casey, 'Anime'); const s = casey.locator('[data-style=anime]'); await s.getByRole('heading', { name: 'Pick one to watch' }).waitFor()
+  const first = s.locator('.one').first(); const name = (await first.locator('h3').innerText()).replace(/^\d+\. /, ''); const second = (await s.locator('.one h3').nth(1).innerText()).replace(/^\d+\. /, ''); await shot(casey, 'solo')
+  assert.equal(await s.getByText('Recommend').count() + await s.getByText('Hand in').count(), 0)
+  await first.getByRole('button', { name: 'Watch this' }).click(); await s.locator('.now h2', { hasText: name }).waitFor(); await casey.evaluate(() => scrollTo(0, 0)); await shot(casey, 'solo-now')
+  await s.locator('.one', { hasText: second }).getByRole('button', { name: 'Watch this' }).click(); await s.locator('.now h2', { hasText: second }).waitFor(); await s.locator('.one', { hasText: name }).waitFor()   // the one before is back on the list
+  await s.getByRole('button', { name: 'Finished it' }).click(); await s.getByRole('heading', { name: 'Pick one to watch' }).waitFor()
+})
 await beside
+await step('a new group with an owner of its own, who runs it from Settings; then it goes', async () => {
+  assert.equal(await connie.locator('nav a', { hasText: 'Settings' }).count(), 0); const fresh = adm.locator('[data-group=new]')
+  await fresh.getByLabel('New group name').fill('Film Club'); for (const n of ['Connie', 'Alice']) await fresh.getByText(n, { exact: true }).last().click(); await fresh.getByLabel('New group owner').selectOption({ label: 'Connie' }); await fresh.getByText('Western', { exact: true }).click(); await shot(adm, 'admin-new')
+  await fresh.getByRole('button', { name: 'Add' }).click(); await adm.getByText('Film Club made').waitFor(); await adm.locator('[data-group=film-club]').waitFor()
+  await connie.reload(); await nav(connie, 'Settings'); const g = connie.getByRole('region', { name: 'film-club' }); await g.waitFor(); assert.equal(await connie.getByRole('region').count(), 1); assert.ok(!(await connie.content()).includes('alice@example.com'))
+  await g.getByRole('button', { name: 'Jude' }).click(); await connie.getByText('Saved').waitFor(); await g.locator('button[aria-pressed=true]', { hasText: 'Jude' }).waitFor(); await g.getByLabel('Name').fill('Club'); await g.getByRole('button', { name: 'Save' }).click(); await connie.getByRole('region', { name: 'film-club' }).waitFor(); await connie.waitForTimeout(400); await shot(connie, 'settings-owner')
+  await nav(connie, 'Vote'); await connie.getByRole('tablist', { name: 'Lists' }).getByRole('tab', { name: 'Club' }).click(); await connie.getByText('Connie, Alice and Jude').or(connie.getByText('Alice, Connie and Jude')).waitFor()
+  await adm.reload(); const row = adm.locator('[data-group=film-club]'); assert.equal(await row.getByLabel('Name of film-club').inputValue(), 'Club'); await row.getByRole('button', { name: 'Remove' }).click(); await adm.getByText('Club removed').waitFor(); assert.equal(await row.count(), 0)
+  await adm.getByRole('button', { name: 'Sign out' }).click(); await adm.getByLabel('User name').waitFor()
+})
+await step('notifications: a phone that doesn\'t answer says so, and the admin page knows', async () => {
+  const p = await as('alice'); await p.evaluate(() => { Notification.requestPermission = async () => 'default' }); await p.getByRole('button', { name: 'Turn on' }).click()
+  await p.getByText('The phone didn\'t give permission').waitFor(); await p.evaluate(() => scrollTo(0, 0)); await shot(p, 'notify-trouble')
+  await p.evaluate(() => { Notification.requestPermission = async () => 'granted'; PushManager.prototype.subscribe = async () => { throw new DOMException('push service error', 'AbortError') } })
+  await p.getByRole('button', { name: 'Turn on' }).click(); await p.getByText('It stopped at signing up with the push service').waitFor(); await p.context().close()
+  await adm.getByLabel('User name').fill('demo-admin'); await adm.getByLabel('Password').fill('demo'); await adm.getByRole('button', { name: 'Sign in' }).click(); await adm.locator('[data-person=alice]').getByText('AbortError: push service error').waitFor(); await shot(adm, 'admin-trouble')
+})
 await step('nothing overflows a small phone or looks lost on a wide screen', async () => {
   for (const [w, h] of [[320, 568], [1280, 800]]) for (const path of ['/', '/pick', '/swipe', '/browse', '/settings']) {
     await casey.setViewportSize({ width: w, height: h }); await casey.goto(base + path); await casey.waitForLoadState('networkidle')

@@ -1,9 +1,7 @@
 <script setup lang="ts">
 // Step 1 of a round: your own favourites come up one at a time, best first; five of them go to the final (owner, 2026-12-24).
-// Watching alone there is no final: your best five, and you take one.
 const props = defineProps<{ v: ListView, r: Round, busy: boolean, me: string }>()
 const emit = defineEmits<{ act: [body: Record<string, unknown>] }>()
-const group = computed(() => props.v.members.length > 1)
 const MOST = 5
 const mine = computed(() => props.r.mine.map(c => c.id))
 const next = computed(() => props.r.next[0])
@@ -16,17 +14,6 @@ function start() { if (!props.r.waiting.length || confirm(`${and(props.r.waiting
 
 <template>
   <div class="stack">
-    <template v-if="!group">
-      <p v-if="!r.next.length" class="muted">Nothing left to choose from. <NuxtLink to="/swipe">Swipe some in.</NuxtLink></p>
-      <ol class="stack"><li v-for="c in r.next" :key="c.id" class="one"><PosterImg :c="c" />
-        <div><h3>{{ c.name }}</h3><p class="muted small">{{ facts(c) }}</p></div>
-        <div class="buttons wide">
-          <button class="main" :disabled="busy" @click="emit('act', { do: 'confirm', title: c.id })">Take this</button>
-          <button :disabled="busy" @click="emit('act', { do: 'rest', title: c.id })">Not now</button>
-          <button :disabled="busy" @click="emit('act', { do: 'seen', title: c.id })">Seen it</button>
-        </div></li></ol>
-    </template>
-    <template v-else>
       <p v-if="r.entered" class="small">✓ <strong>Yours are in.</strong> The final starts when everybody has handed in.</p>
       <p v-else class="muted small">Put up to five forward that you'd watch now. The best of everybody's then meet in a final.</p>
 
@@ -56,7 +43,6 @@ function start() { if (!props.r.waiting.length || confirm(`${and(props.r.waiting
         <p class="muted small"><template v-if="r.done.length">In: {{ and(r.done) }}. </template><template v-if="others.length">Still to come: {{ and(others) }}.</template></p>
         <button v-if="v.decides && (r.done.length || mine.length)" class="plain" :disabled="busy" @click="start">Start the final now</button>
       </div>
-    </template>
   </div>
 </template>
 

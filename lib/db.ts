@@ -43,7 +43,8 @@ CREATE TABLE IF NOT EXISTS people (
 CREATE TABLE IF NOT EXISTS lists (  -- the groups, and the lists of people who also watch alone
   id TEXT PRIMARY KEY,
   name TEXT NOT NULL,
-  sort INTEGER NOT NULL DEFAULT 0
+  sort INTEGER NOT NULL DEFAULT 0,
+  owner TEXT                       -- decides for the group and changes who is in it and what it votes on
 );
 CREATE TABLE IF NOT EXISTS members (
   list TEXT NOT NULL REFERENCES lists(id) ON DELETE CASCADE,
@@ -186,6 +187,11 @@ export function open(dir: string, ownerEmail?: string): DB {
         DROP TABLE old_queue`)
       db.exec("INSERT OR IGNORE INTO takes SELECT 'us', 'series', 'western' WHERE EXISTS (SELECT 1 FROM takes WHERE list = 'us' AND kind = 'series')")
     }
+    if (!db.prepare("SELECT 1 FROM pragma_table_info('lists') WHERE name = 'owner'").get()) db.exec('ALTER TABLE lists ADD COLUMN owner TEXT')
+    // The house's owner has every group that has none; a list of one person is theirs, and holds one series at a time.
+    db.exec(`UPDATE lists SET owner = CASE (SELECT COUNT(*) FROM members m WHERE m.list = lists.id) WHEN 1 THEN (SELECT person FROM members m WHERE m.list = lists.id)
+      ELSE (SELECT id FROM people WHERE admin = 1) END WHERE owner IS NULL;
+      DELETE FROM queue WHERE slot > 0 AND list IN (SELECT list FROM members GROUP BY list HAVING COUNT(*) = 1)`)
     if (ownerEmail) db.prepare('UPDATE people SET email = ? WHERE admin = 1 AND email IS NULL').run(plainEmail(ownerEmail))
   })
   return db

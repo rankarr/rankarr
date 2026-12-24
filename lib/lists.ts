@@ -10,7 +10,7 @@ export class Refused extends Error { code: number; constructor(m: string, code =
 const DAY = 86_400_000
 export const SKIP_DAYS = 3
 export const NOES = 3
-export const FINAL = 6         // titles in a final
+export const EXTRA = 4         // titles in a final: one for each person, and this many more (owner, 2026-12-24)
 export const TOP = 5
 export const SHORT = 20        // favourites of one type that somebody ranks at a time; the rest wait in the backlog
 export const MOVE = 3          // how many of them change places with the backlog
@@ -33,13 +33,13 @@ function mustBeIn(db: DB, list: string, who: string) {
   if (!m.includes(who)) throw new Refused('You are not in this group.', 403)
   return m
 }
-// The owner decides for every group; a list of one person is theirs.
+// A group's owner decides for it; a list of one person is theirs.
 export function decides(db: DB, list: string, who: string) {
   const m = membersOf(db, list)
-  return m.includes(who) && (m.length === 1 || !!person(db, who)?.admin)
+  return m.includes(who) && (m.length === 1 || one(db, 'SELECT owner FROM lists WHERE id = ?', list)?.owner === who)
 }
 function mustDecide(db: DB, list: string, who: string) {
-  if (!decides(db, list, who)) throw new Refused('Only Casey decides this for a group.', 403)
+  if (!decides(db, list, who)) throw new Refused('Only the owner decides this for a group.', 403)
 }
 function title(db: DB, id: number, kind?: Kind) {
   const t = one(db, 'SELECT * FROM titles WHERE id = ?', id)
@@ -426,10 +426,12 @@ export function library(db: DB, who: string) {
 }
 
 // "Fancy a rewatch?": one title this person has seen and hasn't answered for, the longest ago first.
-export function fancy(db: DB, who: string, kind: Kind) {
-  const { left, cards: c } = cards(db, who, 'watched', kind, null, 10_000)
-  const last = c.at(-1)
-  return last ? { left, card: last } : null
+export function fancy(db: DB, who: string, kind: Kind) {   // for each type apart, like the rankings above it
+  return PARTS[kind].flatMap(({ id: part }) => {
+    const { left, cards: c } = cards(db, who, 'watched', kind, part, 10_000)
+    const last = c.at(-1)
+    return last ? [{ part, left, card: last }] : []
+  })
 }
 
 // ---------------------------------------------------------------- undo
@@ -590,7 +592,7 @@ export function skip(db: DB, list: string, who: string, id: number) {
     // Out of a final: the next best that was put forward takes its place, everybody's order of the others stays.
     if (t.kind === 'series') {
       run(db, 'DELETE FROM finalists WHERE list = ? AND title = ?', list, id); run(db, 'DELETE FROM ballots WHERE list = ? AND title = ?', list, id)
-      fill(db, list, t.style, FINAL)
+      fill(db, list, t.style, membersOf(db, list).length + EXTRA)
     }
   })
 }
@@ -661,6 +663,7 @@ function fill(db: DB, list: string, style: Style, upTo: number, can = canChoose(
 // The round that is on for a queue, or null when nothing is being watched, every place is taken or nobody has anything to put forward.
 export function roundOf(db: DB, list: string, style: Style) {
   return tx(db, () => {
+    if (membersOf(db, list).length === 1) return null   // alone there is nothing to vote on: they just start one
     const q = queueOf(db, list, style); const free = q.has(0) ? [1, 2].filter(s => !q.has(s)) : []
     if (!free.length) return null
     const can = canChoose(db, list, style); if (!can.length) return null
@@ -687,7 +690,6 @@ export function propose(db: DB, list: string, who: string, style: Style, titles:
     const r = roundOf(db, list, style)
     if (!r) throw new Refused('There is no free place in this queue now.', 409)
     if (r.final !== null) throw new Refused('The final has begun. Look again.', 409)
-    if (membersOf(db, list).length === 1) throw new Refused('On your own there is no final: just take one.')
     const may = new Set([...candidates(db, list, who, style), ...r.put.filter(p => p.person === who).map(p => p.title)])
     if (titles.length > TOP || new Set(titles).size !== titles.length || !titles.every(id => may.has(id))) throw new Refused('Your list has changed. Look again.', 409)
     run(db, 'DELETE FROM proposals WHERE list = ? AND style = ? AND person = ?', list, style, who)
@@ -703,7 +705,7 @@ function begin(db: DB, list: string, who: string, style: Style) {
   if (best === undefined) throw new Refused('Nobody has put anything forward yet.', 409)
   record(db, list, best, 'final', { by: who, before: standing(db, list, style, best) })
   run(db, 'UPDATE rounds SET final = ? WHERE list = ? AND style = ?', Date.now(), list, style)
-  fill(db, list, style, FINAL)
+  fill(db, list, style, membersOf(db, list).length + EXTRA)
 }
 export function startFinal(db: DB, list: string, who: string, style: Style) {   // without waiting for the others
   tx(db, () => {
@@ -723,14 +725,12 @@ export function vote(db: DB, list: string, who: string, style: Style, { order, n
     for (const id of no) run(db, 'INSERT INTO ballots VALUES (?, ?, ?, ?, NULL, ?)', list, style, who, id, Date.now())
   })
 }
-// Locks in what comes next and, if that place is free too and it is given, what comes after it. A list of one person has no
-// final: they take one of their own.
+// Locks in what comes next and, if that place is free too and it is given, what comes after it.
 export function confirm(db: DB, list: string, who: string, id: number, second: number | null = null) {
   tx(db, () => {
     mustDecide(db, list, who)
     const style = styleFor(db, list, id); const r = roundOf(db, list, style)
-    const solo = membersOf(db, list).length === 1
-    const from = !r ? [] : solo ? candidates(db, list, who, style) : r.field
+    const from = r?.field ?? []
     if (!r || !from.includes(id) || (second !== null && (second === id || !from.includes(second) || r.free.length < 2))) throw new Refused('That has changed. Look again.', 409)
     const now = Date.now(); const before = standing(db, list, style, id)
     const won = [id, ...second === null ? [] : [second]]
@@ -807,7 +807,7 @@ export function takeBack(db: DB, list: string, who: string, id: number) {
   })
 }
 
-// ---------------------------------------------------------------- everything the Tonight page shows
+// ---------------------------------------------------------------- everything the Vote page shows
 export function view(db: DB, list: string, who: string) {
   mustBeIn(db, list, who)
   const names = new Map(all(db, 'SELECT id, name FROM people').map(p => [p.id as string, p.name as string]))
@@ -815,7 +815,7 @@ export function view(db: DB, list: string, who: string) {
   const tonight = one(db, 'SELECT title FROM tonight WHERE list = ? AND at > ?', list, Date.now() - DAY)   // yesterday's film is no news
   return {
     id: list, name: one(db, 'SELECT name FROM lists WHERE id = ?', list)!.name as string,
-    members: membersOf(db, list).map(p => names.get(p)!), decides: decides(db, list, who),
+    members: membersOf(db, list).map(p => names.get(p)!), owner: names.get(one(db, 'SELECT owner FROM lists WHERE id = ?', list)?.owner) ?? 'The owner', decides: decides(db, list, who),
     tonight: tonight ? card(db, tonight.title, who) : null,
     // Seen by everybody here, and somebody would like to see it again.
     rewatch: all(db, `SELECT t.id FROM titles t WHERE EXISTS (SELECT 1 FROM members m JOIN deck d ON d.person = m.person WHERE m.list = :l AND d.title = t.id AND d.choice = 'rewatch')
@@ -838,12 +838,14 @@ export function view(db: DB, list: string, who: string) {
       const mine = r?.put.filter(p => p.person === who).map(p => p.title) ?? []
       const next = r && r.final === null ? candidates(db, list, who, style).filter(id => !mine.includes(id)) : []
       return {
-        style, undo: undoable(db, list, who, 'series', style), queue: [0, 1, 2].map(s => q.has(s) ? card(db, q.get(s)!, who) : null),
+        style, undo: undoable(db, list, who, 'series', style),
+        // Alone: your best five, to start one of (owner, 2026-12-24).
+        top: membersOf(db, list).length === 1 ? candidates(db, list, who, style).slice(0, TOP).map(id => card(db, id, who)) : [],
+        queue: [0, 1, 2].map(s => q.has(s) ? card(db, q.get(s)!, who) : null),
         round: r && {
           style, free: r.free, step: r.final === null ? 'propose' as const : 'final' as const, waiting: r.waiting.map(name),
           done: membersOf(db, list).filter(p => r.final === null ? r.entered.has(p) : r.ballots.has(p)).map(name),
-          // Yours. A list of one person sees its best five at once and takes one.
-          next: next.slice(0, membersOf(db, list).length === 1 ? TOP : 1).map(id => card(db, id, who)), left: next.length, mine: mine.map(id => card(db, id, who)), entered: r.entered.has(who),
+          next: next.slice(0, 1).map(id => card(db, id, who)), left: next.length, mine: mine.map(id => card(db, id, who)), entered: r.entered.has(who),
           field: r.field.map((id) => {
             const p = r.result.find(x => x.id === id)!
             return { ...card(db, id, who), from: r.put.filter(x => x.title === id).map(x => ({ who: name(x.person), place: r.put.filter(y => y.person === x.person).indexOf(x) + 1 })),

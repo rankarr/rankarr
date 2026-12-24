@@ -68,6 +68,7 @@ export async function sync(db: DB, dir: string, jf: Jellyfin, sr: Seerr) {
 
   // --- Jellyfin: who has watched what
   const users = new Map((await jf.users()).map(u => [u.name.toLowerCase(), u.id]))
+  run(db, "INSERT OR REPLACE INTO meta VALUES ('jellyfin-users', ?)", JSON.stringify([...users.keys()].filter(n => n !== 'seerr-admin').sort()))   // for the admin page
   for (const who of people) {
     const user = users.get(who)
     if (!user) continue

@@ -16,11 +16,19 @@ const bytes = (v: unknown) => typeof v === 'string' && /^[\w-]{1,120}$/.test(v) 
 // Every opening of the app sends it again, so a phone that was dropped by mistake is back by itself.
 export function addPhone(db: DB, who: string, endpoint: unknown, p256dh: unknown, auth: unknown) {
   if (!isPushService(endpoint) || bytes(p256dh) !== 65 || bytes(auth) !== 16) throw new Refused('This browser\'s notifications can\'t be used.')
+  run(db, 'DELETE FROM meta WHERE key = ?', `phone ${who}`)
   const was = one(db, 'SELECT person, p256dh, auth FROM phones WHERE endpoint = ?', endpoint)
   if (was?.person === who && was.p256dh === p256dh && was.auth === auth) return
   if (!was && one(db, 'SELECT COUNT(*) n FROM phones WHERE person = ?', who)!.n >= 10)
     run(db, 'DELETE FROM phones WHERE endpoint = (SELECT endpoint FROM phones WHERE person = ? ORDER BY at LIMIT 1)', who)
   run(db, 'INSERT OR REPLACE INTO phones (endpoint, person, p256dh, auth, at) VALUES (?, ?, ?, ?, ?)', endpoint, who, p256dh as string, auth as string, Date.now())
+}
+// Turning them on stopped on the phone itself: where, and on what, so that it can be found out afterwards.
+export function trouble(db: DB, who: string, step: unknown, agent: unknown) {
+  const clean = (v: unknown, n: number) => String(v ?? '').replace(/[^\w .,;:()/'-]/g, '').slice(0, n)
+  const line = `${clean(step, 120)} (${clean(agent, 160)})`
+  run(db, 'INSERT OR REPLACE INTO meta VALUES (?, ?)', `phone ${who}`, `${new Date().toISOString().slice(0, 16)} ${line}`)
+  return line
 }
 export function removePhone(db: DB, who: string, endpoint: unknown) {
   run(db, 'DELETE FROM phones WHERE endpoint = ? AND person = ?', String(endpoint), who)

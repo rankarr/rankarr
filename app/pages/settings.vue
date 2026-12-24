@@ -1,48 +1,35 @@
 <script setup lang="ts">
-interface Person { id: string, name: string, email: string | null, admin: number }
-type Kinds = Record<'series' | 'film', PartName[]>
-interface List { id: string, name: string, members: string[], takes: Kinds }
-const s = ref<{ people: Person[], lists: List[] } | null>(null)
-// What is typed for somebody else but not saved yet stays when one person is saved.
-const load = async (saved?: unknown) => {
-  const got = await api<NonNullable<typeof s.value>>('settings')
-  got.people = got.people.map(p => p.id === saved ? p : s.value?.people.find(o => o.id === p.id) ?? p)
-  s.value = got
+// For whoever owns a group: who is in it and what it votes on. Email addresses, new groups and owners: the admin page.
+interface Group { id: string, name: string, owner: string, members: string[], series: PartName[], film: PartName[] }
+interface Owned { people: { id: string, name: string }[], groups: Group[] }
+const s = ref<Owned | null>(null)
+const busy = ref(false)
+api<Owned>('settings').then((r) => { s.value = r }).catch(e => say(e.message))
+async function save(id: string, body: object) {
+  busy.value = true
+  try { s.value = await api<Owned>('settings', { id, ...body }); say('Saved'); await refreshMe() }
+  catch (e) { say((e as Error).message); s.value = await api<Owned>('settings').catch(() => s.value) } finally { busy.value = false }
 }
-load().catch(e => say(e.message))
-async function save(body: { person?: string, [k: string]: unknown }) {
-  try { await api('settings', body); say('Saved'); await refreshMe() } catch (e) { say((e as Error).message) }
-  await load(body.person).catch(e => say(e.message))
-}
-const toggle = (l: List, id: string) => save({ list: l.id, members: l.members.includes(id) ? l.members.filter(m => m !== id) : [...l.members, id] })
-const toggleStyle = (l: List, kind: keyof Kinds, s: PartName) =>
-  save({ list: l.id, kind, parts: l.takes[kind].includes(s) ? l.takes[kind].filter(x => x !== s) : [...l.takes[kind], s] })
+const flip = <T,>(l: T[], x: T) => l.includes(x) ? l.filter(o => o !== x) : [...l, x]
+const me = useMe()
 </script>
 
 <template>
   <main class="page">
-    <h1>Settings</h1>
-    <template v-if="s">
-      <section class="stack">
-        <h2>People</h2>
-        <p class="muted small">The email address someone signs in with. It must also be on the list in Cloudflare.</p>
-        <form v-for="p in s.people" :key="p.id" class="panel stack" @submit.prevent="save({ person: p.id, name: p.name, email: p.email })">
-          <label><span class="small muted">Name (Jellyfin user {{ p.id }})</span><input v-model="p.name" maxlength="30"></label>
-          <label><span class="small muted">Email</span><input v-model="p.email" type="email" autocomplete="off" placeholder="not known yet"></label>
-          <button>Save {{ p.name }}</button>
-        </form>
-      </section>
-      <section class="stack">
-        <h2>Groups</h2>
-        <div v-for="l in s.lists.filter(l => l.members.length > 1)" :key="l.id" class="panel stack">
-          <h3>{{ l.name }}</h3>
-          <div class="row"><button v-for="p in s.people" :key="p.id" class="yes" :aria-pressed="l.members.includes(p.id)" @click="toggle(l, p.id)">{{ p.name }}</button></div>
-          <div v-for="(label, kind) in ({ series: 'Series they vote on', film: 'Films they vote on' } as const)" :key="kind" class="stack">
-            <p class="small muted">{{ label }}</p>
-            <div class="row"><button v-for="s in PARTS_OF[kind]" :key="s" class="yes" :aria-label="`${l.name}, ${label}: ${PART_NAMES[s]}`" :aria-pressed="l.takes[kind].includes(s)" @click="toggleStyle(l, kind, s)">{{ PART_NAMES[s] }}</button></div>
-          </div>
-        </div>
-      </section>
-    </template>
+    <header><h1>Your groups</h1><p class="muted">You own these, so you say who is in them and what they vote on.</p></header>
+    <section v-for="l in s?.groups" :key="l.id" class="panel stack" :aria-label="l.id">
+      <form class="name" @submit.prevent="save(l.id, { name: l.name })"><label><span class="small muted">Name</span><input v-model="l.name" maxlength="30"></label><button :disabled="busy">Save</button></form>
+      <p class="small muted">Who is in it</p>
+      <div class="row"><button v-for="p in s!.people" :key="p.id" class="yes" :aria-pressed="l.members.includes(p.id)" :disabled="busy || p.id === me!.id" @click="save(l.id, { members: flip(l.members, p.id) })">{{ p.name }}</button></div>
+      <template v-for="(label, kind) in ({ series: 'Series they vote on', film: 'Films they vote on' } as const)" :key="kind">
+        <p class="small muted">{{ label }}</p>
+        <div class="row"><button v-for="x in PARTS_OF[kind]" :key="x" class="yes" :aria-label="`${l.name}, ${label}: ${PART_NAMES[x]}`" :aria-pressed="l[kind].includes(x)" :disabled="busy" @click="save(l.id, { [kind]: flip(l[kind], x) })">{{ PART_NAMES[x] }}</button></div>
+      </template>
+    </section>
+    <p class="muted small">Somebody missing here? Casey adds new people.</p>
   </main>
 </template>
+
+<style scoped>
+.name { display: grid; grid-template-columns: 1fr auto; gap: .6rem; align-items: end; }
+</style>

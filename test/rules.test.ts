@@ -7,6 +7,7 @@ import { open, all, one, run, plainEmail } from '../lib/db.ts'
 import { rank, scores, bridge, pairKey, type Fact } from '../lib/rank.ts'
 import { fight } from '../lib/fight.ts'
 import * as L from '../lib/lists.ts'
+import * as P from '../lib/people.ts'
 
 function answer(pool: number[], facts: Fact[], taste: (id: number) => number, want = 5) {
   let picks = 0
@@ -192,8 +193,44 @@ test('what you can put forward: your favourites by rank, what you have seen that
 })
 test('on your own: your best five, and you take one', () => {
   const db = world(); star(db, 'casey', 11, 12, 13, 14, 15, 16); L.setCurrent(db, 'casey', 'casey', 20)
-  assert.equal(L.view(db, 'casey', 'casey').queues[0]!.round!.next.length, 5); assert.throws(() => forward(db, 'casey', 'casey'), refused(400))
-  L.confirm(db, 'casey', 'casey', 13); L.confirm(db, 'casey', 'casey', 11); assert.deepEqual(L.view(db, 'casey', 'casey').queues[0]!.queue.map(c => c!.id), [20, 13, 11])
+  const q = () => L.view(db, 'casey', 'casey').queues[0]!; const on = () => q().queue.map(c => c?.id ?? null)
+  assert.deepEqual([q().round, q().top.length, on()], [null, 5, [20, null, null]]); assert.throws(() => forward(db, 'casey', 'casey'), refused(409)); assert.throws(() => L.confirm(db, 'casey', 'casey', 13), refused(409))
+  const [a, b] = q().top.map(c => c.id) as [number, number]
+  L.setCurrent(db, 'casey', 'casey', a); assert.deepEqual([on()[0], q().top.some(c => c.id === a)], [a, false])
+  L.setCurrent(db, 'casey', 'casey', b); assert.deepEqual([on(), L.candidates(db, 'casey', 'casey', 'anime').includes(a)], [[b, null, null], true])   // the one before goes back on the list
+  L.takeBack(db, 'casey', 'casey', q().undo!.id); assert.equal(on()[0], a); L.endCurrent(db, 'casey', 'casey', 'anime', 'finished'); assert.equal(on()[0], null)
+  assert.deepEqual(L.view(db, 'us', 'casey').queues[0]!.top, [])
+})
+test('a final: a place for each person and four more', () => {
+  for (const [list, size] of [['us', 6], ['office', 7], ['students', 8]] as const) {
+    const db = world(); const m = L.membersOf(db, list); m.forEach((p, i) => star(db, p, ...[0, 1, 2, 3, 4].map(n => 11 + (i * 2 + n) % 9))); L.setCurrent(db, list, 'casey', 20)
+    m.forEach(p => forward(db, list, p)); const r = round(db, list)!; assert.equal(r.field.length, size)
+    for (const p of m) assert.ok(r.field.includes(r.put.find(x => x.person === p)!.title))       // everybody's number 1
+  }
+})
+test('a group\'s owner decides for it and changes it, nobody else', () => {
+  const db = world(); star(db, 'connie', 1, 2, 3); const g = (id: string) => P.everything(db).groups.find(x => x.id === id)
+  assert.deepEqual([P.ownedBy(db, 'casey').groups.map(x => x.id), P.ownedBy(db, 'connie').groups], [['us', 'office', 'students'], []]); assert.ok(!('email' in P.ownedBy(db, 'casey').people[0]!))
+  assert.throws(() => P.ownerChanges(db, 'connie', 'us', { name: 'Ours' }), refused(403)); assert.throws(() => P.ownerChanges(db, 'casey', 'casey', { members: ['jude'] }), refused(404))   // a list of one is no group
+  P.saveGroup(db, 'us', { owner: 'connie' }); assert.throws(() => L.skip(db, 'us', 'casey', 1), refused(403)); L.skip(db, 'us', 'connie', 1); assert.equal(L.view(db, 'us', 'casey').owner, 'Connie')
+  P.ownerChanges(db, 'connie', 'us', { name: 'Ours', members: ['connie', 'casey', 'jude'], film: ['anime'], owner: 'jude' })
+  assert.deepEqual(g('us'), { id: 'us', name: 'Ours', owner: 'connie', members: g('us')!.members, series: ['anime', 'western'], film: ['anime'] }); assert.ok(g('us')!.members.includes('jude'))
+  for (const bad of [{ members: ['connie'] }, { members: ['casey', 'jude'] }, { members: ['connie', 'nobody'] }, { name: ' ' }, { series: [], film: 'x' }]) assert.throws(() => P.ownerChanges(db, 'connie', 'us', bad), (e: any) => e instanceof L.Refused)
+  assert.equal(g('us')!.members.length, 3)                                    // a refused change leaves everything as it was
+  L.voteFilm(db, 'office', 'alice', L.view(db, 'office', 'alice').films.at(-1)!.top[0]!.id, true); P.ownerChanges(db, 'casey', 'office', { members: ['casey', 'connie'] })
+  assert.equal(all(db, "SELECT * FROM votes WHERE list = 'office' AND person = 'alice'").length, 0); assert.throws(() => L.view(db, 'office', 'alice'), refused(403))
+})
+test('the admin page: people, their addresses and lists, and groups made and removed', () => {
+  const db = world(); const who = (id: string) => P.everything(db).people.find(p => p.id === id)
+  run(db, "INSERT OR REPLACE INTO meta VALUES ('jellyfin-users', '[\"casey\",\"zoe\"]')"); assert.deepEqual([P.everything(db).unknown, who('casey')!.jellyfin, who('jude')!.jellyfin], [['zoe'], true, false])
+  P.savePerson(db, { id: 'Zoe ', name: 'Zoe', email: 'Z.oe@googlemail.com', solo: true }, true); assert.deepEqual([who('zoe')!.email, who('zoe')!.solo, L.listsOf(db, 'zoe').map(l => l.id)], [plainEmail('Z.oe@googlemail.com'), true, ['zoe']])
+  for (const bad of [{ id: 'zoe', name: 'Again' }, { id: 'us', name: 'Taken' }, { id: '../x', name: 'X' }, { id: 'eve', name: 'Eve', email: 'z.oe@gmail.com' }, { id: 'eve', name: 'Eve', email: 'nonsense' }]) assert.throws(() => P.savePerson(db, bad, true), refused(400))
+  star(db, 'zoe', 11); L.setCurrent(db, 'zoe', 'zoe', 11); P.savePerson(db, { id: 'zoe', name: 'Zed', email: '', solo: false }); assert.deepEqual([who('zoe')!.name, who('zoe')!.email, L.listsOf(db, 'zoe'), all(db, "SELECT * FROM queue WHERE list = 'zoe'")], ['Zed', null, [], []])
+  P.addGroup(db, { name: 'Film Club', owner: 'zoe', members: ['zoe', 'jude'], series: ['anime'], film: ['live'] }); const g = P.everything(db).groups.at(-1)!
+  assert.deepEqual([g.id, g.owner, g.series, g.film], ['film-club', 'zoe', ['anime'], ['live']]); assert.ok(L.view(db, 'film-club', 'zoe').decides && !L.view(db, 'film-club', 'jude').decides)
+  P.addGroup(db, { name: 'Film club', owner: 'jude', members: ['zoe', 'jude'] }); assert.equal(P.everything(db).groups.at(-1)!.id, 'film-club-2'); assert.throws(() => P.addGroup(db, { name: 'No', owner: 'connie', members: ['zoe', 'jude'] }), refused(400))
+  L.setCurrent(db, 'film-club', 'zoe', 12); P.removeGroup(db, 'film-club'); assert.throws(() => L.view(db, 'film-club', 'zoe'), (e: any) => e instanceof L.Refused); assert.equal(all(db, "SELECT * FROM queue WHERE list = 'film-club'").length, 0)
+  assert.deepEqual(L.favourites(db, 'zoe', 'series').length, 1); assert.throws(() => P.removeGroup(db, 'casey'), refused(404))
 })
 test('swapped out of the final: the next best comes in, everybody\'s order of the others stays', () => {
   const db = world(); star(db, 'casey', 11, 12, 13, 14, 15); star(db, 'connie', 16, 17, 18); L.setCurrent(db, 'us', 'casey', 20); forward(db, 'us', 'casey'); forward(db, 'us', 'connie')
@@ -405,7 +442,7 @@ test('not for a while: seen, it leaves the votes of that person\'s groups, witho
   for (const l of ['us', 'office']) assert.ok(!L.groupOrder(db, l, 'film').includes(1)); assert.ok(L.groupOrder(db, 'connie', 'film').includes(1))   // she can still watch it alone
   assert.deepEqual(L.view(db, 'us', 'connie').leftOut.map(o => [o.id, o.who, !!o.until]), [[1, 'Casey', true]]); assert.equal(L.cards(db, 'casey', 'watched', 'film').left, 0)
   assert.deepEqual([all(db, 'SELECT * FROM noes').length, L.rankingOf(db, 'connie', 'film').order], [0, [1]])
-  run(db, 'UPDATE rests SET until = ?', Date.now() - 1); assert.ok(L.groupOrder(db, 'us', 'film').includes(1)); assert.equal(L.fancy(db, 'casey', 'film')!.card.id, 1)   // asked again
+  run(db, 'UPDATE rests SET until = ?', Date.now() - 1); assert.ok(L.groupOrder(db, 'us', 'film').includes(1)); assert.equal(L.fancy(db, 'casey', 'film')[0]!.card.id, 1)   // asked again
   L.act(db, 'casey', 1, 'rest', undefined, 1); L.undo(db, 'casey'); L.act(db, 'casey', 1, 'rest', undefined, 1); L.act(db, 'casey', 1, 'wake'); assert.ok(L.groupOrder(db, 'us', 'film').includes(1))
   L.act(db, 'casey', 1, 'done'); assert.deepEqual(L.view(db, 'us', 'casey').leftOut.map(o => o.until), [null]); L.act(db, 'casey', 1, 'shelf'); assert.equal(L.view(db, 'us', 'casey').leftOut.length, 0)
   // not seen: only that person's own favourite rests

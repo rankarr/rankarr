@@ -3,7 +3,7 @@ import type { cards, card, fancy, library, view, Kind } from '../../lib/lists'
 // Types only: "import type" and these lines disappear when the pages are built, nothing of lib/ reaches the browser.
 export type Card = ReturnType<typeof card>
 export type Cards = ReturnType<typeof cards>
-export type Fancy = ReturnType<typeof fancy>
+export type Fancy = ReturnType<typeof fancy>[number]
 export type Title = ReturnType<typeof library>[number]
 export type ListView = ReturnType<typeof view>
 export interface PickPart { part: PartName, lists: string[], settled: number, total: number, want: number, untried: number, placing: string | null, ask: Card[] | null, skipped: boolean, cameUp: string[], order: Named[], backlog: Named[] }
@@ -12,7 +12,7 @@ export type Queue = ListView['queues'][number]
 export type Round = NonNullable<Queue['round']>
 export type Finalist = Round['field'][number]
 export interface Me {
-  id: string, name: string, admin: number, lists: { id: string, name: string }[],
+  id: string, name: string, owns: boolean, lists: { id: string, name: string }[],
   reviews: number, pick: Record<Kind, boolean>,
   failed: { id: number, kind: string, name: string }[], synced: number, pushKey: string | null
 }

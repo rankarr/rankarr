@@ -3,7 +3,9 @@ const me = useMe()
 const toast = useToast(); const undo = useToastUndo()
 function takeBack() { const f = undo.value; toast.value = ''; f?.() }
 const error = ref('')
+const route = useRoute(); const admin = computed(() => route.path.startsWith('/admin'))   // a page of its own, with its own sign-in
 onMounted(async () => {
+  if (location.pathname.startsWith('/admin')) return
   try { await refreshMe() } catch (e) { error.value = (e as Error).message; return }
   navigator.serviceWorker?.addEventListener('message', (e) => { if (typeof e.data?.go === 'string' && e.data.go.startsWith('/')) navigateTo(e.data.go) })
   const clear = () => { if (!document.hidden) navigator.clearAppBadge?.().catch(() => {}) }
@@ -14,15 +16,16 @@ const waiting = computed(() => me.value ? me.value.reviews + Number(me.value.pic
 </script>
 
 <template>
-  <main v-if="error" class="page"><h1>Up Next</h1><p>{{ error }}</p></main>
+  <NuxtPage v-if="admin" />
+  <main v-else-if="error" class="page"><h1>Up Next</h1><p>{{ error }}</p></main>
   <template v-else-if="me">
     <NuxtPage />
     <nav aria-label="Pages">
-      <NuxtLink to="/"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5h14v10H5zM9 19h6" /></svg>Tonight</NuxtLink>
+      <NuxtLink to="/"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11h16v9H4zM8 11l2-7h7l-1 7M8 15h8" /></svg>Vote</NuxtLink>
       <NuxtLink to="/pick"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 14h4v6H4zM10 4h4v16h-4zM16 10h4v10h-4z" /></svg>Pick<i v-if="waiting" aria-label="picks waiting" /></NuxtLink>
       <NuxtLink to="/swipe"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4h11v15H8zM5 7v14h10" /></svg>Swipe</NuxtLink>
       <NuxtLink to="/browse"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6" /><path d="M15 15l5 5" /></svg>Browse</NuxtLink>
-      <NuxtLink v-if="me.admin" to="/settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9M15 4v6M9 14v6" /></svg>Settings</NuxtLink>
+      <NuxtLink v-if="me.owns" to="/settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9M15 4v6M9 14v6" /></svg>Settings</NuxtLink>
     </nav>
   </template>
   <Transition><div v-if="toast" class="toast" :class="{ high: $route.query.t, undo }" role="status"><span>{{ toast }}</span><button v-if="undo" @click="takeBack">Undo</button></div></Transition>
