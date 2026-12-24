@@ -43,6 +43,12 @@ await step('swiping: drag right stars, buttons work, undo brings it back', async
   assert.equal(await h.innerText(), first)
   await alice.getByRole('button', { name: 'Leave' }).click(); await alice.waitForFunction(t => document.querySelector('article:not(.under) h1')?.textContent !== t, first)
 })
+await step('films and series are swiped apart, and the choice is remembered', async () => {
+  const isFilm = () => alice.locator('article:not(.under) .about p').first().innerText().then(t => t.includes('min'))
+  assert.equal(await isFilm(), true)
+  await alice.getByRole('tab', { name: 'Series' }).click(); await alice.locator('article:not(.under) .about', { hasText: 'episodes' }).waitFor(); await shot(alice, 'swipe-series')
+  await alice.reload(); await alice.locator('article:not(.under) .about', { hasText: 'episodes' }).waitFor()
+})
 await step('pick one of three until the top 5 is settled', async () => {
   await nav(casey, 'Pick'); await casey.locator('.three').waitFor(); await shot(casey, 'pick')
   let n = 0
@@ -77,7 +83,7 @@ await step('choosing tonight\'s film shows on everyone\'s phone', async () => {
   await casey.locator('li.film').first().getByRole('button', { name: 'Watch this' }).click(); await alice.getByText('Tonight\'s film').waitFor({ timeout: 9000 }); await shot(alice, 'tonight-film')
 })
 await step('watched deck: rate, then done', async () => {
-  await nav(connie, 'Swipe'); await connie.getByRole('tab', { name: 'Watched' }).click(); await connie.getByText('Second Breakfast Club').first().waitFor()
+  await nav(connie, 'Swipe'); await connie.getByRole('tab', { name: 'Series' }).click(); await connie.getByRole('tab', { name: 'Watched' }).click(); await connie.getByText('Second Breakfast Club').first().waitFor()
   await connie.getByRole('button', { name: 'Rate' }).click(); await connie.getByRole('button', { name: '8', exact: true }).click(); await connie.getByText('You gave it 8').waitFor(); await shot(connie, 'watched')
   await connie.getByRole('button', { name: 'Done with it' }).click(); await connie.getByText('Nothing waiting here').waitFor()
 })

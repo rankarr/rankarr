@@ -70,13 +70,13 @@ test('people and groups as the owner gave them', () => {
 })
 test('swipes star, leave and mark seen, each with a task, and undo puts all of it back', () => {
   const db = world(); star(db, 'connie', 2)
-  assert.equal(L.cards(db, 'casey', 'new').cards[0]!.id, 2)          // not on disk, but Connie starred it
-  assert.ok(!L.cards(db, 'casey', 'new').cards.some(c => c.id === 4)) // neither
+  assert.equal(L.cards(db, 'casey', 'new', 'film').cards[0]!.id, 2)          // not on disk, but Connie starred it
+  assert.ok(!L.cards(db, 'casey', 'new', 'film').cards.some(c => c.id === 4)) // neither
   L.swipe(db, 'casey', 2, 'new', 'right')
   L.swipe(db, 'casey', 11, 'new', 'up')
   L.swipe(db, 'casey', 1, 'new', 'left')
   assert.deepEqual(all(db, 'SELECT kind, title FROM tasks').map(t => [t.kind, t.title]), [['star', 2], ['seen', 11]])
-  assert.equal(L.cards(db, 'casey', 'watched').cards[0]!.id, 11)
+  assert.equal(L.cards(db, 'casey', 'watched', 'series').cards[0]!.id, 11)
   L.undo(db, 'casey'); L.undo(db, 'casey'); L.undo(db, 'casey')
   assert.equal(L.undo(db, 'casey'), null)
   assert.deepEqual(all(db, 'SELECT kind, ref FROM tasks').slice(2).map(t => [t.kind, t.ref]), [['unseen', 2], ['unstar', null]])
@@ -163,12 +163,22 @@ test('a dropped series does not come back; a solo list is decided by its person'
   assert.ok(!L.groupOrder(db, 'connie', 'series').includes(11))
   assert.throws(() => L.view(db, 'connie', 'casey'), refused(403))
 })
+test('films and series are swiped apart, and going through one again leaves the other alone', () => {
+  const db = world()
+  for (const kind of ['film', 'series'] as const) {
+    const { left, cards } = L.cards(db, 'casey', 'new', kind)
+    assert.ok(left > 0 && cards.every(c => c.kind === kind))
+  }
+  L.swipe(db, 'casey', 1, 'new', 'left'); L.swipe(db, 'casey', 11, 'new', 'left')
+  L.startAgain(db, 'casey', 'new', 'film')
+  assert.deepEqual(all(db, 'SELECT title FROM deck').map(d => d.title), [11])
+})
 test('done with it leaves Up Next; rewatch stays out of the deck', () => {
   const db = world(); star(db, 'casey', 1); L.swipe(db, 'casey', 1, 'mine', 'up')
   L.swipe(db, 'casey', 1, 'watched', 'up', 9)
-  assert.equal(L.cards(db, 'casey', 'watched').cards[0]!.score, 9)
+  assert.equal(L.cards(db, 'casey', 'watched', 'film').cards[0]!.score, 9)
   assert.throws(() => L.swipe(db, 'casey', 1, 'watched', 'up', 11), refused(400))
   L.swipe(db, 'casey', 1, 'watched', 'left')
-  assert.equal(L.cards(db, 'casey', 'watched').left, 0)
+  assert.equal(L.cards(db, 'casey', 'watched', 'film').left, 0)
   assert.deepEqual(L.favourites(db, 'casey', 'film'), [])
 })

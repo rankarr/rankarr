@@ -109,7 +109,7 @@ export function rankAgain(db: DB, who: string, id: number) {
 }
 
 // ---------------------------------------------------------------- swiping
-export function cards(db: DB, who: string, deck: Deck, limit = 40) {
+export function cards(db: DB, who: string, deck: Deck, kind: Kind, limit = 40) {
   const base = `SELECT t.id FROM titles t
     LEFT JOIN deck d ON d.person = :p AND d.title = t.id
     LEFT JOIN seen s ON s.person = :p AND s.title = t.id
@@ -117,12 +117,12 @@ export function cards(db: DB, who: string, deck: Deck, limit = 40) {
   const mates = `(SELECT COUNT(DISTINCT o.person) FROM stars o WHERE o.title = t.id AND o.person <> :p AND o.person IN
     (SELECT b.person FROM members a JOIN members b ON a.list = b.list WHERE a.person = :p))`
   const where = {
-    mine: `WHERE f.person IS NOT NULL AND d.choice IS NULL AND (s.person IS NULL OR NOT (${SEEN})) ORDER BY f.at`,
-    new: `WHERE f.person IS NULL AND d.choice IS NULL AND (s.person IS NULL OR NOT (${SEEN})) AND (t.on_disk = 1 OR ${mates} > 0)
+    mine: `f.person IS NOT NULL AND d.choice IS NULL AND (s.person IS NULL OR NOT (${SEEN})) ORDER BY f.at`,
+    new: `f.person IS NULL AND d.choice IS NULL AND (s.person IS NULL OR NOT (${SEEN})) AND (t.on_disk = 1 OR ${mates} > 0)
       ORDER BY ${mates} DESC, t.rating DESC, t.added DESC`,
-    watched: `WHERE ${SEEN} AND COALESCE(d.choice, '') NOT IN ('done', 'rewatch') ORDER BY s.at DESC, t.name`,
+    watched: `${SEEN} AND COALESCE(d.choice, '') NOT IN ('done', 'rewatch') ORDER BY s.at DESC, t.name`,
   }[deck]
-  const found = ids(db.prepare(`${base} ${where}`).all({ p: who }) as any[])
+  const found = ids(db.prepare(`${base} WHERE t.kind = :kind AND ${where}`).all({ p: who, kind }) as any[])
   return { left: found.length, cards: found.slice(0, limit).map(id => card(db, id, who)) }
 }
 export function swipe(db: DB, who: string, id: number, deck: Deck, way: 'left' | 'right' | 'up', score?: number) {
@@ -146,8 +146,8 @@ export function swipe(db: DB, who: string, id: number, deck: Deck, way: 'left' |
   })
 }
 // Shuffles the cards you kept or left back into their deck; decisions about watched titles stay.
-export function startAgain(db: DB, who: string, deck: Deck) {
-  run(db, 'DELETE FROM deck WHERE person = ? AND choice = ?', who, deck === 'mine' ? 'keep' : deck === 'new' ? 'leave' : '')
+export function startAgain(db: DB, who: string, deck: Deck, kind: Kind) {
+  run(db, 'DELETE FROM deck WHERE person = ? AND choice = ? AND title IN (SELECT id FROM titles WHERE kind = ?)', who, deck === 'mine' ? 'keep' : deck === 'new' ? 'leave' : '', kind)
 }
 
 // ---------------------------------------------------------------- undo

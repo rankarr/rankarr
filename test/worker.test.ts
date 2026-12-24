@@ -70,6 +70,10 @@ test('a title that comes back gets its watched mark back', async (t) => {
   assert.equal(L.card(db, id(1), 'casey').onDisk, false); assert.deepEqual(L.card(db, id(1), 'casey').seenBy, ['Casey'])
   f.putBack(gone); await read(); await work(); assert.equal(f.played.get('u-casey/i0')!.Played, true)
 })
+test('a big change needs no scratch file: the containers\' disks are read-only', async (t) => {
+  const { db } = await world(t)
+  assert.equal(one(db, 'PRAGMA temp_store')!.temp_store, 2)   // 2: in memory. Without it every read but the first failed (2026-12-24)
+})
 test('tasks for strangers or unknown kinds are refused', async (t) => {
   const { f, db, id, read, work } = await world(t); await read()
   for (const [k, p] of [['star', 'seerr-admin'], ['delete', 'casey']]) run(db, 'INSERT INTO tasks (kind, person, title, at) VALUES (?, ?, ?, 0)', k, p, id(1))

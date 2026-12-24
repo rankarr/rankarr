@@ -9,6 +9,7 @@ const LABELS: Record<Deck, Record<Way, string>> = {
 }
 const NAMES: Record<Deck, string> = { new: 'Everything else', mine: 'Favourites', watched: 'Watched' }
 const deck = useState<Deck>('deck', () => 'new')
+const kind = useState<'film' | 'series'>('deck-kind', () => localStorage.getItem('deck-kind') === 'series' ? 'series' : 'film')
 const cards = ref<Card[] | null>(null)
 const left = ref(0)
 const rating = ref(false)
@@ -16,8 +17,8 @@ const drag = reactive({ on: false, x: 0, y: 0, out: '' as '' | Way })
 const top = computed(() => cards.value?.[0])
 
 async function load() {
-  const d = deck.value; const got = await api<Cards>(`deck?deck=${d}`)
-  if (d === deck.value) { cards.value = got.cards; left.value = got.left }
+  const d = deck.value; const k = kind.value; const got = await api<Cards>(`deck?deck=${d}&kind=${k}`)
+  if (d === deck.value && k === kind.value) { cards.value = got.cards; left.value = got.left }
 }
 async function go(way: Way, score?: number) {
   const c = top.value
@@ -36,7 +37,7 @@ async function go(way: Way, score?: number) {
 async function undo() {
   try { const r = await api<{ undone: string | null }>('undo', {}); say(r.undone ? `Undone: ${r.undone}` : 'Nothing to undo'); await load() } catch (e) { say((e as Error).message) }
 }
-async function again() { try { await api('again', { deck: deck.value }); await load() } catch (e) { say((e as Error).message) } }
+async function again() { try { await api('again', { deck: deck.value, kind: kind.value }); await load() } catch (e) { say((e as Error).message) } }
 
 let from = { x: 0, y: 0 }
 function down(e: PointerEvent) { if (rating.value || drag.out) return; from = { x: e.clientX, y: e.clientY }; drag.on = true; (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId) }
@@ -51,7 +52,7 @@ const style = computed(() => {
 function key(e: KeyboardEvent) { const w = ({ ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up' } as const)[e.key as 'ArrowUp']; if (w && !rating.value) { e.preventDefault(); go(w) } }
 onMounted(() => addEventListener('keydown', key))
 onUnmounted(() => { removeEventListener('keydown', key); refreshMe().catch(() => {}) })
-watch(deck, () => { cards.value = null; rating.value = false; load().catch(e => say(e.message)) }, { immediate: true })
+watch([deck, kind], () => { localStorage.setItem('deck-kind', kind.value); cards.value = null; rating.value = false; load().catch(e => say(e.message)) }, { immediate: true })
 </script>
 
 <template>
@@ -59,9 +60,14 @@ watch(deck, () => { cards.value = null; rating.value = false; load().catch(e => 
     <div class="tabs" role="tablist" aria-label="Decks">
       <button v-for="(n, d) in NAMES" :key="d" role="tab" :aria-selected="d === deck" @click="deck = d">{{ n }}</button>
     </div>
+    <div class="row spread kinds">
+      <div class="switch" role="tablist" aria-label="Films or series">
+        <button role="tab" :aria-selected="kind === 'film'" @click="kind = 'film'">Films</button><button role="tab" :aria-selected="kind === 'series'" @click="kind = 'series'">Series</button>
+      </div>
+      <p class="muted small">{{ top ? `${left} to go` : '' }}</p>
+    </div>
     <template v-if="cards">
       <template v-if="top">
-        <p class="muted small count">{{ left }} to go</p>
         <div class="deck">
           <article v-for="c in cards.slice(0, 2).reverse()" :key="c.id" :style="c === top ? style : undefined" :class="{ under: c !== top }" :aria-hidden="c !== top"
             v-on="c === top ? { pointerdown: down, pointermove: move, pointerup: up, pointercancel: up } : {}">
@@ -88,7 +94,7 @@ watch(deck, () => { cards.value = null; rating.value = false; load().catch(e => 
         </div>
       </template>
       <div v-else class="panel stack">
-        <h1>{{ deck === 'watched' ? 'Nothing waiting here' : 'That was the last one' }}</h1>
+        <h1>{{ deck === 'watched' ? 'Nothing waiting here' : kind === 'film' ? 'That was the last film' : 'That was the last series' }}</h1>
         <p class="muted">{{ { new: 'New titles and other people\'s stars turn up here by themselves.', mine: 'Every favourite has had its turn.', watched: 'Finished titles turn up here, to rate, keep for a rewatch, or be done with.' }[deck] }}</p>
         <button v-if="deck !== 'watched'" @click="again">Go through them again</button>
       </div>
@@ -99,8 +105,10 @@ watch(deck, () => { cards.value = null; rating.value = false; load().catch(e => 
 
 <style scoped>
 .page { gap: .8rem; justify-items: stretch; }
-.count { text-align: center; }
-.deck { position: relative; width: min(100%, calc((100dvh - 19rem) * .667)); min-width: 220px; aspect-ratio: 2 / 3; margin: 0 auto; }
+.kinds { flex-wrap: nowrap; }
+.switch { display: flex; border: 1px solid var(--line); border-radius: 999px; }
+.switch button { border: 0; background: none; color: var(--muted); padding: .4rem 1.1rem; } .switch [aria-selected="true"] { background: var(--raised); color: var(--text); }
+.deck { position: relative; width: min(100%, calc((100dvh - 21rem) * .667)); min-width: 220px; aspect-ratio: 2 / 3; margin: 0 auto; }
 article { position: absolute; inset: 0; border-radius: 18px; overflow: hidden; touch-action: none; user-select: none; cursor: grab; background: var(--panel); }
 article.under { transform: scale(.95) translateY(12px); filter: brightness(.5); }
 article :deep(img) { height: 100%; border-radius: 0; }

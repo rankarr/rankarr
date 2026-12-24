@@ -7,7 +7,7 @@ export type ListView = ReturnType<typeof view>
 export interface PickView { ask: Card[] | null, settled: number, total: number, unplaced: number, order: Card[] }
 export interface Me {
   id: string, name: string, admin: number, lists: { id: string, name: string }[],
-  pick: Record<Kind, { ask: boolean, unplaced: number }>, deck: { mine: number, new: number, watched: number },
+  pick: Record<Kind, { ask: boolean, unplaced: number }>,
   failed: { id: number, kind: string, name: string }[], synced: number
 }
 

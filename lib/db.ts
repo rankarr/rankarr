@@ -103,7 +103,8 @@ const PEOPLE: [string, string][] = [['casey', 'Casey'], ['connie', 'Connie'], ['
 export function open(dir: string, ownerEmail?: string): DB {
   mkdirSync(join(dir, 'posters'), { recursive: true })
   const db = new DatabaseSync(join(dir, 'upnext.db'))
-  db.exec('PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA foreign_keys = ON;')
+  // temp_store: the containers' disks are read-only, and a change to many rows needs scratch space.
+  db.exec('PRAGMA busy_timeout = 5000; PRAGMA temp_store = MEMORY; PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA foreign_keys = ON;')
   db.exec(SCHEMA)
   tx(db, () => {
     if (!db.prepare('SELECT 1 FROM people').get()) {
@@ -123,7 +124,7 @@ export function tx<T>(db: DB, fn: () => T): T {
   if (db.isTransaction) return fn()
   db.exec('BEGIN IMMEDIATE')
   try { const r = fn(); db.exec('COMMIT'); return r }
-  catch (e) { db.exec('ROLLBACK'); throw e }
+  catch (e) { if (db.isTransaction) db.exec('ROLLBACK'); throw e }   // after some errors SQLite has already rolled back
 }
 
 export function all<T = Record<string, any>>(db: DB, sql: string, ...args: any[]): T[] {
