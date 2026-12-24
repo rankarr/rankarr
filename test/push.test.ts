@@ -1,0 +1,80 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { createECDH } from 'node:crypto'
+import { mkdtempSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { open, all, one, run } from '../lib/db.ts'
+import * as L from '../lib/lists.ts'
+import { addPhone, isPushService, removePhone } from '../lib/phones.ts'
+import { encrypt, pushKeys, send } from '../worker/push.ts'
+import { notify, SETTLE } from '../worker/notify.ts'
+import { decrypt, pushService } from './fakes.ts'
+
+const raw = (s: string) => Buffer.from(s, 'base64url')
+test('the worked example of the web push standard (RFC 8291) comes out byte for byte', () => {
+  // The example's own published keys, not anybody's.
+  const own = createECDH('prime256v1'); own.setPrivateKey(raw('yfWPiYE-n46HLnH0KqZOF1fJJU3MYrct3AELtAQ-oRw'))
+  const phone = createECDH('prime256v1'); phone.setPrivateKey(raw('q1dXpw3UpT5VOmu_cf_v6ih07Aems3njxI-JWgLcM94'))
+  const body = encrypt('When I grow up, I want to be a watermelon', 'BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4', 'BTBZMqHH6r4Tts7J_aSIgg', own, raw('DGv6ra1nlYgDCS1FRnbzlw'))
+  assert.equal(body.toString('base64url'), 'DGv6ra1nlYgDCS1FRnbzlwAAEABBBP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27mlmlMoZIIgDll6e3vCYLocInmYWAmS6TlzAC8wEqKK6PBru3jl7A_yl95bQpu6cVPTpK4Mqgkf1CXztLVBSt2Ks3oZwbuwXPXLWyouBWLVWGNWQexSgSxsj_Qulcy4a-fN')
+  assert.equal(decrypt(body, phone, raw('BTBZMqHH6r4Tts7J_aSIgg')), 'When I grow up, I want to be a watermelon')
+})
+test('only the real push services are ever called', () => {
+  for (const ok of ['https://fcm.googleapis.com/fcm/send/abc', 'https://updates.push.services.mozilla.com/wpush/v2/x', 'https://web.push.apple.com/Q', 'https://db5p.notify.windows.com/w/?token=x']) assert.ok(isPushService(ok), ok)
+  for (const no of ['http://fcm.googleapis.com/x', 'https://fcm.googleapis.com.evil.example/x', 'https://evilpush.apple.com/x', 'https://172.28.0.23:5055/', 'http://172.28.0.20:8096/', 'https://fcm.googleapis.com:8443/x', 'https://a@fcm.googleapis.com/x', 'file:///data', '', null, 5]) assert.ok(!isPushService(no), String(no))
+})
+
+const at = (h: number, day = 6) => Date.UTC(2027, 0, day, h)   // January: London is on UTC
+async function world(t: any) {
+  const p = pushService(); process.env.PUSH_DEMO = await p.start(); t.after(() => { p.server.close(); delete process.env.PUSH_DEMO })
+  const db = open(mkdtempSync(join(tmpdir(), 'upnext-')))
+  for (let i = 1; i <= 60; i++) run(db, "INSERT INTO titles (id, kind, tmdb, name, rating, on_disk, episodes, style) VALUES (?, ?, ?, ?, 7, 1, 12, ?)", i, i <= 30 ? 'series' : 'film', i, `T${i}`, i <= 30 ? 'anime' : 'western')
+  const keys = pushKeys(db); const log: string[] = []
+  const phone = (who: string, name = who) => { addPhone(db, who, `${p.origin()}/${name}`, p.p256dh, p.auth); run(db, 'UPDATE phones SET hello = 0') }
+  return { p, db, phone, log, go: (now: number) => notify(db, (ph, m) => send(db, ph, m, keys, 'https://upnext.example', 0), m => log.push(m), now), took: () => p.sent.splice(0).map(s => [s.to, s.message.title, s.message.url]) }
+}
+const star = (db: any, who: string, ...ids: number[]) => ids.forEach(id => run(db, 'INSERT INTO stars VALUES (?, ?, ?)', who, id, id))
+
+test('a phone says hello once, whatever the hour; the key stays the same', async (t) => {
+  const w = await world(t); assert.deepEqual(pushKeys(w.db), pushKeys(w.db))
+  addPhone(w.db, 'connie', `${w.p.origin()}/a`, w.p.p256dh, w.p.auth)
+  await w.go(at(3)); await w.go(at(3)); assert.deepEqual(w.took(), [['a', 'Notifications are on', '/']])
+  addPhone(w.db, 'connie', `${w.p.origin()}/a`, w.p.p256dh, w.p.auth); await w.go(at(3)); assert.deepEqual(w.took(), [])   // opening the app again
+  removePhone(w.db, 'alice', `${w.p.origin()}/a`); assert.equal(all(w.db, 'SELECT * FROM phones').length, 1)            // not hers to remove
+  removePhone(w.db, 'connie', `${w.p.origin()}/a`); assert.equal(all(w.db, 'SELECT * FROM phones').length, 0)
+  assert.throws(() => addPhone(w.db, 'connie', 'https://seerr.example.com/x', w.p.p256dh, w.p.auth), L.Refused)
+  assert.throws(() => addPhone(w.db, 'connie', `${w.p.origin()}/a`, 'short', w.p.auth), L.Refused)
+})
+test('a new vote is announced once, by day, to those who have not voted', async (t) => {
+  const w = await world(t); star(w.db, 'casey', 1, 2, 3); star(w.db, 'connie', 2)
+  w.phone('casey'); w.phone('connie'); w.phone('alice')
+  L.setCurrent(w.db, 'office', 'casey', 3); L.choiceOf(w.db, 'office', 'anime')
+  run(w.db, 'UPDATE choices SET at = ?', at(12)); L.voteSeries(w.db, 'office', 'alice', 1, null)
+  await w.go(at(12) + SETTLE - 1000); assert.deepEqual(w.took(), [])
+  run(w.db, 'UPDATE choices SET at = ?', at(1)); await w.go(at(8)); await w.go(at(22)); assert.deepEqual(w.took(), [])
+  await w.go(at(9)); assert.deepEqual(w.took(), [['casey', 'Office: which anime next?', '/?list=office'], ['connie', 'Office: which anime next?', '/?list=office']])
+  await w.go(at(10)); await w.go(at(10, 8)); assert.deepEqual(w.took(), [])
+  // two at once are one message; a list of one person never is
+  for (const l of ['us', 'students', 'casey']) { L.setCurrent(w.db, l, 'casey', 3); L.choiceOf(w.db, l, 'anime') }
+  run(w.db, "UPDATE choices SET at = ? WHERE list <> 'office'", at(1)); await w.go(at(11)); const got = w.took()
+  assert.deepEqual(got.map(g => [g[0], g[1]]), [['casey', 'Votes are waiting'], ['connie', 'Votes are waiting']])
+})
+test('once a week, in the evening: what came up from the backlog, and what dropped', async (t) => {
+  const w = await world(t); w.phone('casey'); star(w.db, 'casey', ...Array.from({ length: 30 }, (_, i) => i + 1))
+  for (let q; (q = L.toPick(w.db, 'casey', 'series')?.r.ask);) L.pick(w.db, 'casey', Math.min(...q), q.filter(i => i !== Math.min(...q)))
+  await w.go(at(19)); assert.deepEqual(w.took(), [])
+  const day = 86_400_000; const now = Date.now(); L.moveOn(w.db, now); L.moveOn(w.db, now + 8 * day)
+  assert.equal(L.rankings(w.db, 'casey', 'series')[0]!.backlog.length, 10)
+  await w.go(at(12)); assert.deepEqual(w.took(), [])
+  await w.go(at(19)); await w.go(at(20)); await w.go(at(19, 7)); assert.deepEqual(w.took(), [['casey', 'A few to look at', '/pick?kind=series&part=anime']])
+  run(w.db, 'INSERT INTO reviews VALUES (?, ?, ?)', 'casey', 2, at(20)); await w.go(at(19, 10)); assert.deepEqual(w.took(), [])
+  await w.go(at(19, 13)); assert.equal(w.p.sent[0]!.message.body, 'Still want to watch T2?'); w.took(); await w.go(at(19, 27)); assert.deepEqual(w.took(), [])
+})
+test('a phone that is gone is forgotten; a refusal is kept for the health page; a hiccup is tried again', async (t) => {
+  const w = await world(t); w.phone('casey'); const hello = async () => { run(w.db, 'UPDATE phones SET hello = 1'); await w.go(at(12)) }
+  w.p.setAnswer(503); await hello(); assert.equal(w.p.calls(), 2); assert.equal(one(w.db, 'SELECT error FROM phones')!.error, 'HTTP 503')
+  w.p.setAnswer(201); await hello(); assert.equal(one(w.db, 'SELECT error FROM phones')!.error, null)
+  w.p.setAnswer(400); await hello(); assert.equal(w.p.calls(), 4); assert.ok(one(w.db, 'SELECT failed FROM phones')!.failed)
+  w.p.setAnswer(410); await hello(); assert.equal(all(w.db, 'SELECT * FROM phones').length, 0)
+})

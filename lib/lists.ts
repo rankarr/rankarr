@@ -1,6 +1,6 @@
 // The rules of Up Next (README "Decisions"), on the database: decks, picks, film votes, the series queue.
 import { all, one, run, tx, PARTS, STYLES, type DB, type Part, type Style } from './db.ts'
-import { bridge, rank, scores, type Fact, type Ranking } from './rank.ts'
+import { bridge, pairKey, rank, scores, type Fact, type Ranking } from './rank.ts'
 
 export type Kind = 'film' | 'series'
 export type Deck = 'mine' | 'new' | 'watched'
@@ -10,6 +10,9 @@ const DAY = 86_400_000
 export const SKIP_DAYS = 3
 export const NOES = 3
 export const TOP = 5
+export const SHORT = 20        // favourites of one type that somebody ranks at a time; the rest wait in the backlog
+export const MOVE = 3          // how many of them change places with the backlog
+export const MOVE_DAYS = 7     // how long after the last time, and after the top 5 was last settled
 const ids = (rows: any[]) => rows.map(r => r.id as number)
 
 // ---------------------------------------------------------------- people and lists
@@ -104,24 +107,114 @@ export function favourites(db: DB, who: string, kind: Kind, only: Style[] = [...
     .filter((t) => { const by = new Set(seenBy(db, t.id)); return fits(t.style, only) && lists.some(l => fits(t.style, l.takes) && l.m.some(p => !by.has(p))) })
     .map(t => t.id as number)
 }
+// The shortlist and the backlog behind it. On the shortlist: what was put there, what has been picked for or against, and
+// then from the front of the backlog until it is full. The backlog: never tried first (most starred by the people you
+// watch with, then best rated), then the ones that had a turn, longest ago first.
+function split(db: DB, who: string, kind: Kind, styles: Style[]): { pool: number[], backlog: number[] } {
+  const favs = favourites(db, who, kind, styles)
+  if (favs.length <= SHORT) return { pool: favs, backlog: [] }
+  const placed = new Map(all(db, 'SELECT title, state, at FROM shortlist WHERE person = ?', who).map(r => [r.title as number, r]))
+  const known = new Set(factsOf(db, who).flat())
+  const isIn = (id: number) => placed.has(id) ? placed.get(id)!.state !== 'out' : known.has(id)
+  const mates = new Map(all(db, `SELECT title, COUNT(DISTINCT person) n FROM stars WHERE person <> ? AND person IN
+    (SELECT b.person FROM members a JOIN members b ON a.list = b.list WHERE a.person = ?) GROUP BY title`, who, who).map(r => [r.title as number, r.n as number]))
+  const rating = new Map(all(db, 'SELECT t.id, t.rating FROM stars s JOIN titles t ON t.id = s.title WHERE s.person = ?', who).map(r => [r.id as number, (r.rating ?? 0) as number]))
+  const outAt = (id: number) => (placed.get(id)?.at ?? 0) as number
+  const rest = favs.filter(id => !isIn(id)).sort((a, b) => outAt(a) - outAt(b) || (mates.get(b) ?? 0) - (mates.get(a) ?? 0) || rating.get(b)! - rating.get(a)!)
+  const room = Math.max(0, SHORT - (favs.length - rest.length))
+  const backlog = rest.slice(room)
+  const behind = new Set(backlog)
+  return { pool: favs.filter(id => !behind.has(id)), backlog }
+}
+function splits(db: DB, who: string, kind: Kind, only: Style[] = [...STYLES]) {
+  const s = PARTS[kind].map(p => p.styles.filter(x => only.includes(x))).filter(p => p.length).map(p => split(db, who, kind, p))
+  const pool = [...new Set(s.flatMap(x => x.pool))]
+  return { pool, backlog: [...new Set(s.flatMap(x => x.backlog))].filter(id => !pool.includes(id)) }
+}
+const rankPool = (db: DB, who: string, pool: number[]): Ranking => rank(pool, factsOf(db, who), TOP,
+  new Set(all(db, 'SELECT a, b FROM laters WHERE person = ? AND until > ?', who, Date.now()).map(r => pairKey(r.a, r.b))))
 export function rankingOf(db: DB, who: string, kind: Kind, only?: Style[]): Ranking {
-  return rank(favourites(db, who, kind, only), factsOf(db, who), TOP)
+  return rankPool(db, who, splits(db, who, kind, only).pool)
+}
+export const isSettled = (r: Ranking) => r.settled >= Math.min(TOP, r.order.length)
+// What each favourite adds to a group's order. One in the backlog counts a little, so that something several people
+// starred still shows; one that had its turn and came last counts next to nothing.
+function weights(db: DB, who: string, kind: Kind, only: Style[]) {
+  const { pool, backlog } = splits(db, who, kind, only)
+  const out = scores(rankPool(db, who, pool))
+  const tried = new Set(ids(all(db, "SELECT title AS id FROM shortlist WHERE person = ? AND state = 'out'", who)))
+  for (const id of backlog) out.set(id, tried.has(id) ? 0.05 : 0.25)
+  return out
+}
+function place(db: DB, who: string, id: number, state: 'in' | 'new' | 'out', ops?: Op[]) {
+  const was = one(db, 'SELECT state, at FROM shortlist WHERE person = ? AND title = ?', who, id)
+  run(db, 'INSERT OR REPLACE INTO shortlist VALUES (?, ?, ?, ?)', who, id, state, Date.now())
+  ops?.push({ t: 'short', title: id, state: was?.state ?? null, at: was?.at ?? null })
+}
+// Writes down who is on the shortlist now: dropping picks must not make another title fall off it.
+function hold(db: DB, who: string, kind: Kind, styles: Style[]) {
+  const s = split(db, who, kind, styles)
+  if (s.backlog.length) for (const id of s.pool) run(db, "INSERT OR IGNORE INTO shortlist VALUES (?, ?, 'in', ?)", who, id, Date.now())
+  return s
+}
+// Asks for the place of these titles from nothing. From the backlog they go on the shortlist, and the lowest make room.
+function bring(db: DB, who: string, kind: Kind, styles: Style[], titles: number[], state: 'in' | 'new', ops?: Op[]) {
+  const { pool, backlog } = hold(db, who, kind, styles)
+  const low = rankPool(db, who, pool).order.slice(TOP).filter(id => !titles.includes(id))
+  for (const id of titles) { dropFacts(db, who, id, ops); if (backlog.length) place(db, who, id, state, ops) }
+  if (!backlog.length) return
+  const over = pool.length + titles.filter(id => !pool.includes(id)).length - SHORT
+  if (over > 0) for (const id of low.slice(-over)) place(db, who, id, 'out', ops)
+}
+const partOf = (t: Record<string, any>): Style[] => PARTS[t.kind as Kind].find(p => p.styles.includes(t.style))?.styles ?? [...STYLES]
+// Once a week the shortlist exchanges its lowest few with the front of the backlog, but only when the top 5 is settled:
+// nobody gets a pile of questions for having been away. The worker calls this.
+export function moveOn(db: DB, now = Date.now()) {
+  tx(db, () => {
+    run(db, 'DELETE FROM laters WHERE until <= ?', now)
+    for (const { id: who } of all(db, 'SELECT id FROM people')) for (const kind of ['film', 'series'] as const) for (const f of rankings(db, who, kind)) {
+      const last = one(db, 'SELECT at FROM moved WHERE person = ? AND kind = ? AND part = ?', who, kind, f.part)?.at as number | undefined
+      const wait = !last || !f.backlog.length || !isSettled(f.r)
+      if (!wait && now - last < MOVE_DAYS * DAY) continue
+      if (!wait) bring(db, who, kind, stylesOf(kind, f.part), f.backlog.slice(0, MOVE), 'new')
+      run(db, 'INSERT OR REPLACE INTO moved VALUES (?, ?, ?, ?)', who, kind, f.part, now)
+    }
+  })
+}
+// Those that came up by themselves and have no place yet.
+export function cameUp(db: DB, who: string, pool: number[]): number[] {
+  const known = new Set(factsOf(db, who).flat())
+  const fresh = new Set(ids(all(db, "SELECT title AS id FROM shortlist WHERE person = ? AND state = 'new'", who)))
+  return pool.filter(id => fresh.has(id) && !known.has(id))
 }
 // What a person ranks: each part (anime, live action...) by itself, if one of their lists watches it.
-export function rankings(db: DB, who: string, kind: Kind): { part: Part, lists: string[], r: Ranking }[] {
+export function rankings(db: DB, who: string, kind: Kind): { part: Part, lists: string[], r: Ranking, backlog: number[] }[] {
   const lists = listsOf(db, who).map(l => ({ name: l.name, parts: partsOf(db, l.id, kind) }))
-  return PARTS[kind].map(p => ({ part: p.id, r: rankingOf(db, who, kind, p.styles), lists: lists.filter(l => l.parts.includes(p)).map(l => l.name) }))
-    .filter(f => f.lists.length)
+  return PARTS[kind].map(p => ({ p, lists: lists.filter(l => l.parts.includes(p)).map(l => l.name) })).filter(f => f.lists.length).map(({ p, lists }) => {
+    const { pool, backlog } = split(db, who, kind, p.styles)
+    return { part: p.id, lists, r: rankPool(db, who, pool), backlog }
+  })
 }
 export const toPick = (db: DB, who: string, kind: Kind) => rankings(db, who, kind).find(f => f.r.ask)
+// Only the question that was asked: a double tap or an old page can't add a contradiction.
+function mustBeAsked(db: DB, who: string, shown: number[]) {
+  const ask = rankings(db, who, title(db, shown[0]!).kind).find(f => f.r.ask?.includes(shown[0]!))?.r.ask
+  if (!ask || ask.length !== shown.length || new Set(shown).size !== shown.length || !shown.every(i => ask.includes(i)))
+    throw new Refused('That choice is out of date.', 409)
+}
+// "Can't decide": these aren't asked against each other for a day. Something else is asked, if anything else helps.
+export function askLater(db: DB, who: string, shown: number[]) {
+  tx(db, () => {
+    mustBeAsked(db, who, shown)
+    const pairs = shown.flatMap((a, i) => shown.slice(i + 1).map(b => [Math.min(a, b), Math.max(a, b)]))
+    for (const [a, b] of pairs) run(db, 'INSERT OR REPLACE INTO laters VALUES (?, ?, ?, ?)', who, a, b, Date.now() + DAY)
+    saveUndo(db, who, 'that skip', [{ t: 'later', pairs }])
+  })
+}
+export function askNow(db: DB, who: string) { run(db, 'DELETE FROM laters WHERE person = ?', who) }
 export function pick(db: DB, who: string, winner: number, losers: number[]) {
   tx(db, () => {
-    const kind = title(db, winner).kind as Kind
-    const shown = [winner, ...losers]
-    const ask = rankings(db, who, kind).find(f => f.r.ask?.includes(winner))?.r.ask
-    // Only the question that was asked: a double tap or an old page can't add a contradiction.
-    if (!ask || ask.length !== shown.length || new Set(shown).size !== shown.length || !shown.every(i => ask.includes(i)))
-      throw new Refused('That choice is out of date.', 409)
+    mustBeAsked(db, who, [winner, ...losers])
     const del = losers.map(l => Number(run(db, 'INSERT INTO facts (person, winner, loser, at) VALUES (?, ?, ?, ?)', who, winner, l, Date.now()).lastInsertRowid))
     saveUndo(db, who, 'your pick', [{ t: 'facts', del, add: [] }])
   })
@@ -133,8 +226,15 @@ function dropFacts(db: DB, who: string, id: number, ops?: Op[]) {
   for (const f of mine) run(db, 'DELETE FROM facts WHERE id = ?', f.id)
   ops?.push({ t: 'facts', del, add: mine.map(f => [f.winner, f.loser]) })
 }
+// For one in the backlog this is "Rank it now".
 export function rankAgain(db: DB, who: string, id: number) {
-  tx(db, () => { const ops: Op[] = []; dropFacts(db, who, id, ops); saveUndo(db, who, 'ranking it again', ops) })
+  tx(db, () => {
+    const t = title(db, id)
+    if (!favourites(db, who, t.kind, partOf(t)).includes(id)) throw new Refused('That is not one of your favourites any more.', 409)
+    const ops: Op[] = []
+    bring(db, who, t.kind, partOf(t), [id], 'in', ops)
+    saveUndo(db, who, 'ranking it again', ops)
+  })
 }
 
 // ---------------------------------------------------------------- swiping
@@ -192,6 +292,8 @@ type Op =
   | { t: 'rating', title: number, score: number | null }
   | { t: 'seen', title: number, watched: number | null, total: number | null, ref: number }
   | { t: 'facts', del: number[], add: number[][] }
+  | { t: 'short', title: number, state: string | null, at: number | null }
+  | { t: 'later', pairs: number[][] }
 
 function saveUndo(db: DB, who: string, label: string, ops: Op[]) {
   run(db, 'INSERT INTO undo (person, label, ops, at) VALUES (?, ?, ?, ?)', who, label, JSON.stringify(ops), Date.now())
@@ -211,6 +313,11 @@ export function undo(db: DB, who: string): string | null {
         if (o.watched === null) run(db, 'DELETE FROM seen WHERE person = ? AND title = ?', who, o.title)
         else run(db, 'INSERT OR REPLACE INTO seen VALUES (?, ?, ?, ?, ?)', who, o.title, o.watched, o.total, Date.now())
         task(db, 'unseen', who, o.title, o.ref)
+      } else if (o.t === 'short') {
+        if (o.state === null) run(db, 'DELETE FROM shortlist WHERE person = ? AND title = ?', who, o.title)
+        else run(db, 'INSERT OR REPLACE INTO shortlist VALUES (?, ?, ?, ?)', who, o.title, o.state, o.at)
+      } else if (o.t === 'later') {
+        for (const [a, b] of o.pairs) run(db, 'DELETE FROM laters WHERE person = ? AND a = ? AND b = ?', who, a, b)
       } else {
         for (const id of o.del) run(db, 'DELETE FROM facts WHERE id = ?', id)
         for (const [w, l] of o.add) run(db, 'INSERT INTO facts (person, winner, loser, at) VALUES (?, ?, ?, ?)', who, w, l, Date.now())
@@ -227,7 +334,7 @@ export function groupOrder(db: DB, list: string, kind: Kind, part?: Part): numbe
   const m = membersOf(db, list)
   const total = new Map<number, number>()
   const takes = part ? stylesOf(kind, part) : takesOf(db, list, kind)
-  for (const who of m) for (const [id, s] of scores(rankingOf(db, who, kind, takes))) total.set(id, (total.get(id) ?? 0) + s)
+  for (const who of m) for (const [id, s] of weights(db, who, kind, takes)) total.set(id, (total.get(id) ?? 0) + s)
   const skipped = new Set(ids(all(db, 'SELECT title AS id FROM skips WHERE list = ? AND until > ?', list, Date.now())))
   const rows = [...total].filter(([id]) => !skipped.has(id)).filter(([id]) => {
     const by = new Set(seenBy(db, id))
@@ -270,10 +377,11 @@ function turnDown(db: DB, who: string, id: number) {
   if (n < NOES) return run(db, 'INSERT OR REPLACE INTO noes VALUES (?, ?, ?)', who, id, n)
   run(db, 'DELETE FROM noes WHERE person = ? AND title = ?', who, id)
   const t = title(db, id)
-  const part = PARTS[t.kind as Kind].find(p => p.styles.includes(t.style))
-  const others = rankingOf(db, who, t.kind, part?.styles).order.filter(o => o !== id).slice(0, TOP)
+  const { pool, backlog } = hold(db, who, t.kind, partOf(t))
+  const others = rankPool(db, who, pool).order.filter(o => o !== id).slice(0, TOP)
   dropFacts(db, who, id)
-  if (others.length) run(db, 'INSERT INTO facts (person, winner, loser, at) VALUES (?, ?, ?, ?)', who, others.at(-1)!, id, Date.now())
+  if (backlog.includes(id)) place(db, who, id, 'out')              // to the back of the backlog
+  else if (others.length) run(db, 'INSERT INTO facts (person, winner, loser, at) VALUES (?, ?, ?, ?)', who, others.at(-1)!, id, Date.now())
   run(db, 'INSERT OR REPLACE INTO reviews VALUES (?, ?, ?)', who, id, Date.now())
 }
 export const reviewsOf = (db: DB, who: string) => ids(all(db, `SELECT r.title AS id FROM reviews r JOIN stars s ON s.person = r.person AND s.title = r.title
@@ -283,7 +391,7 @@ export function review(db: DB, who: string, id: number, answer: 'want' | 'low' |
   tx(db, () => {
     if (!run(db, 'DELETE FROM reviews WHERE person = ? AND title = ?', who, id).changes) throw new Refused('That was already answered.', 409)
     const ops: Op[] = []
-    if (answer === 'want') dropFacts(db, who, id, ops)
+    if (answer === 'want') { const t = title(db, id); bring(db, who, t.kind, partOf(t), [id], 'in', ops) }
     if (answer === 'remove') { setStar(db, who, id, false, ops); setDeck(db, who, id, 'leave', ops) }
     if (ops.length) saveUndo(db, who, title(db, id).name, ops)
   })

@@ -3,7 +3,7 @@
 //   test/demo-up.sh, then open http://localhost:8190/as/casey (or connie, alice, cooper, jude)
 import { createServer, request } from 'node:http'
 import { exportJWK, generateKeyPair, SignJWT } from 'jose'
-import { fakes, type Made } from './fakes.ts'
+import { fakes, pushService, type Made } from './fakes.ts'
 
 const F = (name: string, year: number, rating: number, genres: string, about: string): Made => ({ type: 'Movie', name, year, rating, genres: genres.split('/'), about, tmdb: 0 })
 const S = (name: string, year: number, rating: number, genres: string, episodes: number, about: string): Made => ({ ...F(name, year, rating, genres, about), type: 'Series', episodes })
@@ -24,7 +24,9 @@ const made = [
   S('Ironwood', 2015, 7.2, 'Animation/Drama', 40, 'A sawmill town decides what it owes the forest.'),
   S('Second Breakfast Club', 2020, 6.8, 'Comedy', 20, 'Night-shift workers meet when everybody else is asleep.'),
 ].map((m, i) => ({ ...m, tmdb: 100 + i, lang: ['The Long Corridor', 'Saltmarsh'].includes(m.name) ? 'ko' : undefined }))
-const elsewhere = [F('Hollow Sun', 2025, 7.6, 'Science Fiction', 'An expedition to find out why it is dark.'), S('Nine Tailed Notary', 2026, 7.9, 'Animation/Fantasy', 13, 'All contracts with spirits must be signed in triplicate.')].map((m, i) => ({ ...m, tmdb: 200 + i }))
+const elsewhere = [F('Hollow Sun', 2025, 7.6, 'Science Fiction', 'An expedition to find out why it is dark.'), S('Nine Tailed Notary', 2026, 7.9, 'Animation/Fantasy', 13, 'All contracts with spirits must be signed in triplicate.'),
+  // enough for one person to have a backlog
+  ...Array.from({ length: 24 }, (_, i) => S(`Pocket Planet ${i + 1}`, 2000 + i, 6 + i / 10, 'Animation/Comedy', 12, 'Every season a smaller planet.'))].map((m, i) => ({ ...m, tmdb: 200 + i }))
 const PEOPLE = ['casey', 'connie', 'alice', 'cooper', 'jude']
 const f = fakes(made, elsewhere, PEOPLE)
 const byName = (n: string) => [...made, ...elsewhere].find(t => t.name.includes(n))!
@@ -33,10 +35,12 @@ const stars: Record<string, string> = {
   alice: 'Heist|Lamplighter|Cartographer|Ironwood|Teahouse', cooper: 'Cold Harbour|Orbit|Hollow|Kestrel', jude: 'Heist|Cold Harbour|Hollow|Second',
 }
 for (const [who, names] of Object.entries(stars)) f.stars.set(who, names.split('|').map(byName))
+f.stars.get('jude')!.push(...elsewhere.filter(t => t.name.startsWith('Pocket Planet')))
 for (const i of f.items) if (i.m.name === 'Second Breakfast Club') for (let n = 0; n < 20; n++) for (const p of ['casey', 'connie']) f.played.set(`u-${p}/${i.id}e${n}`, { Played: true, PlaybackPositionTicks: 0 })
 for (let n = 0; n < 5; n++) f.played.set(`u-casey/i10e${n}`, { Played: true, PlaybackPositionTicks: 0 })
 const host = process.env.DEMO_HOST ?? '127.0.0.1'
 await f.start(8091, host)
+const push = pushService(); await push.start(8092, host)   // GET /phone: a made-up phone's keys; GET /sent: what reached it
 
 const { publicKey, privateKey } = await generateKeyPair('RS256')
 const issuer = process.env.ACCESS_ISSUER ?? 'http://127.0.0.1:8090'

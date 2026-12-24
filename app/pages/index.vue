@@ -1,6 +1,8 @@
 <script setup lang="ts">
 const me = useMe()
 const chosen = useState('list', () => localStorage.getItem('list') ?? '')
+const route = useRoute()   // a notification opens its own group: /?list=office
+watch(() => route.query.list, (l) => { if (me.value!.lists.some(x => x.id === l)) { chosen.value = String(l); navigateTo('/', { replace: true }) } }, { immediate: true })
 if (!me.value!.lists.some(l => l.id === chosen.value)) chosen.value = me.value!.lists[0]?.id ?? ''
 const v = ref<ListView | null>(null)
 const busy = ref(false)
@@ -27,6 +29,7 @@ const group = computed(() => (v.value?.members.length ?? 0) > 1)
 
 <template>
   <main class="page">
+    <NotifyPanel at="top" />
     <div class="tabs" role="tablist" aria-label="Lists">
       <button v-for="l in me!.lists" :key="l.id" role="tab" :aria-selected="l.id === chosen" @click="chosen = l.id">{{ l.name }}</button>
     </div>
@@ -49,6 +52,7 @@ const group = computed(() => (v.value?.members.length ?? 0) > 1)
         <ol class="stack"><FilmRow v-for="(c, i) in f.top" :key="c.id" :c="c" :place="i + 1" :decides="v.decides" :group="group" :busy="busy" @act="act" /></ol>
         <p v-if="f.more" class="muted small">{{ f.more }} more behind these. Skip one and the next comes up.</p>
       </section>
+      <NotifyPanel at="bottom" />
     </template>
   </main>
 </template>

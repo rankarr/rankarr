@@ -1,5 +1,6 @@
 // Stand-ins for Jellyfin and Seerr with made-up titles, in the shape the real ones answer (checked 2026-12-23).
 import { createServer } from 'node:http'
+import { createDecipheriv, createECDH, createPublicKey, hkdfSync, randomBytes, verify, type ECDH } from 'node:crypto'
 
 export interface Made { type: 'Movie' | 'Series', name: string, tmdb: number, year: number, rating: number, genres: string[], episodes?: number, about?: string, lang?: string }
 export function fakes(made: Made[], notOnDisk: Made[], people: string[]) {
@@ -45,4 +46,35 @@ export function fakes(made: Made[], notOnDisk: Made[], people: string[]) {
   })
   return { server, played, stars, calls, items, setDown: (v: boolean) => { down = v }, remove: (id: string) => items.splice(items.findIndex(i => i.id === id), 1)[0]!, putBack: (i: typeof items[0]) => items.push(i),
     start: (port = 0, host = '127.0.0.1') => new Promise<string>(r => server.listen(port, host, () => r(`http://127.0.0.1:${(server.address() as any).port}`))) }
+}
+
+// What a browser does with a push message (RFC 8291), written apart from worker/push.ts.
+export function decrypt(body: Buffer, phone: ECDH, auth: Buffer): string {
+  const salt = body.subarray(0, 16); const n = body[20]!; const from = body.subarray(21, 21 + n); const data = body.subarray(21 + n)
+  const h = (k: Buffer, s: Buffer, i: Buffer | string, l: number) => Buffer.from(hkdfSync('sha256', k, s, i, l))
+  const ikm = h(phone.computeSecret(from), auth, Buffer.concat([Buffer.from('WebPush: info\0'), phone.getPublicKey(), from]), 32)
+  const d = createDecipheriv('aes-128-gcm', h(ikm, salt, 'Content-Encoding: aes128gcm\0', 16), h(ikm, salt, 'Content-Encoding: nonce\0', 12))
+  d.setAuthTag(data.subarray(-16))
+  const plain = Buffer.concat([d.update(data.subarray(0, -16)), d.final()])
+  return plain.subarray(0, plain.lastIndexOf(2)).toString()
+}
+// Stands in for Google's, Apple's or Mozilla's push service, with one phone behind it. Checks the signature as they do.
+export function pushService() {
+  const phone = createECDH('prime256v1'); phone.generateKeys(); const auth = randomBytes(16)
+  const sent: { to: string, message: any }[] = []; let answer = 201; let origin = ''; let calls = 0
+  const server = createServer(async (req, res) => {
+    const parts: Buffer[] = []; for await (const c of req) parts.push(c as Buffer)
+    if (req.url === '/phone') return res.end(JSON.stringify({ p256dh: phone.getPublicKey('base64url'), auth: auth.toString('base64url') }))
+    if (req.url === '/sent') return res.end(JSON.stringify(sent))
+    calls++
+    const [, token, key] = req.headers.authorization?.match(/^vapid t=(.+), k=(.+)$/) ?? []
+    const [head, claims, sig] = token?.split('.') ?? []; const pub = Buffer.from(key ?? '', 'base64url')
+    const ok = !!sig && verify('sha256', Buffer.from(`${head}.${claims}`), { dsaEncoding: 'ieee-p1363', key: createPublicKey({ format: 'jwk', key: { kty: 'EC', crv: 'P-256', x: pub.subarray(1, 33).toString('base64url'), y: pub.subarray(33).toString('base64url') } }) }, Buffer.from(sig, 'base64url'))
+    const c = claims ? JSON.parse(Buffer.from(claims, 'base64url').toString()) : {}
+    if (!ok || c.aud !== `http://${req.headers.host}` || c.exp < Date.now() / 1000 || c.exp > Date.now() / 1000 + 86400 || !req.headers.ttl) return res.writeHead(403).end()
+    if (answer < 300) sent.push({ to: req.url!.slice(1), message: JSON.parse(decrypt(Buffer.concat(parts), phone, auth)) })
+    res.writeHead(answer).end()
+  })
+  return { server, sent, p256dh: phone.getPublicKey('base64url') as string, auth: auth.toString('base64url'), setAnswer: (a: number) => { answer = a }, calls: () => calls, origin: () => origin,
+    start: (port = 0, host = '127.0.0.1') => new Promise<string>(r => server.listen(port, host, () => { origin = `http://127.0.0.1:${(server.address() as any).port}`; r(origin) })) }
 }

@@ -3,11 +3,16 @@ interface Person { id: string, name: string, email: string | null, admin: number
 type Kinds = Record<'series' | 'film', PartName[]>
 interface List { id: string, name: string, members: string[], takes: Kinds }
 const s = ref<{ people: Person[], lists: List[] } | null>(null)
-const load = async () => { s.value = await api('settings') }
+// What is typed for somebody else but not saved yet stays when one person is saved.
+const load = async (saved?: unknown) => {
+  const got = await api<NonNullable<typeof s.value>>('settings')
+  got.people = got.people.map(p => p.id === saved ? p : s.value?.people.find(o => o.id === p.id) ?? p)
+  s.value = got
+}
 load().catch(e => say(e.message))
-async function save(body: object) {
+async function save(body: { person?: string, [k: string]: unknown }) {
   try { await api('settings', body); say('Saved'); await refreshMe() } catch (e) { say((e as Error).message) }
-  await load().catch(e => say(e.message))
+  await load(body.person).catch(e => say(e.message))
 }
 const toggle = (l: List, id: string) => save({ list: l.id, members: l.members.includes(id) ? l.members.filter(m => m !== id) : [...l.members, id] })
 const toggleStyle = (l: List, kind: keyof Kinds, s: PartName) =>

@@ -4,12 +4,13 @@ import type { cards, card, view, Kind } from '../../lib/lists'
 export type Card = ReturnType<typeof card>
 export type Cards = ReturnType<typeof cards>
 export type ListView = ReturnType<typeof view>
-export interface PickPart { part: PartName, lists: string[], settled: number, total: number, placing: string | null, ask: Card[] | null, order: Card[] }
+export interface PickPart { part: PartName, lists: string[], settled: number, total: number, placing: string | null, ask: Card[] | null, skipped: boolean, cameUp: string[], order: Named[], backlog: Named[] }
+export interface Named { id: number, name: string, year: number | null }
 export type Queue = ListView['queues'][number]
 export interface Me {
   id: string, name: string, admin: number, lists: { id: string, name: string }[],
   reviews: number, pick: Record<Kind, boolean>,
-  failed: { id: number, kind: string, name: string }[], synced: number
+  failed: { id: number, kind: string, name: string }[], synced: number, pushKey: string | null
 }
 
 export const PART_NAMES = { anime: 'Anime', asian: 'Asian live action', western: 'Western', live: 'Live action' } as const

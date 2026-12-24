@@ -2,7 +2,13 @@
 const me = useMe()
 const toast = useToast()
 const error = ref('')
-onMounted(() => refreshMe().catch(e => { error.value = e.message }))
+onMounted(async () => {
+  try { await refreshMe() } catch (e) { error.value = (e as Error).message; return }
+  navigator.serviceWorker?.addEventListener('message', (e) => { if (typeof e.data?.go === 'string' && e.data.go.startsWith('/')) navigateTo(e.data.go) })
+  const clear = () => { if (!document.hidden) navigator.clearAppBadge?.().catch(() => {}) }
+  document.addEventListener('visibilitychange', clear); clear()
+  await checkNotify(me.value!.pushKey).catch(() => { useNotify().value = 'off' })
+})
 const waiting = computed(() => me.value ? me.value.reviews + Number(me.value.pick.film) + Number(me.value.pick.series) : 0)
 </script>
 

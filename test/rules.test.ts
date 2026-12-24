@@ -4,7 +4,7 @@ import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { open, all, one, run, plainEmail } from '../lib/db.ts'
-import { rank, scores, bridge, type Fact } from '../lib/rank.ts'
+import { rank, scores, bridge, pairKey, type Fact } from '../lib/rank.ts'
 import * as L from '../lib/lists.ts'
 
 function answer(pool: number[], facts: Fact[], taste: (id: number) => number, want = 5) {
@@ -266,4 +266,73 @@ test('done with it leaves Up Next; rewatch stays out of the deck', () => {
   L.swipe(db, 'casey', 1, 'watched', 'left')
   assert.equal(L.cards(db, 'casey', 'watched', 'film').left, 0)
   assert.deepEqual(L.favourites(db, 'casey', 'film'), [])
+})
+test('can\'t decide: something else is asked, the top five still comes out right, and nothing is asked twice', () => {
+  for (let i = 0; i < 200; i++) {
+    const n = 2 + Math.floor(Math.random() * 14); const pool = shuffled(n); const facts: Fact[] = []; const later = new Set<string>()
+    for (let guard = 0; ; guard++) {
+      const r = rank(pool, facts, 5, later); assert.ok(guard < 500)
+      if (!r.ask) break
+      assert.ok(r.ask.length > 1 && r.ask.every((a, x) => r.ask!.slice(x + 1).every(b => !later.has(pairKey(a, b)))))
+      if (Math.random() < 0.4) { r.ask.forEach((a, x) => r.ask!.slice(x + 1).forEach(b => later.add(pairKey(a, b)))); continue }
+      const w = Math.max(...r.ask); for (const l of r.ask) if (l !== w) facts.push([w, l])
+    }
+    const { r } = answer(pool, facts, id => id)                       // a day later
+    assert.deepEqual(r.order.slice(0, 5), [...pool].sort((a, b) => b - a).slice(0, 5))
+  }
+})
+test('can\'t decide on the server: put off for a day, undone, or asked again at once', () => {
+  const db = world(); star(db, 'casey', 1, 2, 3); const ask = () => L.toPick(db, 'casey', 'film')?.r.ask
+  const first = ask()!; assert.throws(() => L.askLater(db, 'casey', [1, 2]), refused(409))
+  L.askLater(db, 'casey', first); assert.equal(ask(), undefined); assert.ok(!L.isSettled(L.rankingOf(db, 'casey', 'film')))
+  L.undo(db, 'casey'); assert.deepEqual(ask(), first)
+  L.askLater(db, 'casey', first); L.askNow(db, 'casey'); assert.deepEqual(ask(), first)
+  L.askLater(db, 'casey', first); run(db, 'UPDATE laters SET until = ?', Date.now() - 1); assert.deepEqual(ask(), first)
+  L.askLater(db, 'casey', first); star(db, 'casey', 4); assert.equal(ask()!.length, 2); assert.ok(ask()!.includes(4))   // a new one can still be asked about
+})
+function many(n: number) {
+  const db = world(); for (let i = 101; i <= 100 + n; i++) run(db, "INSERT INTO titles (id, kind, tmdb, name, rating, on_disk, episodes, style) VALUES (?, 'series', ?, ?, ?, 0, 12, 'anime')", i, i, `S${i}`, i / 100)
+  star(db, 'casey', ...Array.from({ length: n }, (_, i) => 101 + i)); return db
+}
+const anime = (db: any, who = 'casey') => L.rankings(db, who, 'series').find(f => f.part === 'anime')!
+test('twenty at a time: the rest is a backlog, first what the others starred, then the best rated', () => {
+  const db = many(50); star(db, 'connie', 105); const f = anime(db)
+  assert.deepEqual([f.r.order.length, f.backlog.length], [20, 30]); assert.ok(f.r.order.includes(105) && f.r.order.includes(150) && !f.r.order.includes(110))
+  let picks = 0; for (let q; (q = anime(db).r.ask); picks++) L.pick(db, 'casey', Math.max(...q), q.filter(i => i !== Math.max(...q)))
+  assert.ok(picks <= 25, `${picks}`); assert.deepEqual(anime(db).r.order.slice(0, 5), [150, 149, 148, 147, 146])
+  assert.deepEqual([...anime(db).r.order].sort(), [...f.r.order].sort())  // ranking doesn't change who is on it
+  // the group still sees what is in the backlog, a little
+  assert.ok(L.groupOrder(db, 'casey', 'series', 'anime').length === 50); star(db, 'connie', 110, 111, 112)
+  assert.ok(L.groupOrder(db, 'us', 'series', 'anime').indexOf(110) < 10)
+})
+test('from the backlog by hand: it gets its place, the lowest makes room, undo puts both back', () => {
+  const db = many(50); rankAll(db, 'casey', 'series'); const before = anime(db); const low = before.r.order.at(-1)!
+  L.rankAgain(db, 'casey', 101); let now = anime(db)
+  assert.ok(now.r.ask!.includes(101)); assert.deepEqual([now.r.order.length, now.backlog.at(-1)], [20, low]); assert.ok(!now.r.order.includes(low))
+  L.undo(db, 'casey'); now = anime(db); assert.deepEqual([now.r.order, now.backlog], [before.r.order, before.backlog])
+  assert.throws(() => L.rankAgain(db, 'casey', 11), refused(409))
+  L.rankAgain(db, 'casey', before.r.order[0]!); now = anime(db)        // one that is on it already: nobody leaves
+  assert.deepEqual([...now.r.order].sort(), [...before.r.order].sort()); assert.ok(now.r.ask!.includes(before.r.order[0]!))
+})
+test('once a week three change places, only with a settled top five; everything gets its turn', () => {
+  const db = many(50); const day = 86_400_000; let now = Date.now(); const seen = new Set(anime(db).r.order)
+  L.moveOn(db, now); L.moveOn(db, now += 30 * day); assert.equal(L.cameUp(db, 'casey', anime(db).r.order).length, 0)   // not settled: no more questions
+  const settle = () => { let n = 0; for (let q; (q = anime(db).r.ask); n++) L.pick(db, 'casey', Math.max(...q), q.filter(i => i !== Math.max(...q))); return n }
+  settle(); L.moveOn(db, now += 6 * day); assert.equal(L.cameUp(db, 'casey', anime(db).r.order).length, 0)
+  let most = 0
+  for (let w = 0; w < 10; w++) {
+    const top = anime(db).r.order.slice(0, 5); L.moveOn(db, now += 7 * day); L.moveOn(db, now)
+    const f = anime(db); assert.equal(f.r.order.length, 20); assert.equal(L.cameUp(db, 'casey', f.r.order).length, 3)
+    assert.ok(top.every(id => f.r.order.includes(id))); f.r.order.forEach(id => seen.add(id)); most = Math.max(most, settle())
+  }
+  assert.equal(seen.size, 50); assert.deepEqual(anime(db).r.order.slice(0, 5), [150, 149, 148, 147, 146]); assert.ok(most <= 6, `${most} picks for three new ones`)
+  // watched or unstarred: the next from the backlog fills the gap by itself
+  const gone = anime(db).r.order.at(-1)!; run(db, 'DELETE FROM stars WHERE title = ?', gone); assert.equal(anime(db).r.order.length, 20)
+})
+test('a favourite in the backlog that is turned down three times goes to the back of it, and is asked about', () => {
+  const db = many(50); rankAll(db, 'casey', 'series'); const id = anime(db).backlog[0]!
+  for (let i = 0; i < 3; i++) { run(db, "INSERT OR REPLACE INTO queue VALUES ('casey', 'anime', 0, 11, 0)"); run(db, "INSERT OR REPLACE INTO choices VALUES ('casey', 'anime', 'casey', ?, ?, 0)", 150, id)
+    run(db, "INSERT OR REPLACE INTO choice_votes VALUES ('casey', 'anime', 'casey', 150, NULL, 0)"); L.confirm(db, 'casey', 'casey', 150); run(db, 'DELETE FROM queue') }
+  assert.deepEqual(L.reviewsOf(db, 'casey'), [id]); assert.equal(anime(db).backlog.at(-1), id)
+  L.review(db, 'casey', id, 'want'); assert.ok(anime(db).r.ask!.includes(id))
 })

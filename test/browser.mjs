@@ -1,13 +1,25 @@
-// Goes through Up Next as several people, on a phone's screen, against test/demo-up.sh. Needs Playwright (its Docker image).
-// node test/browser.mjs http://172.31.99.2:8090 SCREENSHOTDIR
+// Goes through Up Next as several people, on a phone's screen, against test/demo-up.sh. Needs Playwright (its Docker image),
+// on the demo's own network (--network container:upnext-demo) and ORIGIN=http://localhost:8090 for demo-up.sh: browsers only
+// allow notifications on https and localhost.
+// node test/browser.mjs http://localhost:8090 SCREENSHOTDIR
 import assert from 'node:assert/strict'
 import { chromium, devices } from 'playwright'
 const [base, shots] = process.argv.slice(2)
-const browser = await chromium.launch()
+const browser = await chromium.launch({ channel: 'chromium' })   // the full one: the cut-down default refuses notifications
+const pushAt = 'http://172.31.99.2:8092'   // as the worker sees it (PUSH_DEMO in demo-up.sh)
+const phone = await (await fetch(`${pushAt}/phone`)).json()
+const reached = async who => (await (await fetch(`${pushAt}/sent`)).json()).filter(s => s.to === who).map(s => s.message)
 const problems = []
 async function as(who, device = 'Pixel 7') {
-  const ctx = await browser.newContext({ ...devices[device] })
-  const p = await ctx.newPage()
+  const ctx = await browser.newContext({ ...devices[device], permissions: who === 'jude' ? [] : ['notifications'] })
+  // This Chromium has no Google behind it to register with: the browser's own part is replaced, everything after it is real.
+  await ctx.addInitScript(({ who, phone, url }) => {
+    let sub = localStorage.getItem('sub')
+    const made = () => ({ endpoint: `${url}/${who}`, options: {}, toJSON: () => ({ endpoint: `${url}/${who}`, keys: phone }), unsubscribe: async () => { localStorage.removeItem('sub'); sub = null; return true } })
+    PushManager.prototype.subscribe = async (o) => { if (o.applicationServerKey.length !== 65) throw new Error('bad key'); localStorage.setItem('sub', '1'); sub = '1'; return made() }
+    PushManager.prototype.getSubscription = async () => sub ? { ...made(), options: { applicationServerKey: Uint8Array.from(atob(window.__key ?? ''), c => c.charCodeAt(0)).buffer } } : null
+  }, { who, phone, url: pushAt })
+  const p = await ctx.newPage(); p.setDefaultTimeout(12_000)
   p.on('pageerror', e => problems.push(`${who}: ${e.message}`))
   p.on('console', m => { if (m.type() === 'error' && !/40[39]/.test(m.text())) problems.push(`${who}: ${m.text()}`) })
   p.on('dialog', d => d.accept())
@@ -26,9 +38,39 @@ await step('casey enters the others\' emails', async () => {
     await casey.locator('form', { hasText: `Jellyfin user ${id}` }).locator('input[type=email]').fill(`${id}@example.com`)
     await casey.getByRole('button', { name: `Save ${name}` }).click(); await casey.getByText('Saved').waitFor()
   }
+  // Saved for real, even when typing goes on while the one before is still being saved.
+  await casey.waitForLoadState('networkidle'); await casey.reload(); await casey.locator('form').nth(4).waitFor()
+  assert.deepEqual(await casey.locator('input[type=email]').evaluateAll(l => l.map(e => e.value)), ['casey', 'connie', 'alice', 'cooper', 'jude'].map(n => `${n}@example.com`))
   await shot(casey, 'settings')
 })
 const connie = await as('connie'); const alice = await as('alice', 'iPhone 14')
+// These don't touch what the story below does, so they run beside it.
+const beside = (async () => {
+await step('a backlog: twenty at a time, and one can be ranked at once', async () => {
+  const jude = await as('jude'); await nav(jude, 'Pick'); await jude.getByRole('tab', { name: 'Series' }).click()
+  const sum = jude.getByText(/^Your backlog: \d+ more$/); await sum.waitFor(); assert.equal(await sum.innerText(), 'Your backlog: 4 more')
+  await sum.click(); const li = jude.locator('.backlog li').last(); const name = (await li.locator('span').first().innerText()).replace(/ \d{4}$/, '')
+  await li.scrollIntoViewIfNeeded(); await shot(jude, 'backlog')
+  await li.getByRole('button', { name: 'Rank it now' }).click(); await jude.getByText(`${name} is up for a place`).waitFor()
+  await jude.locator('ol li', { hasText: name }).first().waitFor(); assert.equal(await sum.innerText(), 'Your backlog: 4 more')
+})
+await step('notifications: turned on, encrypted, sent, shown, and a tap opens the group', async () => {
+  const p = await as('connie'); const on = p.getByRole('button', { name: 'Turn on' }); await on.waitFor(); await p.evaluate(() => scrollTo(0, 0)); await shot(p, 'notify')
+  await on.click(); await p.getByText('Notifications are on here.').waitFor()
+  for (let i = 0; !(await reached('connie')).length; i++) { assert.ok(i < 40, 'nothing arrived'); await p.waitForTimeout(500) }
+  const m = (await reached('connie'))[0]; assert.equal(m.title, 'Notifications are on')
+  const cdp = await p.context().newCDPSession(p); let reg
+  cdp.on('ServiceWorker.workerRegistrationUpdated', e => { reg = e.registrations.at(-1)?.registrationId ?? reg }); await cdp.send('ServiceWorker.enable'); await p.waitForTimeout(500)
+  await cdp.send('ServiceWorker.deliverPushMessage', { origin: base, registrationId: reg, data: JSON.stringify({ ...m, url: '/pick?kind=series&part=anime' }) }); await p.waitForTimeout(800)
+  const sw = p.context().serviceWorkers()[0]
+  assert.deepEqual(await sw.evaluate(async () => (await registration.getNotifications()).map(n => [n.title, n.data.url])), [['Notifications are on', '/pick?kind=series&part=anime']])
+  await sw.evaluate(async () => { const [n] = await registration.getNotifications(); dispatchEvent(new NotificationEvent('notificationclick', { notification: n })) })
+  await p.getByText('Your order: anime').waitFor(); assert.equal(await sw.evaluate(async () => (await registration.getNotifications()).length), 0)
+  await nav(p, 'Tonight'); await p.getByRole('button', { name: 'Turn off' }).click(); await p.getByText('Notifications are off here.').waitFor()
+  await p.goto(`${base}/?list=office`); await p.getByRole('heading', { name: 'Office' }).waitFor()
+})
+})()
+beside.catch(() => {})   // reported at the end
 await step('friends see only their own groups and no settings', async () => {
   assert.deepEqual(await alice.getByRole('tab').allInnerTexts(), ['Office'])
   assert.equal(await alice.locator('nav a', { hasText: 'Settings' }).count(), 0)
@@ -40,7 +82,7 @@ await step('swiping: drag right stars, buttons work, undo brings it back', async
   await alice.mouse.move(box.x + 100, box.y + 150); await alice.mouse.down(); await alice.mouse.move(box.x + 260, box.y + 160, { steps: 6 }); await shot(alice, 'swipe-drag'); await alice.mouse.up()
   await alice.waitForFunction(t => document.querySelector('article:not(.under) h1')?.textContent !== t, first)
   await alice.getByRole('button', { name: 'Undo last swipe' }).click(); await alice.getByText(`Undone: ${first}`).waitFor()
-  assert.equal(await h.innerText(), first)
+  await alice.waitForFunction(t => document.querySelector('article:not(.under) h1')?.textContent === t, first)   // the message comes just before the card
   await alice.getByRole('button', { name: 'Leave' }).click(); await alice.waitForFunction(t => document.querySelector('article:not(.under) h1')?.textContent !== t, first)
 })
 await step('films and series are swiped apart, and the choice is remembered', async () => {
@@ -58,6 +100,13 @@ await step('settings: what a group votes on', async () => {
   assert.equal(await b.getAttribute('aria-pressed'), 'false'); await b.click(); await casey.waitForFunction(() => document.querySelector('[aria-label="Students, Series they vote on: Western"]').ariaPressed === 'true')
   await b.click(); await casey.waitForFunction(() => document.querySelector('[aria-label="Students, Series they vote on: Western"]').ariaPressed === 'false')
   await b.scrollIntoViewIfNeeded(); await shot(casey, 'settings-kinds')
+})
+await step('can\'t decide: another question, and when none is left they come back on request', async () => {
+  await nav(casey, 'Pick'); await casey.locator('.three').waitFor(); const names = () => casey.locator('.three strong').allInnerTexts()
+  const first = await names(); let n = 0
+  while (await casey.locator('.three').count()) { const was = (await names()).join(); await casey.getByRole('button', { name: 'Can\'t decide' }).click(); await casey.waitForFunction(w => [...document.querySelectorAll('.three strong')].map(e => e.innerText).join() !== w, was); assert.ok(++n < 10) }
+  await casey.getByText('That\'s all for now').waitFor(); await shot(casey, 'pick-skipped')
+  await casey.getByRole('button', { name: 'Ask me again now' }).click(); await casey.locator('.three').waitFor(); assert.deepEqual(await names(), first); console.log('      ', n, 'skips')
 })
 await step('pick one of three until the top 5 is settled', async () => {
   await nav(casey, 'Pick'); await casey.locator('.three').waitFor(); await shot(casey, 'pick')
@@ -123,6 +172,7 @@ await step('watched deck: rate, then done', async () => {
   await connie.getByRole('button', { name: 'Rate' }).click(); await connie.getByRole('button', { name: '8', exact: true }).click(); await connie.getByText('You gave it 8').waitFor(); await shot(connie, 'watched')
   await connie.getByRole('button', { name: 'Done with it' }).click(); await connie.getByText('Nothing waiting here').waitFor()
 })
+await beside
 await step('nothing overflows a small phone or looks lost on a wide screen', async () => {
   for (const [w, h] of [[320, 568], [1280, 800]]) for (const path of ['/', '/pick', '/swipe', '/settings']) {
     await casey.setViewportSize({ width: w, height: h }); await casey.goto(base + path); await casey.waitForLoadState('networkidle')

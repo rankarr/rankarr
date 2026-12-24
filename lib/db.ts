@@ -85,6 +85,25 @@ DROP TABLE IF EXISTS declines;      -- an hour's first try, 2026-12-24
 CREATE TABLE IF NOT EXISTS reviews (  -- favourites that dropped that way: does this person still want to watch it?
   person TEXT NOT NULL, title INTEGER NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (person, title)
 );
+CREATE TABLE IF NOT EXISTS laters (   -- "can't decide right now": this pair isn't asked about until then (a < b)
+  person TEXT NOT NULL, a INTEGER NOT NULL, b INTEGER NOT NULL, until INTEGER NOT NULL, PRIMARY KEY (person, a, b)
+);
+CREATE TABLE IF NOT EXISTS shortlist (  -- only once someone has more favourites of a type than fit their shortlist
+  person TEXT NOT NULL, title INTEGER NOT NULL, state TEXT NOT NULL CHECK (state IN ('in', 'new', 'out')),   -- new: came up by itself
+  at INTEGER NOT NULL, PRIMARY KEY (person, title)
+);
+CREATE TABLE IF NOT EXISTS moved (   -- when a shortlist last exchanged some titles with the backlog
+  person TEXT NOT NULL, kind TEXT NOT NULL, part TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (person, kind, part)
+);
+CREATE TABLE IF NOT EXISTS phones (  -- where each person's notifications go: one row per browser that turned them on
+  endpoint TEXT PRIMARY KEY, person TEXT NOT NULL REFERENCES people(id) ON DELETE CASCADE, p256dh TEXT NOT NULL, auth TEXT NOT NULL,
+  hello INTEGER NOT NULL DEFAULT 1,  -- 1: send "Notifications are on" first
+  error TEXT, failed INTEGER,        -- the last message didn't arrive, and when
+  at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS told (    -- what each person has been told, so nothing is said twice
+  person TEXT NOT NULL, what TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (person, what)
+);
 CREATE TABLE IF NOT EXISTS skips (
   list TEXT NOT NULL, title INTEGER NOT NULL, until INTEGER NOT NULL, PRIMARY KEY (list, title)
 );

@@ -1,9 +1,15 @@
-import { card, rankings } from '../../lib/lists.ts'
-export default route(({ db, who, event }) =>
+import { all } from '../../lib/db.ts'
+import { cameUp, card, isSettled, rankings } from '../../lib/lists.ts'
+export default route(({ db, who, event }) => {
+  const names = new Map(all(db, 'SELECT id, name, year FROM titles').map(t => [t.id as number, { id: t.id as number, name: t.name as string, year: t.year as number | null }]))
   // Every type with a favourite in it; the page chooses which one to show.
-  rankings(db, who, oneOf(getQuery(event).kind, 'film', 'series')).filter(f => f.r.order.length).map(f => ({
+  return rankings(db, who, oneOf(getQuery(event).kind, 'film', 'series')).filter(f => f.r.order.length).map(f => ({
     part: f.part, lists: f.lists, settled: f.r.settled, total: f.r.order.length,
-    placing: f.r.placing === null ? null : card(db, f.r.placing).name,
+    placing: f.r.placing === null ? null : names.get(f.r.placing)!.name,
     ask: f.r.ask?.map(id => card(db, id, who)) ?? null,
-    order: f.r.order.slice(0, 30).map(id => card(db, id, who)),
-  })))
+    skipped: !f.r.ask && !isSettled(f.r),        // what is left was all put off with "Can't decide"
+    cameUp: cameUp(db, who, f.r.order).map(id => names.get(id)!.name),
+    order: f.r.order.slice(0, 30).map(id => names.get(id)!),
+    backlog: f.backlog.map(id => names.get(id)!),
+  }))
+})

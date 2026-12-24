@@ -1,0 +1,79 @@
+// Who gets a notification, and when (README "Notifications"). Each thing is said once, in the daytime, and never repeated.
+import { all, one, run, tx, type DB, type Style } from '../lib/db.ts'
+import { cameUp, choiceOf, membersOf, rankings, reviewsOf, takesOf } from '../lib/lists.ts'
+import { type Message, type Phone } from './push.ts'
+
+const MINUTE = 60_000
+export const SETTLE = 10 * MINUTE          // a vote that has just opened may still change, or everybody is in the room
+const WEEK = 6.5 * 24 * 60 * MINUTE        // so that "once a week" stays on the same evening
+const WORDS: Record<Style, string> = { anime: 'anime', asian: 'Asian live action', western: 'western series' }
+const and = (n: string[]) => n.length < 2 ? n.join('') : `${n.slice(0, -1).join(', ')} and ${n.at(-1)}`
+const hour = (now: number) => Number(new Intl.DateTimeFormat('en-GB', { hour: 'numeric', hourCycle: 'h23', timeZone: 'Europe/London' }).format(now))
+
+export type Send = (phone: Phone, m: Message) => Promise<string | null>
+export async function notify(db: DB, send: Send, log: (m: string) => void, now = Date.now()) {
+  const phones = all<Phone & { hello: number }>(db, 'SELECT * FROM phones ORDER BY at')
+  if (!phones.length) return
+  const tell = async (to: Phone[], m: Message) => {
+    for (const p of to) { const e = await send(p, m); log(`notification for ${p.person}: ${m.tag}${e ? `: ${e}` : ''}`) }
+  }
+  for (const p of phones) if (p.hello) {
+    run(db, 'UPDATE phones SET hello = 0 WHERE endpoint = ?', p.endpoint)
+    await tell([p], { title: 'Notifications are on', body: 'You hear about a new vote, and when something comes up from your backlog.', url: '/', tag: 'hello' })
+  }
+  const h = hour(now)
+  if (h < 9 || h >= 22) return
+  const votes = openVotes(db, now)
+  for (const who of new Set(phones.map(p => p.person))) {
+    const theirs = phones.filter(p => p.person === who)
+    const m = tx(db, () => voteMessage(db, who, votes, now))
+    if (m) await tell(theirs, m)
+    const w = h >= 18 && h < 21 ? tx(db, () => weekly(db, who, now)) : null
+    if (w) await tell(theirs, w)
+  }
+}
+// Written down as told before it is sent: one that gets lost is better than one that keeps coming.
+const told = (db: DB, who: string, what: string) => one(db, 'SELECT at FROM told WHERE person = ? AND what = ?', who, what)?.at as number | undefined
+const mark = (db: DB, who: string, what: string, now: number) => run(db, 'INSERT OR REPLACE INTO told VALUES (?, ?, ?)', who, what, now)
+
+function openVotes(db: DB, now: number) {
+  return all(db, 'SELECT id, name FROM lists ORDER BY sort').flatMap((l) => {
+    if (membersOf(db, l.id).length < 2) return []
+    return takesOf(db, l.id, 'series').flatMap((style) => {
+      const c = choiceOf(db, l.id, style)
+      const at = one(db, 'SELECT at FROM choices WHERE list = ? AND style = ?', l.id, style)?.at as number
+      if (!c || c.options.length < 2 || now - at < SETTLE) return []
+      return [{ list: l.id as string, name: l.name as string, style, what: `vote ${l.id} ${style} ${at}`, options: c.options,
+        waiting: membersOf(db, l.id).filter(p => !c.votes.some(v => v.person === p)) }]
+    })
+  })
+}
+function voteMessage(db: DB, who: string, votes: ReturnType<typeof openVotes>, now: number): Message | null {
+  const mine = votes.filter(v => v.waiting.includes(who) && !told(db, who, v.what))
+  for (const v of mine) mark(db, who, v.what, now)
+  const v = mine[0]
+  if (!v) return null
+  if (mine.length > 1) return { title: 'Votes are waiting', body: `${and(mine.map(m => `${m.name} (${WORDS[m.style]})`))}.`, url: `/?list=${v.list}`, tag: 'vote' }
+  const [a, b] = v.options.map(id => one(db, 'SELECT name FROM titles WHERE id = ?', id)!.name)
+  return { title: `${v.name}: which ${WORDS[v.style]} next?`, body: `${a} or ${b}?`, url: `/?list=${v.list}`, tag: `vote-${v.list}-${v.style}` }
+}
+// What came up from the backlog, and favourites that dropped: one message for all of it, a week apart.
+function weekly(db: DB, who: string, now: number): Message | null {
+  const last = told(db, who, 'weekly') ?? 0
+  if (now - last < WEEK) return null
+  const since = (table: 'shortlist' | 'reviews', id: number) => (one(db, `SELECT at FROM ${table} WHERE person = ? AND title = ?`, who, id)?.at ?? 0) > last
+  const name = (id: number) => one(db, 'SELECT name FROM titles WHERE id = ?', id)!.name as string
+  const up = (['film', 'series'] as const).flatMap(kind => rankings(db, who, kind).flatMap(f => cameUp(db, who, f.r.order).map(id => ({ id, kind, part: f.part }))))
+    .filter(x => since('shortlist', x.id))
+  const reviews = reviewsOf(db, who).filter(id => since('reviews', id))
+  if (!up.length && !reviews.length) return null
+  mark(db, who, 'weekly', now)
+  const some = up.slice(0, 3).map(x => name(x.id))
+  const more = up.length - some.length
+  const parts = [
+    up.length ? `${and(more ? [...some, `${more} more`] : some)} came up from your backlog. Where do they belong?` : '',
+    reviews.length ? `Still want to watch ${and(reviews.slice(0, 3).map(name))}?` : '',
+  ].filter(Boolean)
+  const first = up[0]
+  return { title: 'A few to look at', body: parts.join(' '), url: first ? `/pick?kind=${first.kind}&part=${first.part}` : '/pick', tag: 'weekly' }
+}
