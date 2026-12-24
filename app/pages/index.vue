@@ -121,7 +121,7 @@ a { color: var(--gold); }
 summary { cursor: pointer; padding: .5rem 0; } details li { flex-wrap: nowrap; padding: .4rem 0; border-bottom: 1px solid var(--line); } details button { flex: none; }
 .again { display: grid; grid-template-columns: 90px minmax(0, 1fr); gap: 1rem; align-items: start; } .start { justify-self: start; }
 /* Every group in sight without scrolling: they wrap, in the room their name in large letters took (owner, 2026-12-24). */
-.groups { display: flex; flex-wrap: wrap; gap: .4rem; } .groups button { min-height: 40px; padding: .3rem .7rem; background: none; color: var(--muted); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.groups { display: flex; flex-wrap: wrap; gap: .4rem .3rem; } .groups button { min-height: 40px; padding: .3rem .7rem; background: none; color: var(--muted); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .groups [aria-selected="true"] { background: var(--text); border-color: var(--text); color: var(--ink); }
 .with { margin-top: -.5rem; } .unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .sections { overflow-x: auto; scrollbar-width: none; } .sections button { white-space: nowrap; } @media (max-width: 420px) { .sections button { padding: .4rem .5rem; font-size: .9rem; } } .sections i { top: .3rem; right: .3rem; }
