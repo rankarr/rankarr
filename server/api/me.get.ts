@@ -1,13 +1,13 @@
 import { all, one } from '../../lib/db.ts'
 import { ownedBy } from '../../lib/people.ts'
 import { pushKey } from '../../lib/phones.ts'
-import { isSettled, listsOf, person, rankings, reviewsOf } from '../../lib/lists.ts'
+import { canRedo, isSettled, listsOf, person, rankings, reviewsOf } from '../../lib/lists.ts'
 export default route(({ db, who }) => {
   // Only the top 5 asks for attention; carrying on past it is up to you.
   const waiting = (kind: 'film' | 'series') => rankings(db, who, kind).some(f => f.r.ask && !isSettled(f.r))
   return {
     ...person(db, who)!, lists: listsOf(db, who), owns: ownedBy(db, who).groups.length > 0,
-    reviews: reviewsOf(db, who).length,
+    reviews: reviewsOf(db, who).length, redo: canRedo(db, who),
     pick: { film: waiting('film'), series: waiting('series') },
     failed: all(db, `SELECT k.id, k.kind, t.name FROM tasks k JOIN titles t ON t.id = k.title WHERE k.person = ? AND k.state = 'failed' AND k.finished > ?`, who, Date.now() - 86_400_000),
     pushKey: pushKey(db),

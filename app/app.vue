@@ -1,7 +1,7 @@
 <script setup lang="ts">
 const me = useMe()
 const toast = useToast(); const undo = useToastUndo()
-function takeBack() { const f = undo.value; toast.value = ''; f?.() }
+function takeBack() { const f = undo.value; toast.value = ''; f?.go() }
 const error = ref('')
 const route = useRoute(); const admin = computed(() => route.path.startsWith('/admin'))   // a page of its own, with its own sign-in
 onMounted(async () => {
@@ -28,7 +28,7 @@ const waiting = computed(() => me.value ? me.value.reviews + Number(me.value.pic
       <NuxtLink v-if="me.owns" to="/settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9M15 4v6M9 14v6" /></svg>Settings</NuxtLink>
     </nav>
   </template>
-  <Transition><div v-if="toast" class="toast" :class="{ high: $route.query.t, undo }" role="status"><span>{{ toast }}</span><button v-if="undo" @click="takeBack">Undo</button></div></Transition>
+  <Transition><div v-if="toast" class="toast" :class="{ high: $route.query.t, undo: !!undo }" role="status"><span>{{ toast }}</span><button v-if="undo" @click="takeBack">{{ undo.word }}</button></div></Transition>
 </template>
 
 <style scoped>

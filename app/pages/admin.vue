@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // The admin page, for a computer: https://upnext-admin.example.com, at home only, with the shared admin login (server/utils/admin.ts).
 interface Person { id: string, name: string, email: string | null, solo: boolean, jellyfin: boolean, phones: number, trouble: string | null }
-interface Group { id: string, name: string, owner: string, members: string[], series: PartName[], film: PartName[] }
+interface Group { id: string, name: string, icon: string, owner: string, members: string[], series: PartName[], film: PartName[] }
 interface All { people: Person[], groups: Group[], unknown: string[] }
 const state = ref<'loading' | 'out' | 'in'>('loading')
 const d = ref<All>({ people: [], groups: [], unknown: [] })
@@ -9,7 +9,7 @@ const was = ref<Record<string, string>>({})   // as saved, to see what has been 
 const note = ref(''); const bad = ref(false); const busy = ref(false)
 const login = reactive({ name: '', password: '' })
 const person = reactive({ id: '', name: '', email: '', solo: false })
-const fresh = (): Group => ({ id: '', name: '', owner: '', members: [], series: [...PARTS_OF.series], film: [...PARTS_OF.film] })
+const fresh = (): Group => ({ id: '', name: '', icon: '', owner: '', members: [], series: [...PARTS_OF.series], film: [...PARTS_OF.film] })
 const group = ref(fresh())
 
 async function call<T>(path: string, body?: object): Promise<T> {
@@ -27,7 +27,7 @@ function show(got: All, saved?: string) {
   was.value = Object.fromEntries([...got.people.map(p => [`p ${p.id}`, JSON.stringify(p)]), ...got.groups.map(g => [`g ${g.id}`, key(g)])])
   d.value = next
 }
-const key = (g: Group) => JSON.stringify([g.name, g.owner, [...g.members].sort(), [...g.series].sort(), [...g.film].sort()])
+const key = (g: Group) => JSON.stringify([g.name, g.icon, g.owner, [...g.members].sort(), [...g.series].sort(), [...g.film].sort()])
 const changed = (kind: string, x: Person | Group | { id: string }) => was.value[`${kind} ${x.id}`] !== undefined && was.value[`${kind} ${x.id}`] !== (kind === 'p' ? JSON.stringify(x) : key(x as Group))
 async function run(f: () => Promise<void>, done = '') {
   busy.value = true; note.value = ''
@@ -87,10 +87,11 @@ const flip = <T,>(l: T[], x: T) => l.includes(x) ? l.splice(l.indexOf(x), 1) : l
       <h2>Groups</h2>
       <p class="muted small">The owner locks in what the group watches, and can change its members and types in the app, under Settings.</p>
       <table>
-        <thead><tr><th>Name</th><th>Owner</th><th>Who is in it</th><th>Series they vote on</th><th>Films they vote on</th><th /></tr></thead>
+        <thead><tr><th>Name</th><th>Circle</th><th>Owner</th><th>Who is in it</th><th>Series they vote on</th><th>Films they vote on</th><th /></tr></thead>
         <tbody>
           <tr v-for="g in [...d.groups, group]" :key="g.id || 'new'" :data-group="g.id || 'new'" :class="{ new: !g.id, changed: g.id && changed('g', g) }">
             <td><input v-model="g.name" maxlength="30" :placeholder="g.id ? '' : 'New group'" :aria-label="g.id ? `Name of ${g.id}` : 'New group name'"></td>
+            <td><input v-model="g.icon" class="icon" maxlength="30" autocomplete="off" placeholder="auto" :aria-label="g.id ? `Circle of ${g.id}` : 'New group circle'"></td>
             <td><select v-model="g.owner" :aria-label="g.id ? `Owner of ${g.id}` : 'New group owner'"><option value="" disabled>Owner</option><option v-for="p in d.people.filter(p => g.members.includes(p.id))" :key="p.id" :value="p.id">{{ p.name }}</option></select></td>
             <td><label v-for="p in d.people" :key="p.id" class="tick"><input type="checkbox" :checked="g.members.includes(p.id)" @change="flip(g.members, p.id)">{{ p.name }}</label></td>
             <td v-for="kind in (['series', 'film'] as const)" :key="kind"><label v-for="x in PARTS_OF[kind]" :key="x" class="tick"><input type="checkbox" :checked="g[kind].includes(x)" @change="flip(g[kind], x)">{{ PART_NAMES[x] }}</label></td>
@@ -108,7 +109,7 @@ const flip = <T,>(l: T[], x: T) => l.includes(x) ? l.splice(l.indexOf(x), 1) : l
 .admin { max-width: 1320px; margin: 0 auto; padding: 2rem; display: grid; gap: 2.5rem; font-size: .95rem; } .admin section { display: grid; gap: .8rem; overflow-x: auto; }
 header { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 1.5rem; }
 table { border-collapse: collapse; width: 100%; min-width: 980px; } th { text-align: left; color: var(--muted); font-size: .8rem; font-weight: 600; padding: .4rem .6rem; } td { padding: .5rem .6rem; border-top: 1px solid var(--line); vertical-align: middle; }
-td input:not([type=checkbox]), td select { min-height: 38px; padding: .35rem .6rem; min-width: 9rem; } td input[type=email] { min-width: 17rem; }
+td input:not([type=checkbox]), td select { min-height: 38px; padding: .35rem .6rem; min-width: 9rem; } td .icon.icon { min-width: 0; width: 4rem; text-align: center; padding-inline: .3rem; } td input[type=email] { min-width: 17rem; }
 input[type=checkbox] { width: 18px; height: 18px; min-height: 0; accent-color: var(--gold); padding: 0; margin: 0; }
 td button { min-height: 38px; padding: .35rem 1rem; } .mid { text-align: center; } .acts { white-space: nowrap; }
 .tick { display: inline-flex; align-items: center; gap: .4rem; margin: .2rem .9rem .2rem 0; white-space: nowrap; } td > .tag { margin-left: .5rem; }

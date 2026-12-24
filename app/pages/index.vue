@@ -27,7 +27,8 @@ async function act(body: Record<string, unknown>) {
     if (gone[String(body.do)]) say(gone[String(body.do)]!, mine)
     if (body.do === 'seen' && it) say(!group.value ? `${it.name}: watched` : v.value!.members.some(m => m !== me.value!.name && !it.seenBy.some(s => s === m || s.startsWith(`${m} (`))) ? `${it.name}: watched. It stays until everybody has seen it.` : `Everybody has seen ${it.name}. It's under Watched now, in Swipe and Browse.`, mine)
     if (body.do === 'rate') say(`You gave it ${body.score}`)
-    if (body.do === 'undo') say('Taken back. It is as it was before.')
+    if (body.do === 'undo') say('Taken back. It is as it was before.', () => act({ do: 'redo', id: body.id }), 'Redo')
+    if (body.do === 'redo') say('Done again.', () => act({ do: 'undo', id: body.id }))
     // A decision for the group: what it did, and the way back.
     const last = [...got.queues, ...got.films].map(x => x.undo).find(u => u && ({ confirm: 'voted in', skip: it?.kind === 'film' ? 'skipped' : 'swapped', choose: 'chosen' } as Record<string, string>)[String(body.do)] === u.what && u.name === it?.name)
     if (last) say(body.do === 'confirm' ? `${last.name} is locked in.${got.queues.some(q => q.undo?.id === last.id && q.round) ? ' Next up: what comes after it.' : ''}` : body.do === 'choose' ? `Tonight: ${last.name}.` : `${last.name} is out for three days.`, () => act({ do: 'undo', id: last.id }))
@@ -35,15 +36,13 @@ async function act(body: Record<string, unknown>) {
   catch (e) { say((e as Error).message); busy.value = false; await load().catch(() => {}) }
   finally { busy.value = false }
 }
-// The last thing you did yourself, the same undo as in Swipe.
-async function mine() {
-  try { const { undone } = await api<{ undone: string | null }>('undo', {}); await load(); say(undone ? `Undone: ${undone}` : 'Nothing to undo.') } catch (e) { say((e as Error).message) }
-}
+const mine = () => turnBack('undo', load)   // the last thing you did yourself, the same undo as in Swipe
 watch(chosen, () => { useToast().value = '' })   // an Undo belongs to the group it was for
 watch(chosen, (id) => { localStorage.setItem('list', id); v.value = null; load().catch(e => say(e.message)) }, { immediate: true })
 let timer: ReturnType<typeof setInterval>
 onMounted(() => { timer = setInterval(() => { if (!document.hidden) load().catch(() => {}) }, 4000) })
 onUnmounted(() => clearInterval(timer))
+const waiting = ref<string[]>([]); watch(v, (x) => { if (x) waiting.value = x.waiting })   // stays while another group loads
 const group = computed(() => (v.value?.members.length ?? 0) > 1)
 
 // One thing at a time (owner, 2026-12-24): each type of series, the films, the rewatches. The dot: your vote is still missing.
@@ -64,7 +63,7 @@ const leftOut = computed(() => v.value?.leftOut.filter(o => queue.value ? o.kind
   <main class="page">
     <NotifyPanel at="top" />
     <div class="groups" role="tablist" aria-label="Lists">
-      <button v-for="l in me!.lists" :key="l.id" role="tab" :aria-selected="l.id === chosen" @click="chosen = l.id">{{ l.name }}</button>
+      <button v-for="l in me!.lists" :key="l.id" role="tab" :aria-selected="l.id === chosen" :aria-label="waiting.includes(l.id) ? `${l.name}, waiting for you` : l.name" @click="chosen = l.id"><span>{{ l.id === chosen ? l.name : l.icon }}</span><i v-if="waiting.includes(l.id)" /></button>
     </div>
     <template v-if="v">
       <h1 class="unseen">{{ v.name }}</h1>   <!-- the chosen button says it already -->
@@ -93,7 +92,7 @@ const leftOut = computed(() => v.value?.leftOut.filter(o => queue.value ? o.kind
           <p v-if="!films.top.length" class="muted">None starred yet. <NuxtLink to="/swipe">Swipe some in.</NuxtLink></p>
           <ol class="stack"><FilmRow v-for="(c, i) in films.top" :key="c.id" :c="c" :place="i + 1" :decides="v.decides" :group="group" :busy="busy" @act="act" /></ol>
           <p v-if="films.more" class="muted small">{{ films.more }} more behind these. Skip one and the next comes up.</p>
-          <UndoLast :u="films.undo" :busy="busy" @act="act" />
+          <UndoLast :u="films.undo" :r="films.redo" :busy="busy" @act="act" />
         </section>
       </template>
 
@@ -120,9 +119,11 @@ ol, ul { list-style: none; margin: 0; padding: 0; }
 a { color: var(--gold); }
 summary { cursor: pointer; padding: .5rem 0; } details li { flex-wrap: nowrap; padding: .4rem 0; border-bottom: 1px solid var(--line); } details button { flex: none; }
 .again { display: grid; grid-template-columns: 90px minmax(0, 1fr); gap: 1rem; align-items: start; } .start { justify-self: start; }
-/* Every group in sight without scrolling: they wrap, in the room their name in large letters took (owner, 2026-12-24). */
-.groups { display: flex; flex-wrap: wrap; gap: .4rem .3rem; } .groups button { min-height: 40px; padding: .3rem .7rem; background: none; color: var(--muted); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.groups [aria-selected="true"] { background: var(--text); border-color: var(--text); color: var(--ink); }
+/* Every group a circle, the one you are on opens to its name (owner, 2026-12-24: no scrolling, no second line). */
+.groups { display: flex; gap: .5rem; overflow-x: auto; scrollbar-width: none; }
+.groups button { position: relative; flex: none; width: 44px; height: 44px; min-height: 44px; padding: 0; border-radius: 22px; background: none; color: var(--muted); display: grid; place-items: center; }
+.groups [aria-selected="true"] { width: auto; min-width: 44px; max-width: 12rem; padding: 0 1rem; background: var(--text); border-color: var(--text); color: var(--ink); } .groups span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.groups i { position: absolute; top: -1px; right: -1px; width: 13px; height: 13px; border-radius: 50%; background: var(--gold); border: 2px solid var(--ink); }
 .with { margin-top: -.5rem; } .unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .sections { overflow-x: auto; scrollbar-width: none; } .sections button { white-space: nowrap; } @media (max-width: 420px) { .sections button { padding: .4rem .5rem; font-size: .9rem; } } .sections i { top: .3rem; right: .3rem; }
 .film-tonight { justify-self: start; text-align: left; }

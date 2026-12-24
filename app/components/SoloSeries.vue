@@ -20,7 +20,7 @@ const more = ref<number | null>(null)
       <div class="stack"><p class="tag gold">Watching now</p><h2>{{ now.name }}</h2><p class="muted small">{{ facts(now) }}</p>
         <div class="row"><button :disabled="busy" @click="emit('act', { do: 'finished', style: q.style })">Finished it</button><button class="plain" :disabled="busy" @click="emit('act', { do: 'dropped', style: q.style })">Drop it</button></div></div>
     </section>
-    <UndoLast :u="q.undo" :busy="busy" @act="b => emit('act', b)" />
+    <UndoLast :u="q.undo" :r="q.redo" :busy="busy" @act="b => emit('act', b)" />
     <h2>{{ now ? 'After that, your best' : 'Pick one to watch' }}</h2>
     <p v-if="!q.top.length" class="muted">Nothing starred here yet. <NuxtLink to="/swipe">Swipe some in.</NuxtLink></p>
     <ol class="stack"><li v-for="(c, i) in q.top" :key="c.id" class="panel one">

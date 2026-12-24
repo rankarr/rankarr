@@ -1,17 +1,21 @@
 <script setup lang="ts">
 // The last decision made for this group in this section, and the way back. Undo it and the one before it is next.
-const props = defineProps<{ u: Queue['undo'], busy: boolean }>()
+// One that was taken back can be done again, until somebody votes or decides something new.
+defineProps<{ u: Queue['undo'], r: Queue['redo'], busy: boolean }>()
 const emit = defineEmits<{ act: [body: Record<string, unknown>] }>()
-const words = computed(() => props.u && {
-  'current': `Started: ${props.u.name}`, 'voted in': `Locked in: ${props.u.name}`, 'finished': `Finished: ${props.u.name}`, 'dropped': `Dropped: ${props.u.name}`, 'final': 'The final has begun',
-  'swapped': `Swapped out: ${props.u.name}`, 'chosen': `Chosen: ${props.u.name}`, 'skipped': `Skipped: ${props.u.name}`,
-}[props.u.what])
+const words = (x: NonNullable<Queue['undo']>) => ({
+  'current': `Started: ${x.name}`, 'voted in': `Locked in: ${x.name}`, 'finished': `Finished: ${x.name}`, 'dropped': `Dropped: ${x.name}`, 'final': 'The final has begun',
+  'swapped': `Swapped out: ${x.name}`, 'chosen': `Chosen: ${x.name}`, 'skipped': `Skipped: ${x.name}`,
+}[x.what])
 </script>
 
 <template>
-  <p v-if="u" class="undo-last"><span class="muted small">{{ words }}</span><button :disabled="busy" @click="emit('act', { do: 'undo', id: u.id })">Undo</button></p>
+  <div v-if="u || r" class="undo-last">
+    <p v-if="u"><span class="muted small">{{ words(u) }}</span><button :disabled="busy" @click="emit('act', { do: 'undo', id: u.id })">Undo</button></p>
+    <p v-if="r"><span class="muted small">Taken back: {{ r.what === 'final' ? 'the start of the final' : words(r) }}</span><button :disabled="busy" @click="emit('act', { do: 'redo', id: r.id })">Redo</button></p>
+  </div>
 </template>
 
 <style scoped>
-.undo-last { display: flex; align-items: center; justify-content: space-between; gap: .8rem; } span { min-width: 0; overflow-wrap: anywhere; } button { flex: none; }
+.undo-last { display: grid; gap: .5rem; } p { display: flex; align-items: center; justify-content: space-between; gap: .8rem; } span { min-width: 0; overflow-wrap: anywhere; } button { flex: none; }
 </style>

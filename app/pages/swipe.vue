@@ -43,9 +43,6 @@ async function rest() {
   try { const r = await api<{ until: number }>('title', { title: c.id, do: 'rest' }); say(`${c.name}: not before ${until(r.until)}`) } catch (e) { say((e as Error).message) }
   await load().catch(e => say(e.message))
 }
-async function undo() {
-  try { const r = await api<{ undone: string | null }>('undo', {}); say(r.undone ? `Undone: ${r.undone}` : 'Nothing to undo'); await load() } catch (e) { say((e as Error).message) }
-}
 async function again() { try { await api('again', { deck: deck.value, kind: kind.value, part: part.value }); await load() } catch (e) { say((e as Error).message) } }
 
 let from = { x: 0, y: 0 }
@@ -109,12 +106,13 @@ watch([deck, kind, part], () => { localStorage.setItem('deck-kind', kind.value);
         <p class="muted">{{ { new: 'New titles and other people\'s stars turn up here by themselves.', mine: 'Every favourite has had its turn.', watched: 'Finished titles turn up here, to rate, keep for a rewatch, or be done with.' }[deck] }}</p>
         <button v-if="deck !== 'watched'" @click="again">Go through them again</button>
       </div>
-      <button class="plain" @click="undo">Undo last swipe</button>
+      <div class="row back"><button class="plain" @click="turnBack('undo', load)">Undo last swipe</button><button v-if="me?.redo" class="plain" @click="turnBack('redo', load)">Redo</button></div>
     </template>
   </main>
 </template>
 
 <style scoped>
+.back { justify-content: center; }
 .page { gap: .8rem; justify-items: stretch; }
 .kinds { flex-wrap: nowrap; gap: .5rem; } .count { white-space: nowrap; }
 .kinds select { flex: 1; min-width: 0; max-width: 12rem; border-radius: 999px; font-weight: 600; text-overflow: ellipsis; padding: .4rem .7rem; }

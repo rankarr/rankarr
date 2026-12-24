@@ -44,6 +44,7 @@ CREATE TABLE IF NOT EXISTS lists (  -- the groups, and the lists of people who a
   id TEXT PRIMARY KEY,
   name TEXT NOT NULL,
   sort INTEGER NOT NULL DEFAULT 0,
+  icon TEXT,                       -- in its circle on the Vote page; empty: the first letter of its name
   owner TEXT                       -- decides for the group and changes who is in it and what it votes on
 );
 CREATE TABLE IF NOT EXISTS members (
@@ -132,6 +133,9 @@ CREATE TABLE IF NOT EXISTS history (  -- whose pick it was, who starred it, who 
 CREATE TABLE IF NOT EXISTS undo (
   id INTEGER PRIMARY KEY, person TEXT NOT NULL, label TEXT NOT NULL, ops TEXT NOT NULL, at INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS redo (  -- what was undone, until this person does something new
+  id INTEGER PRIMARY KEY, person TEXT NOT NULL, label TEXT NOT NULL, ops TEXT NOT NULL, at INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS tasks (  -- what the web app asks of the worker
   id INTEGER PRIMARY KEY, kind TEXT NOT NULL, person TEXT NOT NULL, title INTEGER NOT NULL, ref INTEGER,
   state TEXT NOT NULL DEFAULT 'waiting',   -- waiting, done, dry (writing is off), failed
@@ -187,6 +191,7 @@ export function open(dir: string, ownerEmail?: string): DB {
         DROP TABLE old_queue`)
       db.exec("INSERT OR IGNORE INTO takes SELECT 'us', 'series', 'western' WHERE EXISTS (SELECT 1 FROM takes WHERE list = 'us' AND kind = 'series')")
     }
+    if (!db.prepare("SELECT 1 FROM pragma_table_info('lists') WHERE name = 'icon'").get()) db.exec('ALTER TABLE lists ADD COLUMN icon TEXT')
     if (!db.prepare("SELECT 1 FROM pragma_table_info('lists') WHERE name = 'owner'").get()) db.exec('ALTER TABLE lists ADD COLUMN owner TEXT')
     // The house's owner has every group that has none; a list of one person is theirs, and holds one series at a time.
     db.exec(`UPDATE lists SET owner = CASE (SELECT COUNT(*) FROM members m WHERE m.list = lists.id) WHEN 1 THEN (SELECT person FROM members m WHERE m.list = lists.id)

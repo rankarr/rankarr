@@ -1,24 +1,28 @@
 <script setup lang="ts">
 // For whoever owns a group: who is in it and what it votes on. Email addresses, new groups and owners: the admin page.
-interface Group { id: string, name: string, owner: string, members: string[], series: PartName[], film: PartName[] }
+interface Group { id: string, name: string, icon: string, owner: string, members: string[], series: PartName[], film: PartName[] }
 interface Owned { people: { id: string, name: string }[], groups: Group[] }
 const s = ref<Owned | null>(null)
 const busy = ref(false)
 api<Owned>('settings').then((r) => { s.value = r }).catch(e => say(e.message))
 async function save(id: string, body: object) {
   busy.value = true
-  try { s.value = await api<Owned>('settings', { id, ...body }); say('Saved'); await refreshMe() }
-  catch (e) { say((e as Error).message); s.value = await api<Owned>('settings').catch(() => s.value) } finally { busy.value = false }
+  const typed = s.value!.groups.filter(g => g.id !== id || !('name' in body))   // names not saved yet stay as typed
+  try {
+    const got = await api<Owned>('settings', { id, ...body }); for (const g of got.groups) { const t = typed.find(x => x.id === g.id); if (t) Object.assign(g, { name: t.name, icon: t.icon }) }
+    s.value = got; say('Saved'); await refreshMe()
+  } catch (e) { say((e as Error).message); s.value = await api<Owned>('settings').catch(() => s.value) } finally { busy.value = false }
 }
 const flip = <T,>(l: T[], x: T) => l.includes(x) ? l.filter(o => o !== x) : [...l, x]
 const me = useMe()
+const auto = (name: string) => [...new Intl.Segmenter('en').segment(name)][0]?.segment.toUpperCase() ?? ''
 </script>
 
 <template>
   <main class="page">
-    <header><h1>Your groups</h1><p class="muted">You own these, so you say who is in them and what they vote on.</p></header>
+    <header><h1>Your groups</h1><p class="muted">You own these, so you say who is in them and what they vote on. "Circle" is what stands for the group on Vote: an emoji, or one or two letters.</p></header>
     <section v-for="l in s?.groups" :key="l.id" class="panel stack" :aria-label="l.id">
-      <form class="name" @submit.prevent="save(l.id, { name: l.name })"><label><span class="small muted">Name</span><input v-model="l.name" maxlength="30"></label><button :disabled="busy">Save</button></form>
+      <form class="name" @submit.prevent="save(l.id, { name: l.name, icon: l.icon })"><label><span class="small muted">Circle</span><input v-model="l.icon" class="icon" maxlength="30" :placeholder="auto(l.name)" autocomplete="off"></label><label><span class="small muted">Name</span><input v-model="l.name" maxlength="30"></label><button :disabled="busy">Save</button></form>
       <p class="small muted">Who is in it</p>
       <div class="row"><button v-for="p in s!.people" :key="p.id" class="yes" :aria-pressed="l.members.includes(p.id)" :disabled="busy || p.id === me!.id" @click="save(l.id, { members: flip(l.members, p.id) })">{{ p.name }}</button></div>
       <template v-for="(label, kind) in ({ series: 'Series they vote on', film: 'Films they vote on' } as const)" :key="kind">
@@ -31,5 +35,6 @@ const me = useMe()
 </template>
 
 <style scoped>
-.name { display: grid; grid-template-columns: 1fr auto; gap: .6rem; align-items: end; }
+.icon { text-align: center; padding-inline: .3rem; }
+.name { display: grid; grid-template-columns: 4rem minmax(0, 1fr) auto; gap: .6rem; align-items: end; }
 </style>

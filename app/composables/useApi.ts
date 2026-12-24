@@ -12,7 +12,7 @@ export type Queue = ListView['queues'][number]
 export type Round = NonNullable<Queue['round']>
 export type Finalist = Round['field'][number]
 export interface Me {
-  id: string, name: string, owns: boolean, lists: { id: string, name: string }[],
+  id: string, name: string, owns: boolean, lists: { id: string, name: string, icon: string }[], redo: boolean,
   reviews: number, pick: Record<Kind, boolean>,
   failed: { id: number, kind: string, name: string }[], synced: number, pushKey: string | null
 }
@@ -22,11 +22,11 @@ export type PartName = keyof typeof PART_NAMES   // 'anime' | 'asian' | 'western
 export const PARTS_OF: Record<Kind, PartName[]> = { film: ['anime', 'live'], series: ['anime', 'asian', 'western'] }
 
 export const useToast = () => useState<string>('toast', () => '')
-export const useToastUndo = () => useState<(() => void) | null>('toast-undo', () => null)
+export const useToastUndo = () => useState<{ go: () => void, word: string } | null>('toast-undo', () => null)
 let timer: ReturnType<typeof setTimeout> | undefined
 // With an undo the message stays longer and has a button for it.
-export function say(message: string, undo?: () => void) {
-  const t = useToast(); t.value = message; useToastUndo().value = undo ?? null
+export function say(message: string, undo?: () => void, word = 'Undo') {
+  const t = useToast(); t.value = message; useToastUndo().value = undo ? { go: undo, word } : null
   clearTimeout(timer); timer = setTimeout(() => { t.value = '' }, undo ? 9000 : 4500)
 }
 
@@ -39,11 +39,20 @@ export async function api<T = unknown>(path: string, body?: object): Promise<T> 
   if (r.type === 'opaqueredirect' || r.status === 401) { location.reload(); return new Promise<T>(() => {}) }
   const data = await r.json().catch(() => null)
   if (!r.ok) throw new Error(data?.message || 'Something went wrong.')
+  if (body && !['undo', 'redo', 'phone', 'settings'].includes(path) && useMe().value) useMe().value!.redo = false   // something new
   return data as T
 }
 
 export const useMe = () => useState<Me | null>('me', () => null)
 export async function refreshMe() { useMe().value = await api<Me>('me') }
+// Your own last action the other way round, and back again for as long as nothing new is done.
+export async function turnBack(what: 'undo' | 'redo', after: () => Promise<unknown>) {
+  const [done, other, word] = what === 'undo' ? ['Undone', 'redo', 'Redo'] as const : ['Done again', 'undo', 'Undo'] as const
+  try {
+    const { name, redo } = await api<{ name: string | null, redo: boolean }>(what, {}); await after(); if (useMe().value) useMe().value!.redo = redo
+    say(name ? `${done}: ${name}` : `Nothing to ${what}.`, name ? () => turnBack(other, after) : undefined, word)
+  } catch (e) { say((e as Error).message) }
+}
 export const until = (at: number) => new Date(at).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })
 export const and = (names: string[]) => names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`
 export const facts = (c: Pick<Card, 'year' | 'kind' | 'minutes' | 'episodes' | 'rating'>) => [c.year, c.kind === 'film' ? c.minutes && `${c.minutes}\u00a0min` : c.episodes && `${c.episodes}\u00a0episodes`, c.rating && `★\u00a0${c.rating.toFixed(1)}`].filter(Boolean).join(' · ')

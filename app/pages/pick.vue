@@ -37,6 +37,7 @@ async function send(path: string, body: object, done?: string) {
   try { await api(path, body); if (done) say(done) } catch (e) { say((e as Error).message) }
   await Promise.all([load(), refreshMe()]).catch(e => say(e.message)); busy.value = false
 }
+const reload = () => Promise.all([load(), refreshMe()])
 const carryOn = (what: string) => send('carry-on', { kind: kind.value, part: part.value, what })
 const about = (what: string, done: string) => send('title', { title: again.value!.card.id, do: what }, done)
 const pick = (id: number) => send('pick', { winner: id, losers: p.value!.ask!.filter(c => c.id !== id).map(c => c.id) })
@@ -84,7 +85,8 @@ watch(kind, () => { all.value = null; rewatch.value = []; part.value = ''; load(
         <div class="row under">
           <button v-if="p.ask" :disabled="busy" @click="send('pick-later', { titles: p.ask.map(c => c.id) })">Can't decide</button>
           <button v-if="p.ask && p.want > 5 && p.settled >= 5" :disabled="busy" @click="carryOn('stop')">Stop here</button>
-          <button class="plain" :disabled="busy" @click="send('undo', {}, 'Undone')">Undo</button>
+          <button class="plain" :disabled="busy" @click="turnBack('undo', reload)">Undo</button>
+          <button v-if="me!.redo" class="plain" :disabled="busy" @click="turnBack('redo', reload)">Redo</button>
         </div>
         <section class="stack">
           <h2>Your order: {{ PART_NAMES[p.part].toLowerCase() }}</h2>

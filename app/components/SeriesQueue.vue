@@ -28,9 +28,9 @@ function end(how: 'finished' | 'dropped') {
       <div v-if="v.decides" class="row">
         <button :disabled="busy" @click="end('finished')">Finished it</button><button class="plain" :disabled="busy" @click="end('dropped')">Drop it</button>
       </div>
-      <UndoLast :u="q.undo" :busy="busy" @act="b => emit('act', b)" />
+      <UndoLast :u="q.undo" :r="q.redo" :busy="busy" @act="b => emit('act', b)" />
     </template>
-    <UndoLast v-else :u="q.undo" :busy="busy" @act="b => emit('act', b)" />
+    <UndoLast v-else :u="q.undo" :r="q.redo" :busy="busy" @act="b => emit('act', b)" />
     <section v-if="q.round" class="panel stack round">
       <div><h2>{{ q.queue[0] ? `What comes after ${q.queue[q.round.free[0]! - 1]!.name}?` : 'What do you watch first?' }}</h2>
         <p class="steps small"><span :class="{ on: q.round.step === 'propose' }">1 Your five</span><span :class="{ on: q.round.step === 'final' }">2 The final</span></p></div>

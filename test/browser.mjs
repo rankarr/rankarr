@@ -118,6 +118,8 @@ await step('swiping: drag right stars, buttons work, undo brings it back', async
   await alice.waitForFunction(t => document.querySelector('article:not(.under) h1')?.textContent !== t, first)
   await alice.getByRole('button', { name: 'Undo last swipe' }).click(); await alice.getByText(`Undone: ${first}`).waitFor()
   await alice.waitForFunction(t => document.querySelector('article:not(.under) h1')?.textContent === t, first)   // the message comes just before the card
+  await alice.locator('.toast').getByRole('button', { name: 'Redo' }).click(); await alice.getByText(`Done again: ${first}`).waitFor(); await alice.waitForFunction(t => document.querySelector('article:not(.under) h1')?.textContent !== t, first)
+  await alice.getByRole('button', { name: 'Undo last swipe' }).click(); await alice.locator('.back').getByRole('button', { name: 'Redo' }).waitFor(); await alice.waitForFunction(t => document.querySelector('article:not(.under) h1')?.textContent === t, first)
   await alice.getByRole('button', { name: 'Leave' }).click(); await alice.waitForFunction(t => document.querySelector('article:not(.under) h1')?.textContent !== t, first)
   await nav(alice, 'Browse'); await alice.getByRole('tab', { name: 'Films' }).click(); await alice.getByLabel('Show').selectOption({ label: 'Passed on ✕' }); await alice.getByRole('button', { name: `${first}, passed on` }).waitFor(); await alice.getByText('1 film', { exact: true }).waitFor(); await shot(alice, 'passed')
   await alice.getByLabel('Show').selectOption({ label: 'Never looked at' }); await alice.locator('.grid button').first().waitFor(); assert.equal(await alice.getByRole('button', { name: first }).count(), 0); await nav(alice, 'Swipe'); await h.waitFor()
@@ -210,7 +212,8 @@ await step('the series queue: everybody puts some forward, a final, lock in two,
   await casey.locator('.toast').getByRole('button', { name: 'Undo' }).click(); await c.getByText('Everybody has voted').waitFor(); await lock.click(); await c.locator('.round').waitFor({ state: 'detached' })
   const undo = c.locator('.undo-last').getByRole('button', { name: 'Undo' })
   await c.getByRole('button', { name: 'Finished it' }).click(); await c.getByText('Finished: Ironwood').waitFor(); await c.locator('.mine').waitFor()   // what didn't win is still on the list
-  await undo.click(); await c.getByText('Finished: Ironwood').waitFor({ state: 'detached' }); await undo.click(); await c.getByText('Everybody has voted').waitFor()
+  await undo.click(); await c.getByText('Taken back: Finished: Ironwood').waitFor(); await casey.evaluate(() => scrollTo(0, 0)); await shot(casey, 'redo'); await casey.locator('.toast').getByRole('button', { name: 'Redo' }).click(); await c.getByText('Taken back').waitFor({ state: 'detached' }); await c.getByText('Finished: Ironwood').waitFor()   // undone by accident
+  await undo.click(); const redo = c.locator('.undo-last').getByRole('button', { name: 'Redo' }); await redo.click(); await redo.waitFor({ state: 'detached' }); await undo.click(); await c.getByText('Taken back: Finished: Ironwood').waitFor(); await undo.click(); await c.getByText('Everybody has voted').waitFor()
   await c.getByText('The final has begun').waitFor(); await undo.click(); await c.getByText('Yours are in.').waitFor(); await c.getByRole('button', { name: 'Start the final now' }).click()
   await c.getByRole('button', { name: 'Decide without voting' }).click(); await c.getByRole('button', { name: /^Only/ }).click(); await c.getByText('What comes after Moon Rabbit Express?').or(c.getByText('What comes after Kestrel Station?')).or(c.getByText('What comes after Teahouse of Small Gods?')).waitFor()
   await c.getByRole('button', { name: 'Finished it' }).click(); await c.getByText('Finished: Ironwood').waitFor()
@@ -269,8 +272,8 @@ await step('a new group with an owner of its own, who runs it from Settings; the
   await fresh.getByLabel('New group name').fill('Film Club'); for (const n of ['Connie', 'Alice']) await fresh.getByText(n, { exact: true }).last().click(); await fresh.getByLabel('New group owner').selectOption({ label: 'Connie' }); await fresh.getByText('Western', { exact: true }).click(); await shot(adm, 'admin-new')
   await fresh.getByRole('button', { name: 'Add' }).click(); await adm.getByText('Film Club made').waitFor(); await adm.locator('[data-group=film-club]').waitFor()
   await connie.reload(); await nav(connie, 'Settings'); const g = connie.getByRole('region', { name: 'film-club' }); await g.waitFor(); assert.equal(await connie.getByRole('region').count(), 1); assert.ok(!(await connie.content()).includes('alice@example.com'))
-  await g.getByRole('button', { name: 'Jude' }).click(); await connie.getByText('Saved').waitFor(); await g.locator('button[aria-pressed=true]', { hasText: 'Jude' }).waitFor(); await g.getByLabel('Name').fill('Club'); await g.getByRole('button', { name: 'Save' }).click(); await connie.getByRole('region', { name: 'film-club' }).waitFor(); await connie.waitForTimeout(400); await shot(connie, 'settings-owner')
-  await nav(connie, 'Vote'); await connie.getByRole('tablist', { name: 'Lists' }).getByRole('tab', { name: 'Club' }).click(); await connie.getByText('Connie, Alice and Jude').or(connie.getByText('Alice, Connie and Jude')).waitFor()
+  await g.getByLabel('Circle').fill('🎬'); await g.getByRole('button', { name: 'Jude' }).click(); await connie.getByText('Saved').waitFor(); await g.locator('button[aria-pressed=true]', { hasText: 'Jude' }).waitFor(); await g.getByLabel('Name').fill('Club'); await g.getByRole('button', { name: 'Save' }).click(); await connie.getByRole('region', { name: 'film-club' }).waitFor(); await connie.waitForTimeout(400); await shot(connie, 'settings-owner')
+  await nav(connie, 'Vote'); await connie.getByRole('tablist', { name: 'Lists' }).getByText('🎬').click(); await connie.getByText('Connie, Alice and Jude').or(connie.getByText('Alice, Connie and Jude')).waitFor()
   await adm.reload(); const row = adm.locator('[data-group=film-club]'); assert.equal(await row.getByLabel('Name of film-club').inputValue(), 'Club'); await row.getByRole('button', { name: 'Remove' }).click(); await adm.getByText('Club removed').waitFor(); assert.equal(await row.count(), 0)
   await adm.getByRole('button', { name: 'Sign out' }).click(); await adm.getByLabel('User name').waitFor()
 })
@@ -281,14 +284,14 @@ await step('notifications: a phone that doesn\'t answer says so, and the admin p
   await p.getByRole('button', { name: 'Turn on' }).click(); await p.getByText('It stopped at signing up with the push service').waitFor(); await p.context().close()
   await adm.getByLabel('User name').fill('demo-admin'); await adm.getByLabel('Password').fill('demo'); await adm.getByRole('button', { name: 'Sign in' }).click(); await adm.locator('[data-person=alice]').getByText('AbortError: push service error').waitFor(); await shot(adm, 'admin-trouble')
 })
-await step('every group and section is in sight without scrolling', async () => {
-  await nav(casey, 'Vote'); await casey.getByRole('tablist', { name: 'Lists' }).getByRole('tab', { name: 'Casey' }).click(); await casey.getByRole('tab', { name: 'Rewatch' }).waitFor()
+await step('every group is a circle, the one you are on opens, and nothing scrolls', async () => {
+  await nav(casey, 'Vote'); const groups = casey.getByRole('tablist', { name: 'Lists' }); await groups.getByRole('tab', { name: 'Casey' }).click(); await casey.getByRole('tab', { name: 'Rewatch' }).waitFor()
+  assert.deepEqual((await groups.getByRole('tab').allInnerTexts()).map(t => t.trim()), ['U', 'O', 'S', 'Casey'])
   for (const [w, both] of [[320, false], [360, true], [412, true]]) {
     await casey.setViewportSize({ width: w, height: 800 }); await casey.waitForTimeout(150)
     for (const n of ['Lists', ...both ? ['Sections'] : []]) assert.ok(await casey.getByRole('tablist', { name: n }).evaluate(e => e.scrollWidth <= e.clientWidth + 1), `${n} at ${w}`)
   }
-  await casey.evaluate(() => { const l = document.querySelectorAll('.groups button'); ['❤️', 'Cliffhanger', 'Matinee', 'Casey'].forEach((n, i) => { l[i].textContent = n }); const b = l[0].cloneNode(); b.textContent = 'Test'; b.ariaSelected = 'false'; l[0].parentNode.append(b); scrollTo(0, 0) }); await shot(casey, 'groups')
-  assert.equal(new Set(await casey.locator('.groups button').evaluateAll(l => l.map(b => b.offsetTop))).size, 1)   // the owner's five, on one line
+  await groups.getByRole('tab', { name: 'Office' }).click(); await casey.getByRole('heading', { name: 'Office' }).waitFor(); await casey.evaluate(() => scrollTo(0, 0)); await casey.waitForTimeout(300); await shot(casey, 'groups')
 })
 await step('nothing overflows a small phone or looks lost on a wide screen', async () => {
   for (const [w, h] of [[320, 568], [1280, 800]]) for (const path of ['/', '/pick', '/swipe', '/browse', '/settings']) {

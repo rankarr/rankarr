@@ -22,8 +22,21 @@ export function person(db: DB, id: string) {
   return one<{ id: string, name: string, admin: number }>(db, 'SELECT id, name, admin FROM people WHERE id = ?', id)
 }
 export function listsOf(db: DB, who: string) {
-  return all<{ id: string, name: string }>(db, `SELECT l.id, l.name FROM lists l JOIN members m ON m.list = l.id
-    WHERE m.person = ? ORDER BY l.sort`, who)
+  return all<{ id: string, name: string, icon: string | null }>(db, `SELECT l.id, l.name, l.icon FROM lists l JOIN members m ON m.list = l.id
+    WHERE m.person = ? ORDER BY l.sort`, who).map(l => ({ ...l, icon: l.icon || letters(l.name)[0]?.toUpperCase() || '?' }))
+}
+// What looks like one letter to us can be several to a computer, an emoji above all.
+export const letters = (s: string) => [...new Intl.Segmenter('en').segment(s)].map(x => x.segment)
+// The groups with a round that waits for this person: the dots on the circles. Asked every few seconds by every open page and
+// slow to work out, so only when the database has changed, or after a minute (a "Not now" can end by itself).
+const waits = new WeakMap<DB, Map<string, { key: string, at: number, lists: string[] }>>()
+const version = (db: DB) => `${one(db, 'PRAGMA data_version')!.data_version} ${one(db, 'SELECT total_changes() n')!.n}`   // by others, by us
+export function waitingFor(db: DB, who: string): string[] {
+  const known = waits.get(db) ?? new Map<string, { key: string, at: number, lists: string[] }>(); waits.set(db, known)
+  const was = known.get(who); const now = Date.now()
+  if (was && was.key === version(db) && now - was.at < 60_000) return was.lists
+  const lists = listsOf(db, who).filter(l => membersOf(db, l.id).length > 1 && takesOf(db, l.id, 'series').some(style => roundOf(db, l.id, style)?.waiting.includes(who))).map(l => l.id)
+  known.set(who, { key: version(db), at: now, lists }); return lists
 }
 export function membersOf(db: DB, list: string): string[] {
   return all(db, 'SELECT p.id FROM members m JOIN people p ON p.id = m.person WHERE m.list = ? ORDER BY p.sort', list).map(r => r.id)
@@ -108,6 +121,7 @@ function unmark(db: DB, who: string, id: number) {
   if (was?.t === 'seen' && was.watched !== null) run(db, 'INSERT OR REPLACE INTO seen VALUES (?, ?, ?, ?, ?)', who, id, was.watched, was.total, Date.now())
   else run(db, 'DELETE FROM seen WHERE person = ? AND title = ?', who, id)
   task(db, 'unseen', who, id, ref)
+  run(db, 'DELETE FROM redo WHERE person = ?', who)
 }
 
 // ---------------------------------------------------------------- one person's ranking
@@ -278,7 +292,7 @@ function dropFacts(db: DB, who: string, id: number, ops?: Op[]) {
   const del = bridge(mine.map((f): Fact => [f.winner, f.loser]), id).map(([w, l]) =>
     Number(run(db, 'INSERT INTO facts (person, winner, loser, at) VALUES (?, ?, ?, ?)', who, w, l, Date.now()).lastInsertRowid))
   for (const f of mine) run(db, 'DELETE FROM facts WHERE id = ?', f.id)
-  ops?.push({ t: 'facts', del, add: mine.map(f => [f.winner, f.loser]) })
+  ops?.push({ t: 'facts', del, add: mine.map(f => [f.winner, f.loser, f.id]) })
 }
 // For one in the backlog this is "Rank it now".
 export function rankAgain(db: DB, who: string, id: number) {
@@ -444,50 +458,80 @@ type Op =
   | { t: 'facts', del: number[], add: number[][] }
   | { t: 'short', title: number, state: string | null, at: number | null }
   | { t: 'later', pairs: number[][] }
+  | { t: 'put off', pairs: number[][] }
+  | { t: 'see', title: number }
+  | { t: 'ask', title: number }
   | { t: 'rest', title: number, was: { until: number, times: number } | null }
   | { t: 'noes', title: number, count: number | null }
   | { t: 'review', title: number }
 
 function saveUndo(db: DB, who: string, label: string, ops: Op[]) {
+  run(db, 'DELETE FROM redo WHERE person = ?', who)   // something new was done
   run(db, 'INSERT INTO undo (person, label, ops, at) VALUES (?, ?, ?, ?)', who, label, JSON.stringify(ops), Date.now())
   run(db, 'DELETE FROM undo WHERE person = ? AND id NOT IN (SELECT id FROM undo WHERE person = ? ORDER BY id DESC LIMIT 50)', who, who)
 }
-function putBack(db: DB, who: string, ops: Op[]) {
+// Puts things back and says what it takes to do them again: undo and redo are the same thing, each the other way round.
+function putBack(db: DB, who: string, ops: Op[]): Op[] {
+  const back: Op[] = []
   for (const o of ops.toReversed()) {
-    if (o.t === 'star') setStar(db, who, o.title, o.on)
-    else if (o.t === 'deck') setDeck(db, who, o.title, o.choice)
+    if (o.t === 'star') setStar(db, who, o.title, o.on, back)
+    else if (o.t === 'deck') setDeck(db, who, o.title, o.choice, back)
     else if (o.t === 'rating') {
+      back.push({ t: 'rating', title: o.title, score: one(db, 'SELECT score FROM ratings WHERE person = ? AND title = ?', who, o.title)?.score ?? null })
       if (o.score === null) run(db, 'DELETE FROM ratings WHERE person = ? AND title = ?', who, o.title)
       else run(db, 'INSERT OR REPLACE INTO ratings VALUES (?, ?, ?, ?)', who, o.title, o.score, Date.now())
-    } else if (o.t === 'seen') {
+    } else if (o.t === 'see') markSeen(db, who, o.title, back)
+    else if (o.t === 'seen') {
       if (o.watched === null) run(db, 'DELETE FROM seen WHERE person = ? AND title = ?', who, o.title)
       else run(db, 'INSERT OR REPLACE INTO seen VALUES (?, ?, ?, ?, ?)', who, o.title, o.watched, o.total, Date.now())
-      task(db, 'unseen', who, o.title, o.ref)
+      task(db, 'unseen', who, o.title, o.ref); back.push({ t: 'see', title: o.title })
     } else if (o.t === 'short') {
+      const was = one(db, 'SELECT state, at FROM shortlist WHERE person = ? AND title = ?', who, o.title)
+      back.push({ t: 'short', title: o.title, state: was?.state ?? null, at: was?.at ?? null })
       if (o.state === null) run(db, 'DELETE FROM shortlist WHERE person = ? AND title = ?', who, o.title)
       else run(db, 'INSERT OR REPLACE INTO shortlist VALUES (?, ?, ?, ?)', who, o.title, o.state, o.at)
-    } else if (o.t === 'rest') setRest(db, who, o.title, o.was ?? null)
+    } else if (o.t === 'rest') setRest(db, who, o.title, o.was ?? null, back)
     else if (o.t === 'noes') {
+      back.push({ t: 'noes', title: o.title, count: one(db, 'SELECT count FROM noes WHERE person = ? AND title = ?', who, o.title)?.count ?? null })
       if (o.count === null) run(db, 'DELETE FROM noes WHERE person = ? AND title = ?', who, o.title)
       else run(db, 'INSERT OR REPLACE INTO noes VALUES (?, ?, ?)', who, o.title, o.count)
-    } else if (o.t === 'review') run(db, 'DELETE FROM reviews WHERE person = ? AND title = ?', who, o.title)
-    else if (o.t === 'later') {
+    } else if (o.t === 'review') {
+      if (run(db, 'DELETE FROM reviews WHERE person = ? AND title = ?', who, o.title).changes) back.push({ t: 'ask', title: o.title })
+    } else if (o.t === 'ask') {
+      run(db, 'INSERT OR REPLACE INTO reviews VALUES (?, ?, ?)', who, o.title, Date.now()); back.push({ t: 'review', title: o.title })
+    } else if (o.t === 'later') {
       for (const [a, b] of o.pairs) run(db, 'DELETE FROM laters WHERE person = ? AND a = ? AND b = ?', who, a, b)
+      back.push({ t: 'put off', pairs: o.pairs })
+    } else if (o.t === 'put off') {
+      for (const [a, b] of o.pairs) run(db, 'INSERT OR REPLACE INTO laters VALUES (?, ?, ?, ?)', who, a, b, Date.now() + DAY)
+      back.push({ t: 'later', pairs: o.pairs })
     } else {
-      for (const id of o.del) run(db, 'DELETE FROM facts WHERE id = ?', id)
-      for (const [w, l] of o.add) run(db, 'INSERT INTO facts (person, winner, loser, at) VALUES (?, ?, ?, ?)', who, w, l, Date.now())
+      const gone = o.del.flatMap(id => all(db, 'SELECT id, winner, loser FROM facts WHERE id = ? AND person = ?', id, who))
+      for (const f of gone) run(db, 'DELETE FROM facts WHERE id = ?', f.id)
+      // Under the number they had, so that an older undo still finds them.
+      const del = o.add.map(([w, l, id]) => {
+        const free = id !== undefined && !one(db, 'SELECT 1 FROM facts WHERE id = ?', id)
+        return Number(run(db, 'INSERT INTO facts (id, person, winner, loser, at) VALUES (?, ?, ?, ?, ?)', free ? id : null, who, w, l, Date.now()).lastInsertRowid)
+      })
+      back.push({ t: 'facts', del, add: gone.map(f => [f.winner, f.loser, f.id]) })
     }
   }
+  return back
 }
-export function undo(db: DB, who: string): string | null {
+// The last thing done, or undone, the other way round. What it did goes to the other pile.
+function turnBack(db: DB, who: string, from: 'undo' | 'redo', to: 'undo' | 'redo'): string | null {
   return tx(db, () => {
-    const u = one(db, 'SELECT * FROM undo WHERE person = ? ORDER BY id DESC LIMIT 1', who)
+    const u = one(db, `SELECT * FROM ${from} WHERE person = ? ORDER BY id DESC LIMIT 1`, who)
     if (!u) return null
-    putBack(db, who, JSON.parse(u.ops))
-    run(db, 'DELETE FROM undo WHERE id = ?', u.id)
+    const ops = putBack(db, who, JSON.parse(u.ops))
+    run(db, `DELETE FROM ${from} WHERE id = ?`, u.id)
+    run(db, `INSERT INTO ${to} (person, label, ops, at) VALUES (?, ?, ?, ?)`, who, u.label, JSON.stringify(ops), Date.now())
     return u.label as string
   })
 }
+export const undo = (db: DB, who: string) => turnBack(db, who, 'undo', 'redo')
+export const redo = (db: DB, who: string) => turnBack(db, who, 'redo', 'undo')
+export const canRedo = (db: DB, who: string) => !!one(db, 'SELECT 1 FROM redo WHERE person = ?', who)
 
 // ---------------------------------------------------------------- a group's order
 // With a part: the order of those alone. withLeftOut: also what somebody doesn't want to watch again yet.
@@ -776,14 +820,58 @@ const undoable = (db: DB, list: string, who: string, kind: Kind, part: Part) => 
   const h = decides(db, list, who) ? lastDecision(db, list, kind, part) : undefined
   return h ? { id: h.id as number, what: h.what as typeof UNDOABLE[number], name: h.name as string } : null
 }
+// How things stand now for a title's queue, or for a film; what a decision or its undoing changes is all in here.
+type Now = { votes: Record<string, any>[], tonight: Record<string, any> | null, skip: number | null } | Standing
+const nowOf = (db: DB, list: string, kind: Kind, style: Style, id: number): Now => kind === 'series' ? standing(db, list, style, id)
+  : { votes: all(db, 'SELECT * FROM votes WHERE list = ? AND title = ?', list, id), tonight: one(db, 'SELECT * FROM tonight WHERE list = ?', list) ?? null, skip: skipOf(db, list, id) }
+const same = (a: Now, b: Now) => { const flat = (x: Now) => JSON.stringify([x.skip, 'rows' in x ? QUEUE_TABLES.map(t => (x.rows[t] ?? []).map(r => JSON.stringify(r)).sort()) : [x.tonight, x.votes.map(r => JSON.stringify(r)).sort()]]); return flat(a) === flat(b) }
+function putRows(db: DB, table: string, rows: Record<string, any>[]) { for (const row of rows) run(db, `INSERT INTO ${table} (${Object.keys(row).join()}) VALUES (${Object.keys(row).map(() => '?').join()})`, ...Object.values(row)) }
+// The last decision that was taken back, as long as nobody has voted or decided anything since: doing it again would undo that.
+function lastUndone(db: DB, list: string, kind: Kind, part: Part) {
+  const h = one(db, `SELECT h.id, h.title, h.what, h.detail, t.name, t.style FROM history h JOIN titles t ON t.id = h.title
+    WHERE h.list = ? AND t.kind = ? AND t.style IN (${quoted(kind, part)}) AND h.what = 'undone' AND h.at > ? AND json_extract(h.detail, '$.after') IS NOT NULL
+    ORDER BY json_extract(h.detail, '$.undone') DESC, h.id LIMIT 1`, list, kind, Date.now() - UNDO_DAYS * DAY)
+  if (!h) return
+  const d = JSON.parse(h.detail)
+  return same(d.left, nowOf(db, list, kind, h.style, h.title)) ? { ...h, d } as Record<string, any> : undefined
+}
+const redoable = (db: DB, list: string, who: string, kind: Kind, part: Part) => {
+  const h = decides(db, list, who) ? lastUndone(db, list, kind, part) : undefined
+  return h ? { id: h.id as number, what: h.d.was as typeof UNDOABLE[number], name: h.name as string } : null
+}
+const partOfDecision = (db: DB, list: string, id: number) => {
+  const t = one(db, 'SELECT t.kind, t.style FROM history h JOIN titles t ON t.id = h.title WHERE h.id = ? AND h.list = ?', id, list)
+  const part = t && PARTS[t.kind as Kind].find(p => p.styles.includes(t.style))?.id
+  return part ? { kind: t.kind as Kind, part } : undefined
+}
+export function doAgain(db: DB, list: string, who: string, id: number) {
+  tx(db, () => {
+    mustDecide(db, list, who)
+    const t = partOfDecision(db, list, id); const h = t && lastUndone(db, list, t.kind, t.part)
+    if (!h || h.id !== id) throw new Refused('Somebody has voted or decided something since. Look again.', 409)
+    const { after, left: _, undone: __, was, ...d } = h.d
+    if ('rows' in after) for (const table of QUEUE_TABLES) { run(db, `DELETE FROM ${table} WHERE list = ? AND style = ?`, list, h.style); putRows(db, table, after.rows[table] ?? []) }
+    else {
+      run(db, 'DELETE FROM votes WHERE list = ? AND title = ?', list, h.title); putRows(db, 'votes', after.votes)
+      run(db, 'DELETE FROM tonight WHERE list = ?', list); if (after.tonight) putRows(db, 'tonight', [after.tonight])
+    }
+    putSkip(db, list, h.title, after.skip)
+    // What the noes did to somebody's own ranking happens again too, where it was put back.
+    d.noes = d.noes?.map((n: { person: string, ops: Op[], again?: Op[] }) => n.again ? { person: n.person, ops: putBack(db, n.person, n.again) } : n)
+    run(db, 'UPDATE history SET what = ?, detail = ? WHERE id = ?', was, JSON.stringify(d), id)
+    for (const x of [d.with ?? []].flat()) run(db, "UPDATE history SET what = json_extract(detail, '$.was'), detail = json_remove(detail, '$.was') WHERE id = ? AND what = 'undone'", x)
+  })
+}
+function putSkip(db: DB, list: string, id: number, until: number | null) {
+  if (until === null) run(db, 'DELETE FROM skips WHERE list = ? AND title = ?', list, id)
+  else run(db, 'INSERT OR REPLACE INTO skips VALUES (?, ?, ?)', list, id, until)
+}
 export function takeBack(db: DB, list: string, who: string, id: number) {
   tx(db, () => {
     mustDecide(db, list, who)
-    const t = one(db, 'SELECT t.kind, t.style FROM history h JOIN titles t ON t.id = h.title WHERE h.id = ? AND h.list = ?', id, list)
-    const part = t && PARTS[t.kind as Kind].find(p => p.styles.includes(t.style))?.id
-    const h = part && lastDecision(db, list, t.kind, part)
+    const t = partOfDecision(db, list, id); const h = t && lastDecision(db, list, t.kind, t.part)
     if (!h || h.id !== id) throw new Refused('Something else was decided since. Look again.', 409)
-    const d = JSON.parse(h.detail)
+    const d = JSON.parse(h.detail); d.after = nowOf(db, list, t.kind, h.style, h.title)
     if (t.kind === 'film') {
       for (const v of d.votes) run(db, 'INSERT OR REPLACE INTO votes VALUES (?, ?, ?, ?, ?)', list, h.title, v.person, v.yes, v.at)
       if (h.what === 'chosen' && one(db, 'SELECT title FROM tonight WHERE list = ?', list)?.title === h.title) {
@@ -793,17 +881,19 @@ export function takeBack(db: DB, list: string, who: string, id: number) {
     } else {
       for (const t of QUEUE_TABLES) {
         run(db, `DELETE FROM ${t} WHERE list = ? AND style = ?`, list, h.style)
-        for (const row of (d.before as Standing).rows[t] ?? []) run(db, `INSERT INTO ${t} (${Object.keys(row).join()}) VALUES (${Object.keys(row).map(() => '?').join()})`, ...Object.values(row))
+        putRows(db, t, (d.before as Standing).rows[t] ?? [])
       }
     }
-    if (d.before.skip === null) run(db, 'DELETE FROM skips WHERE list = ? AND title = ?', list, h.title)
-    else run(db, 'INSERT OR REPLACE INTO skips VALUES (?, ?, ?)', list, h.title, d.before.skip)
+    putSkip(db, list, h.title, d.before.skip)
     // It never was a no, then. Whoever has answered "still want to watch it?" since keeps the ranking they made.
-    for (const { person, ops } of (d.noes ?? []) as { person: string, ops: Op[] }[]) {
-      const asked = ops.find(o => o.t === 'review')
-      if (!asked || reviewsOf(db, person).includes(asked.title)) putBack(db, person, ops)
+    for (const n of (d.noes ?? []) as { person: string, ops: Op[], again?: Op[] }[]) {
+      const { person, ops } = n; const asked = ops.find(o => o.t === 'review')
+      if (!asked || reviewsOf(db, person).includes(asked.title)) n.again = putBack(db, person, ops)
     }
-    for (const x of [id, ...[d.with ?? []].flat()]) run(db, "UPDATE history SET what = 'undone', detail = json_set(detail, '$.was', what) WHERE id = ?", x)
+    if (t.kind === 'series') roundOf(db, list, h.style)   // opens the round that belongs to it, as looking at the page would
+    Object.assign(d, { was: h.what, undone: Date.now(), left: nowOf(db, list, t.kind, h.style, h.title) })
+    run(db, "UPDATE history SET what = 'undone', detail = ? WHERE id = ?", JSON.stringify(d), id)
+    for (const x of [d.with ?? []].flat()) run(db, "UPDATE history SET what = 'undone', detail = json_set(detail, '$.was', what) WHERE id = ?", x)
   })
 }
 
@@ -823,6 +913,7 @@ export function view(db: DB, list: string, who: string) {
       .map(r => r.id as number).filter(id => !leftOut(db, list).has(id) && fits(title(db, id).style, takesOf(db, list, title(db, id).kind)))
       .map(id => ({ ...card(db, id, who), by: all(db, "SELECT m.person FROM members m JOIN deck d ON d.person = m.person JOIN people p ON p.id = m.person WHERE m.list = ? AND d.title = ? AND d.choice = 'rewatch' ORDER BY p.sort", list, id).map(r => names.get(r.person)!) }))
       .sort((a, b) => b.by.length - a.by.length || (b.rating ?? 0) - (a.rating ?? 0)),
+    waiting: waitingFor(db, who),
     // Would be in the votes, but somebody who has seen it doesn't want it again yet.
     leftOut: (() => {
       const out = leftOut(db, list)
@@ -838,7 +929,7 @@ export function view(db: DB, list: string, who: string) {
       const mine = r?.put.filter(p => p.person === who).map(p => p.title) ?? []
       const next = r && r.final === null ? candidates(db, list, who, style).filter(id => !mine.includes(id)) : []
       return {
-        style, undo: undoable(db, list, who, 'series', style),
+        style, undo: undoable(db, list, who, 'series', style), redo: redoable(db, list, who, 'series', style),
         // Alone: your best five, to start one of (owner, 2026-12-24).
         top: membersOf(db, list).length === 1 ? candidates(db, list, who, style).slice(0, TOP).map(id => card(db, id, who)) : [],
         queue: [0, 1, 2].map(s => q.has(s) ? card(db, q.get(s)!, who) : null),
@@ -857,7 +948,7 @@ export function view(db: DB, list: string, who: string) {
     }),
     films: partsOf(db, list, 'film').map(({ id: part }) => {
       const order = groupOrder(db, list, 'film', part)
-      return { part, undo: undoable(db, list, who, 'film', part), more: Math.max(0, order.length - TOP), top: order.slice(0, TOP).map((id) => {
+      return { part, undo: undoable(db, list, who, 'film', part), redo: redoable(db, list, who, 'film', part), more: Math.max(0, order.length - TOP), top: order.slice(0, TOP).map((id) => {
         const b = ballots.filter(v => v.title === id)
         const mine = b.find(v => v.person === who)
         return { ...card(db, id, who), yes: b.filter(v => v.yes).map(v => names.get(v.person)!), no: b.filter(v => !v.yes).map(v => names.get(v.person)!),
