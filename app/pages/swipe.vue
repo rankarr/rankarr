@@ -10,7 +10,9 @@ const LABELS: Record<Deck, Record<Way, string>> = {
 const NAMES: Record<Deck, string> = { new: 'Everything else', mine: 'Favourites', watched: 'Watched' }
 const deck = useState<Deck>('deck', () => 'new')
 const kind = useState<'film' | 'series'>('deck-kind', () => localStorage.getItem('deck-kind') === 'series' ? 'series' : 'film')
-const style = useState<StyleName | ''>('deck-style', () => (localStorage.getItem('deck-style') ?? '') as StyleName | '')
+// Films and series each remember their own filter.
+const parts = useState<Record<string, PartName | ''>>('deck-parts', () => JSON.parse(localStorage.getItem('deck-parts') ?? '{"film":"","series":""}'))
+const part = computed({ get: () => parts.value[kind.value]!, set: (p) => { parts.value = { ...parts.value, [kind.value]: p } } })
 const cards = ref<Card[] | null>(null)
 const left = ref(0)
 const rating = ref(false)
@@ -18,8 +20,8 @@ const drag = reactive({ on: false, x: 0, y: 0, out: '' as '' | Way })
 const top = computed(() => cards.value?.[0])
 
 async function load() {
-  const d = deck.value; const k = kind.value; const s = style.value; const got = await api<Cards>(`deck?deck=${d}&kind=${k}&style=${s}`)
-  if (d === deck.value && k === kind.value && s === style.value) { cards.value = got.cards; left.value = got.left }
+  const d = deck.value; const k = kind.value; const s = part.value; const got = await api<Cards>(`deck?deck=${d}&kind=${k}&part=${s}`)
+  if (d === deck.value && k === kind.value && s === part.value) { cards.value = got.cards; left.value = got.left }
 }
 async function go(way: Way, score?: number) {
   const c = top.value
@@ -38,7 +40,7 @@ async function go(way: Way, score?: number) {
 async function undo() {
   try { const r = await api<{ undone: string | null }>('undo', {}); say(r.undone ? `Undone: ${r.undone}` : 'Nothing to undo'); await load() } catch (e) { say((e as Error).message) }
 }
-async function again() { try { await api('again', { deck: deck.value, kind: kind.value, style: style.value }); await load() } catch (e) { say((e as Error).message) } }
+async function again() { try { await api('again', { deck: deck.value, kind: kind.value, part: part.value }); await load() } catch (e) { say((e as Error).message) } }
 
 let from = { x: 0, y: 0 }
 function down(e: PointerEvent) { if (rating.value || drag.out) return; from = { x: e.clientX, y: e.clientY }; drag.on = true; (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId) }
@@ -53,7 +55,7 @@ const moved = computed(() => {
 function key(e: KeyboardEvent) { const w = ({ ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up' } as const)[e.key as 'ArrowUp']; if (w && !rating.value) { e.preventDefault(); go(w) } }
 onMounted(() => addEventListener('keydown', key))
 onUnmounted(() => { removeEventListener('keydown', key); refreshMe().catch(() => {}) })
-watch([deck, kind, style], () => { localStorage.setItem('deck-kind', kind.value); localStorage.setItem('deck-style', style.value); cards.value = null; rating.value = false; load().catch(e => say(e.message)) }, { immediate: true })
+watch([deck, kind, part], () => { localStorage.setItem('deck-kind', kind.value); localStorage.setItem('deck-parts', JSON.stringify(parts.value)); cards.value = null; rating.value = false; load().catch(e => say(e.message)) }, { immediate: true })
 </script>
 
 <template>
@@ -65,7 +67,7 @@ watch([deck, kind, style], () => { localStorage.setItem('deck-kind', kind.value)
       <div class="switch" role="tablist" aria-label="Films or series">
         <button role="tab" :aria-selected="kind === 'film'" @click="kind = 'film'">Films</button><button role="tab" :aria-selected="kind === 'series'" @click="kind = 'series'">Series</button>
       </div>
-      <select v-model="style" aria-label="Which kind"><option value="">All</option><option v-for="(n, s) in STYLE_NAMES" :key="s" :value="s">{{ n }}</option></select>
+      <select v-model="part" aria-label="Which kind"><option value="">All</option><option v-for="s in PARTS_OF[kind]" :key="s" :value="s">{{ PART_NAMES[s] }}</option></select>
       <p class="muted small count">{{ top ? `${left} to go` : '' }}</p>
     </div>
     <template v-if="cards">
@@ -96,7 +98,7 @@ watch([deck, kind, style], () => { localStorage.setItem('deck-kind', kind.value)
         </div>
       </template>
       <div v-else class="panel stack">
-        <h1>{{ deck === 'watched' ? 'Nothing waiting here' : `That was the last ${kind === 'film' ? 'film' : 'series'}${style ? ' of this kind' : ''}` }}</h1>
+        <h1>{{ deck === 'watched' ? 'Nothing waiting here' : `That was the last ${kind === 'film' ? 'film' : 'series'}${part ? ' of this kind' : ''}` }}</h1>
         <p class="muted">{{ { new: 'New titles and other people\'s stars turn up here by themselves.', mine: 'Every favourite has had its turn.', watched: 'Finished titles turn up here, to rate, keep for a rewatch, or be done with.' }[deck] }}</p>
         <button v-if="deck !== 'watched'" @click="again">Go through them again</button>
       </div>

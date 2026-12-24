@@ -1,5 +1,5 @@
 <script setup lang="ts">
-type Film = ListView['films'][number]
+type Film = ListView['films'][number]['top'][number]
 const props = defineProps<{ c: Film, place: number, decides: boolean, group: boolean, busy: boolean }>()
 const emit = defineEmits<{ act: [body: Record<string, unknown>] }>()
 const more = ref(false)

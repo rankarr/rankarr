@@ -110,6 +110,12 @@ export const GROUPS: Record<string, [string, string[]]> = {   // first start onl
 }
 export const STYLES = ['anime', 'asian', 'western'] as const
 export type Style = typeof STYLES[number]   // the type is exactly those three words
+// How the lists are split: series three ways, films two (owner, 2026-12-24). Western animation counts as live action there.
+export type Part = Style | 'live'
+export const PARTS: Record<'film' | 'series', { id: Part, styles: Style[] }[]> = {
+  series: STYLES.map(s => ({ id: s, styles: [s] })),
+  film: [{ id: 'anime', styles: ['anime'] }, { id: 'live', styles: ['asian', 'western'] }],
+}
 const TAKES: [string, Style[]][] = [['us', ['anime', 'western']], ['office', ['anime', 'asian']], ['students', ['anime']]]   // series (owner, 2026-12-24); then Settings
 const PEOPLE: [string, string][] = [['casey', 'Casey'], ['connie', 'Connie'], ['alice', 'Alice'], ['cooper', 'Bea'], ['jude', 'Jude']]
 

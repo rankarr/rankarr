@@ -3,7 +3,7 @@
 const props = defineProps<{ v: ListView, q: Queue, busy: boolean, me: string }>()
 const emit = defineEmits<{ act: [body: Record<string, unknown>] }>()
 const group = computed(() => props.v.members.length > 1)
-const name = computed(() => STYLE_NAMES[props.q.style])
+const name = computed(() => PART_NAMES[props.q.style])
 const known = ref<{ id: number, name: string, year: number | null, style: string }[]>([])
 const current = ref<number | ''>('')
 watch(() => props.v.decides && !props.q.queue[0], async (needed) => {

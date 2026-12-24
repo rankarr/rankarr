@@ -1,5 +1,5 @@
 // The rules of Up Next (README "Decisions"), on the database: decks, picks, film votes, the series queue.
-import { all, one, run, tx, STYLES, type DB, type Style } from './db.ts'
+import { all, one, run, tx, PARTS, STYLES, type DB, type Part, type Style } from './db.ts'
 import { bridge, rank, scores, type Fact, type Ranking } from './rank.ts'
 
 export type Kind = 'film' | 'series'
@@ -47,6 +47,12 @@ export function takesOf(db: DB, list: string, kind: Kind): Style[] {
   const own = all(db, 'SELECT style FROM takes WHERE list = ? AND kind = ?', list, kind).map(r => r.style as Style)
   return own.length ? STYLES.filter(s => own.includes(s)) : [...STYLES]
 }
+// The parts of a list's films or series: each is ranked and voted on by itself.
+export function partsOf(db: DB, list: string, kind: Kind) {
+  const takes = takesOf(db, list, kind)
+  return PARTS[kind].filter(p => p.styles.some(s => takes.includes(s)))
+}
+const stylesOf = (kind: Kind, part: Part): Style[] => PARTS[kind].find(p => p.id === part)?.styles ?? []
 export function setTakes(db: DB, list: string, kind: Kind, styles: Style[]) {
   if (!styles.length) throw new Refused('A group needs something to vote on.')
   tx(db, () => {
@@ -101,14 +107,10 @@ export function favourites(db: DB, who: string, kind: Kind, only: Style[] = [...
 export function rankingOf(db: DB, who: string, kind: Kind, only?: Style[]): Ranking {
   return rank(favourites(db, who, kind, only), factsOf(db, who), TOP)
 }
-// What a person ranks. Series: each style on its own, because each has its own queue. Films: what each of their lists
-// watches, the narrowest first. Picks count everywhere, so a later one only asks what the earlier ones left open.
-export function rankings(db: DB, who: string, kind: Kind): { styles: Style[], lists: string[], r: Ranking }[] {
-  const lists = listsOf(db, who).map(l => ({ name: l.name, takes: takesOf(db, l.id, kind) }))
-  const sets = kind === 'series' ? STYLES.map(s => [s]) : lists.map(l => l.takes)
-  return sets.filter((s, i) => sets.findIndex(o => o.join() === s.join()) === i).sort((a, b) => a.length - b.length)
-    .map(styles => ({ styles, r: rankingOf(db, who, kind, styles),
-      lists: lists.filter(l => kind === 'series' ? l.takes.includes(styles[0]!) : l.takes.join() === styles.join()).map(l => l.name) }))
+// What a person ranks: each part (anime, live action...) by itself, if one of their lists watches it.
+export function rankings(db: DB, who: string, kind: Kind): { part: Part, lists: string[], r: Ranking }[] {
+  const lists = listsOf(db, who).map(l => ({ name: l.name, parts: partsOf(db, l.id, kind) }))
+  return PARTS[kind].map(p => ({ part: p.id, r: rankingOf(db, who, kind, p.styles), lists: lists.filter(l => l.parts.includes(p)).map(l => l.name) }))
     .filter(f => f.lists.length)
 }
 export const toPick = (db: DB, who: string, kind: Kind) => rankings(db, who, kind).find(f => f.r.ask)
@@ -136,7 +138,8 @@ export function rankAgain(db: DB, who: string, id: number) {
 }
 
 // ---------------------------------------------------------------- swiping
-export function cards(db: DB, who: string, deck: Deck, kind: Kind, style: Style | null = null, limit = 40) {
+const quoted = (kind: Kind, part: Part) => stylesOf(kind, part).map(s => `'${s}'`).join() || 'NULL'   // our own words, never a visitor's
+export function cards(db: DB, who: string, deck: Deck, kind: Kind, part: Part | null = null, limit = 40) {
   const base = `SELECT t.id FROM titles t
     LEFT JOIN deck d ON d.person = :p AND d.title = t.id
     LEFT JOIN seen s ON s.person = :p AND s.title = t.id
@@ -153,7 +156,7 @@ export function cards(db: DB, who: string, deck: Deck, kind: Kind, style: Style 
       ORDER BY ${useful} DESC, ${mates} DESC, t.rating DESC, t.added DESC`,
     watched: `${SEEN} AND COALESCE(d.choice, '') NOT IN ('done', 'rewatch') ORDER BY s.at DESC, t.name`,
   }[deck]
-  const found = ids(db.prepare(`${base} WHERE t.kind = :kind AND (:style IS NULL OR t.style = :style) AND ${where}`).all({ p: who, kind, style }) as any[])
+  const found = ids(db.prepare(`${base} WHERE t.kind = :kind AND ${part ? `t.style IN (${quoted(kind, part)})` : '1'} AND ${where}`).all({ p: who, kind }) as any[])
   return { left: found.length, cards: found.slice(0, limit).map(id => card(db, id, who)) }
 }
 export function swipe(db: DB, who: string, id: number, deck: Deck, way: 'left' | 'right' | 'up', score?: number) {
@@ -177,9 +180,9 @@ export function swipe(db: DB, who: string, id: number, deck: Deck, way: 'left' |
   })
 }
 // Shuffles the cards you kept or left back into their deck; decisions about watched titles stay.
-export function startAgain(db: DB, who: string, deck: Deck, kind: Kind, style: Style | null = null) {
-  run(db, 'DELETE FROM deck WHERE person = ? AND choice = ? AND title IN (SELECT id FROM titles WHERE kind = ? AND (? IS NULL OR style = ?))',
-    who, deck === 'mine' ? 'keep' : deck === 'new' ? 'leave' : '', kind, style, style)
+export function startAgain(db: DB, who: string, deck: Deck, kind: Kind, part: Part | null = null) {
+  run(db, `DELETE FROM deck WHERE person = ? AND choice = ? AND title IN (SELECT id FROM titles WHERE kind = ? AND ${part ? `style IN (${quoted(kind, part)})` : '1'})`,
+    who, deck === 'mine' ? 'keep' : deck === 'new' ? 'leave' : '', kind)
 }
 
 // ---------------------------------------------------------------- undo
@@ -219,18 +222,18 @@ export function undo(db: DB, who: string): string | null {
 }
 
 // ---------------------------------------------------------------- a group's order
-// With a style: the order of that queue alone.
-export function groupOrder(db: DB, list: string, kind: Kind, style?: Style): number[] {
+// With a part: the order of those alone.
+export function groupOrder(db: DB, list: string, kind: Kind, part?: Part): number[] {
   const m = membersOf(db, list)
   const total = new Map<number, number>()
-  const takes = style ? [style] : takesOf(db, list, kind)
+  const takes = part ? stylesOf(kind, part) : takesOf(db, list, kind)
   for (const who of m) for (const [id, s] of scores(rankingOf(db, who, kind, takes))) total.set(id, (total.get(id) ?? 0) + s)
   const skipped = new Set(ids(all(db, 'SELECT title AS id FROM skips WHERE list = ? AND until > ?', list, Date.now())))
   const rows = [...total].filter(([id]) => !skipped.has(id)).filter(([id]) => {
     const by = new Set(seenBy(db, id))
     return m.some(p => !by.has(p))
   }).map(([id, s]) => ({ id, s, r: one(db, 'SELECT rating, name, style FROM titles WHERE id = ?', id)! }))
-    .filter(t => !style || t.r.style === style)
+    .filter(t => !part || takes.includes(t.r.style))
   return rows.sort((a, b) => b.s - a.s || (b.r.rating ?? 0) - (a.r.rating ?? 0) || a.r.name.localeCompare(b.r.name)).map(r => r.id)
 }
 const seenBy = (db: DB, id: number): string[] => all(db, `SELECT person FROM seen s WHERE title = ? AND ${SEEN}`, id).map(r => r.person)
@@ -252,9 +255,10 @@ export function card(db: DB, id: number, who?: string) {
 // ---------------------------------------------------------------- films: yes, no, and who decides
 export function voteFilm(db: DB, list: string, who: string, id: number, yes: boolean | null) {
   tx(db, () => {
-    mustBeIn(db, list, who); title(db, id, 'film')
+    mustBeIn(db, list, who); const { style } = title(db, id, 'film')
+    const part = partsOf(db, list, 'film').find(p => p.styles.includes(style))
     if (yes === null) return run(db, 'DELETE FROM votes WHERE list = ? AND title = ? AND person = ?', list, id, who)
-    if (!groupOrder(db, list, 'film').slice(0, TOP).includes(id)) throw new Refused('That film is no longer in the top 5.', 409)
+    if (!part || !groupOrder(db, list, 'film', part.id).slice(0, TOP).includes(id)) throw new Refused('That film is no longer in the top 5.', 409)
     run(db, 'INSERT OR REPLACE INTO votes VALUES (?, ?, ?, ?, ?)', list, id, who, yes ? 1 : 0, Date.now())
   })
 }
@@ -394,7 +398,6 @@ export function endCurrent(db: DB, list: string, who: string, style: Style, how:
 export function view(db: DB, list: string, who: string) {
   mustBeIn(db, list, who)
   const names = new Map(all(db, 'SELECT id, name FROM people').map(p => [p.id as string, p.name as string]))
-  const films = groupOrder(db, list, 'film')
   const ballots = all(db, 'SELECT title, person, yes FROM votes WHERE list = ?', list)
   const tonight = one(db, 'SELECT title FROM tonight WHERE list = ?', list)
   return {
@@ -417,11 +420,14 @@ export function view(db: DB, list: string, who: string) {
         },
       }
     }),
-    films: films.slice(0, TOP).map(id => {
-      const b = ballots.filter(v => v.title === id)
-      return { ...card(db, id, who), yes: b.filter(v => v.yes).map(v => names.get(v.person)!), no: b.filter(v => !v.yes).map(v => names.get(v.person)!),
-        mine: b.find(v => v.person === who) ? !!b.find(v => v.person === who)!.yes : null }
+    films: partsOf(db, list, 'film').map(({ id: part }) => {
+      const order = groupOrder(db, list, 'film', part)
+      return { part, more: Math.max(0, order.length - TOP), top: order.slice(0, TOP).map((id) => {
+        const b = ballots.filter(v => v.title === id)
+        const mine = b.find(v => v.person === who)
+        return { ...card(db, id, who), yes: b.filter(v => v.yes).map(v => names.get(v.person)!), no: b.filter(v => !v.yes).map(v => names.get(v.person)!),
+          mine: mine ? !!mine.yes : null }
+      }) }
     }),
-    moreFilms: Math.max(0, films.length - TOP),
   }
 }

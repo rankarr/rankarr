@@ -4,7 +4,7 @@ import type { cards, card, view, Kind } from '../../lib/lists'
 export type Card = ReturnType<typeof card>
 export type Cards = ReturnType<typeof cards>
 export type ListView = ReturnType<typeof view>
-export interface PickPart { style: StyleName | null, lists: string[], settled: number, total: number, cards: Card[] }
+export interface PickPart { part: PartName, lists: string[], settled: number, total: number, cards: Card[] }
 export interface PickView { ask: PickPart | null, orders: PickPart[] }
 export type Queue = ListView['queues'][number]
 export interface Me {
@@ -13,8 +13,9 @@ export interface Me {
   failed: { id: number, kind: string, name: string }[], synced: number
 }
 
-export const STYLE_NAMES = { anime: 'Anime', asian: 'Asian live action', western: 'Western' } as const
-export type StyleName = keyof typeof STYLE_NAMES   // 'anime' | 'asian' | 'western'
+export const PART_NAMES = { anime: 'Anime', asian: 'Asian live action', western: 'Western', live: 'Live action' } as const
+export type PartName = keyof typeof PART_NAMES   // 'anime' | 'asian' | 'western' | 'live'
+export const PARTS_OF: Record<Kind, PartName[]> = { film: ['anime', 'live'], series: ['anime', 'asian', 'western'] }
 
 export const useToast = () => useState<string>('toast', () => '')
 let timer: ReturnType<typeof setTimeout> | undefined

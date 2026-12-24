@@ -43,11 +43,11 @@ const group = computed(() => (v.value?.members.length ?? 0) > 1)
 
       <SeriesQueue v-for="q in v.queues" :key="`${v.id} ${q.style}`" :v="v" :q="q" :busy="busy" :me="me!.name" @act="act" />
 
-      <section class="stack">
-        <h2>Top films</h2>
-        <p v-if="!v.films.length" class="muted">No starred films yet. <NuxtLink to="/swipe">Swipe some in.</NuxtLink></p>
-        <ol class="stack"><FilmRow v-for="(c, i) in v.films" :key="c.id" :c="c" :place="i + 1" :decides="v.decides" :group="group" :busy="busy" @act="act" /></ol>
-        <p v-if="v.moreFilms" class="muted small">{{ v.moreFilms }} more behind these. Skip one and the next comes up.</p>
+      <section v-for="f in v.films" :key="f.part" class="stack" :data-films="f.part">
+        <h2>Top {{ PART_NAMES[f.part].toLowerCase() }} films</h2>
+        <p v-if="!f.top.length" class="muted">None starred yet. <NuxtLink to="/swipe">Swipe some in.</NuxtLink></p>
+        <ol class="stack"><FilmRow v-for="(c, i) in f.top" :key="c.id" :c="c" :place="i + 1" :decides="v.decides" :group="group" :busy="busy" @act="act" /></ol>
+        <p v-if="f.more" class="muted small">{{ f.more }} more behind these. Skip one and the next comes up.</p>
       </section>
     </template>
   </main>

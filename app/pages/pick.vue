@@ -21,15 +21,15 @@ watch(kind, () => { p.value = null; load().catch(e => say(e.message)) }, { immed
     </div>
     <template v-if="p">
       <header v-if="p.ask"><h1>Which would you watch first?</h1>
-        <p class="muted">{{ p.ask.settled }} of your top {{ Math.min(5, p.ask.total) }} {{ p.ask.style ? STYLE_NAMES[p.ask.style].toLowerCase() + ' ' : '' }}settled, for {{ and(p.ask.lists) }}</p></header>
+        <p class="muted">{{ p.ask.settled }} of your top {{ Math.min(5, p.ask.total) }} {{ PART_NAMES[p.ask.part].toLowerCase() }} settled, for {{ and(p.ask.lists) }}</p></header>
       <header v-else-if="p.orders.length"><h1>Everything here is settled</h1><p class="muted">Star something new and it gets its turn here.</p></header>
       <header v-else><h1>Nothing to rank yet</h1><p class="muted">Star some {{ kind === 'film' ? 'films' : 'series' }} first. <NuxtLink to="/swipe">Swipe</NuxtLink></p></header>
       <div v-if="p.ask" class="three" :class="{ pair: p.ask.cards.length === 2 }">
         <button v-for="c in p.ask.cards" :key="c.id" :disabled="busy" @click="pick(c.id)"><PosterImg :c="c" /><strong>{{ c.name }}</strong><span class="muted small">{{ facts(c) }}</span></button>
       </div>
       <button class="undo" :disabled="busy" @click="send('undo', {}, 'Undone')">Undo</button>
-      <section v-for="o in p.orders" :key="o.style ?? ''" class="stack">
-        <h2>Your order{{ o.style ? `: ${STYLE_NAMES[o.style].toLowerCase()}` : '' }}</h2>
+      <section v-for="o in p.orders" :key="o.part" class="stack">
+        <h2>Your order: {{ PART_NAMES[o.part].toLowerCase() }}</h2>
         <ol><li v-for="(c, i) in o.cards" :key="c.id" class="row spread" :class="{ guess: i >= o.settled }">
           <span><b>{{ i + 1 }}</b>{{ c.name }}</span><button class="plain small" :disabled="busy" @click="send('rank-again', { title: c.id })">Rank it again</button></li></ol>
         <p v-if="o.settled < o.total" class="muted small">Dimmed places are a best guess.</p>
