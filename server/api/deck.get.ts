@@ -5,7 +5,7 @@ export default route(({ db, who, event }) => {
   const kind = oneOf(q.kind, 'film', 'series')
   const deck = oneOf(q.deck, 'mine', 'new', 'watched')
   const got = cards(db, who, deck, kind, q.part ? oneOf(q.part, ...PARTS[kind].map(p => p.id)) : null)
-  // All done: where there is more.
-  const more = got.left ? [] : (['new', 'mine', 'watched'] as const).flatMap(d => (['film', 'series'] as const).map(k => ({ deck: d, kind: k, left: cards(db, who, d, k, null, 0).left }))).filter(m => m.left)
+  // For when these are done: where there is more.
+  const more = (['new', 'mine', 'watched'] as const).flatMap(d => (['film', 'series'] as const).map(k => ({ deck: d, kind: k, left: cards(db, who, d, k, null, 0).left }))).filter(m => m.left && !(got.left && m.deck === deck && m.kind === kind))
   return { ...got, more }
 })

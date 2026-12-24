@@ -32,9 +32,6 @@ input, select { background: var(--ink); border: 1px solid var(--line); border-ra
 .tabs { display: flex; gap: .4rem; overflow-x: auto; scrollbar-width: none; margin: 0 -1rem; padding: 3px 1rem; }
 .tabs button { white-space: nowrap; background: none; color: var(--muted); }
 .tabs button[aria-selected="true"] { background: var(--text); border-color: var(--text); color: var(--ink); }
-.switch { display: flex; border: 1px solid var(--line); border-radius: 999px; justify-self: start; max-width: 100%; }
-.switch button { position: relative; border: 0; background: none; color: var(--muted); padding: .4rem .85rem; line-height: 1.15; } .switch [aria-selected="true"] { background: var(--raised); color: var(--text); }
-.switch i { position: absolute; top: .35rem; right: .4rem; width: 8px; height: 8px; border-radius: 50%; background: var(--gold); }
 .tag { display: inline-block; border: 1px solid var(--line); border-radius: 6px; padding: 0 .4rem; font-size: .78rem; color: var(--muted); }
 .tag.gold { color: var(--gold); border-color: #6b5220; }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }

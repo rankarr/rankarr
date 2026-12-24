@@ -54,10 +54,7 @@ const mark = (t: Title) => [t.star && 'favourite', t.place && `place ${t.place}`
   <main class="page">
     <input v-model="find" type="search" placeholder="Search by name" aria-label="Search by name" enterkeyhint="search">
     <div class="row filters">
-      <div class="switch" role="tablist" aria-label="Films or series">
-        <button role="tab" :aria-selected="f.kind === 'film'" @click="f.kind = 'film'">Films</button><button role="tab" :aria-selected="f.kind === 'series'" @click="f.kind = 'series'">Series</button>
-      </div>
-      <select v-model="f.part" aria-label="Which kind"><option value="">All kinds</option><option v-for="s in PARTS_OF[f.kind]" :key="s" :value="s">{{ PART_NAMES[s] }}</option></select>
+      <KindSwitch v-model:kind="f.kind" v-model:part="f.part" :parts="PARTS_OF[f.kind].map(x => ({ part: x }))" any />
       <select v-model="f.show" aria-label="Show"><option v-for="(s, k) in SHOW" :key="k" :value="k">{{ s[0] }}</option></select>
       <select v-model="f.sort" aria-label="Order"><option v-for="(s, k) in SORT" :key="k" :value="k">{{ s[0] }}</option></select>
     </div>
@@ -85,7 +82,7 @@ const mark = (t: Title) => [t.star && 'favourite', t.place && `place ${t.place}`
 <style scoped>
 .page { gap: .9rem; }
 a { color: var(--gold); }
-.filters { display: grid; grid-template-columns: 1fr 1fr; } .filters .switch { justify-self: stretch; } .filters .switch button { flex: 1; }
+.filters { display: grid; grid-template-columns: 1fr 1fr; } .filters .bar { grid-column: 1 / -1; }
 .filters select { border-radius: 999px; font-weight: 600; text-overflow: ellipsis; padding: .4rem .8rem; }
 .grid { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(98px, 1fr)); gap: 1rem .7rem; }
 .grid li { min-width: 0; }

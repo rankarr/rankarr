@@ -49,15 +49,26 @@ const group = computed(() => (v.value?.members.length ?? 0) > 1)
 
 // One thing at a time (owner, 2026-12-24): each type of series, the films, the rewatches. The dot: your vote is still missing.
 const sections = computed(() => v.value ? [
-  ...v.value.queues.map(q => ({ id: q.style as string, name: PART_NAMES[q.style], dot: group.value && !!q.round?.waiting.includes(me.value!.name) })),
-  ...(v.value.films.length ? [{ id: 'films', name: 'Films', dot: false }] : []),
-  ...(v.value.rewatch.length ? [{ id: 'rewatch', name: 'Rewatch', dot: false }] : []),
+  ...v.value.queues.map(q => ({ id: q.style as string, dot: group.value && !!q.round?.waiting.includes(me.value!.name) })),
+  ...(v.value.films.length ? [{ id: 'films', dot: false }] : []),
+  ...(v.value.rewatch.length ? [{ id: 'rewatch', dot: false }] : []),
 ] : [])
 const at = computed(() => sections.value.some(s => s.id === show.value) ? show.value : sections.value[0]?.id)
 const queue = computed(() => v.value?.queues.find(q => q.style === at.value))
 const part = useState('film-part', () => localStorage.getItem('film-part') ?? 'live')
 watch(part, p => localStorage.setItem('film-part', p))
 const films = computed(() => at.value === 'films' ? v.value!.films.find(f => f.part === part.value) ?? v.value!.films[0] : undefined)
+// The same bar as in Pick: what kind first, then which. Going back to the series brings back the type you were on.
+type Sort = 'film' | 'series' | 'rewatch'
+const sorts = computed(() => [
+  ...(v.value?.films.length ? [{ id: 'film' as Sort, name: 'Films' }] : []),
+  ...(v.value?.queues.length ? [{ id: 'series' as Sort, name: 'Series', ask: sections.value.some(s => s.dot) && !queue.value }] : []),
+  ...(v.value?.rewatch.length ? [{ id: 'rewatch' as Sort, name: 'Rewatch' }] : []),
+])
+const style = ref(''); watch(queue, (q) => { if (q) style.value = q.style }, { immediate: true })
+const sort = computed<Sort>({ get: () => queue.value ? 'series' : films.value ? 'film' : 'rewatch', set: (s) => { show.value = s === 'film' ? 'films' : s === 'rewatch' ? s : style.value } })
+const types = computed(() => queue.value ? v.value!.queues.map(q => ({ part: q.style as PartName, ask: sections.value.some(s => s.id === q.style && s.dot) })) : films.value ? v.value!.films.map(f => ({ part: f.part as PartName })) : [])
+const type = computed<PartName | ''>({ get: () => queue.value?.style ?? films.value?.part ?? '', set: (p) => { if (queue.value) show.value = p; else part.value = p } })
 const leftOut = computed(() => v.value?.leftOut.filter(o => queue.value ? o.kind === 'series' && o.part === at.value : films.value ? o.kind === 'film' && o.part === films.value.part : false) ?? [])
 </script>
 
@@ -68,9 +79,7 @@ const leftOut = computed(() => v.value?.leftOut.filter(o => queue.value ? o.kind
     <template v-if="v">
       <h1 class="unseen">{{ v.name }}</h1>   <!-- the chosen button says it already -->
       <div class="with"><p class="muted small">{{ group ? and(v.members) : 'Just you' }}</p><NotifyPanel at="bell" /></div>
-      <div v-if="sections.length > 1" class="switch sections" role="tablist" aria-label="Sections">
-        <button v-for="x in sections" :key="x.id" role="tab" :aria-selected="x.id === at" @click="show = x.id">{{ x.name }}<i v-if="x.dot" aria-label="your vote is missing" /></button>
-      </div>
+      <KindSwitch v-if="sections.length" v-model:kind="sort" v-model:part="type" :kinds="sorts" :parts="types" />
       <button v-if="v.tonight && at !== 'films'" class="film-tonight" @click="show = 'films'"><span class="tag gold">Tonight's film</span> {{ v.tonight.name }}</button>
 
       <SoloSeries v-if="queue && !group" :key="`solo ${v.id} ${queue.style}`" :q="queue" :busy="busy" @act="act" />
@@ -85,9 +94,6 @@ const leftOut = computed(() => v.value?.leftOut.filter(o => queue.value ? o.kind
           </div>
         </section>
         <section class="stack" :data-films="films.part">
-          <div v-if="v.films.length > 1" class="switch" role="tablist" aria-label="Kind of film">
-            <button v-for="f in v.films" :key="f.part" role="tab" :aria-selected="f === films" @click="part = f.part">{{ PART_NAMES[f.part] }} films</button>
-          </div>
           <p v-if="group && films.top.length" class="muted small">Say yes or no to each. {{ v.decides ? 'You then choose' : `${v.owner} then chooses` }} what you watch tonight.</p>
           <p v-if="!films.top.length" class="muted">No favourites here yet. <NuxtLink to="/swipe">Swipe some in.</NuxtLink></p>
           <ol class="stack"><FilmRow v-for="(c, i) in films.top" :key="c.id" :c="c" :place="i + 1" :decides="v.decides" :group="group" :busy="busy" @act="act" /></ol>
@@ -120,7 +126,6 @@ a { color: var(--gold); }
 summary { cursor: pointer; padding: .5rem 0; } details li { flex-wrap: nowrap; padding: .4rem 0; border-bottom: 1px solid var(--line); } details button { flex: none; }
 .again { display: grid; grid-template-columns: 90px minmax(0, 1fr); gap: 1rem; align-items: start; } .start { justify-self: start; }
 .with { margin-top: -.5rem; display: flex; justify-content: space-between; align-items: center; gap: .6rem; } .unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-.sections { overflow-x: auto; scrollbar-width: none; } .sections button { white-space: nowrap; } @media (max-width: 420px) { .sections button { padding: .4rem .5rem; font-size: .9rem; } } .sections i { top: .3rem; right: .3rem; }
 .film-tonight { justify-self: start; text-align: left; }
 .tonight { display: grid; grid-template-columns: 110px 1fr; gap: 1rem; border: 1px solid #6b5220; }
 .tonight .tag { justify-self: start; }

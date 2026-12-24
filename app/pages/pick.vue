@@ -14,15 +14,16 @@ watch(() => route.query, (q) => {
 const find = ref('')
 const behind = computed(() => (p.value?.backlog ?? []).filter(c => c.name.toLowerCase().includes(find.value.trim().toLowerCase())))
 const p = computed(() => all.value?.find(x => x.part === part.value))
-// One line, the most telling first: it is what the question is about.
-const progress = computed(() => {
+// What the question is about, after how far you are.
+const note = computed(() => {
   const x = p.value
   if (!x) return ''
-  if (x.finished) return `Finished airing: ${x.finished}`
-  if (x.placing) return `Finding the place of ${x.placing}`
-  if (x.cameUp.length) return `Up from your backlog: ${and(x.cameUp)}`
-  return `${x.settled} of your top ${x.want} settled, for ${and(x.lists)}`
+  if (x.finished) return `finished: ${x.finished}`
+  if (x.placing) return `placing ${x.placing}`
+  if (x.cameUp.length) return `from your backlog: ${and(x.cameUp)}`
+  return ''
 })
+const sorts = computed(() => (['film', 'series'] as const).map(k => ({ id: k, name: k === 'film' ? 'Films' : 'Series', ask: k !== kind.value && me.value!.pick[k] })))   // picks waiting on the other side
 const FEW = 10; const whole = ref(false); watch(part, () => { whole.value = false })
 const next = computed(() => all.value?.find(x => x.ask && x.part !== part.value))
 const busy = ref(false)
@@ -57,11 +58,11 @@ watch(kind, () => { all.value = null; rewatch.value = []; part.value = ''; load(
 
 <template>
   <main class="page">
-    <KindSwitch v-model:kind="kind" v-model:part="part" :parts="tabs" />
+    <KindSwitch v-model:kind="kind" v-model:part="part" :kinds="sorts" :parts="tabs" />
     <template v-if="all">
       <template v-if="p">
         <header v-if="p.ask" class="asking"><h1>Which would you watch first?</h1>
-          <p class="muted small line" :class="{ up: p.finished }">{{ progress }}</p></header>
+          <p class="line"><b>{{ p.settled }} of {{ p.want }}</b> settled<span v-if="note" class="small" :class="p.finished ? 'up' : 'muted'"> · {{ note }}</span></p></header>
         <header v-else-if="p.skipped" class="stack"><h1>That's all for now</h1><p class="muted">The ones you couldn't decide on come back tomorrow. Until then a best guess counts.</p>
           <div class="row"><button v-if="next" class="main" @click="part = next.part">On to {{ inText(next.part) }}</button>
             <button :disabled="busy" @click="send('pick-later', { now: true })">Ask me again now</button></div></header>
@@ -122,7 +123,7 @@ watch(kind, () => { all.value = null; rewatch.value = []; part.value = ''; load(
           <div class="row"><button class="main" :disabled="busy" @click="about('rewatch', 'On your rewatch list')">Yes, someday</button>
             <button :disabled="busy" @click="about('rest', 'Not now, then')">Not now</button>
             <button class="plain" :disabled="busy" @click="about('done', `Done with ${again.card.name}`)">Done with it</button></div>
-          <p v-if="again.left > 1" class="muted small">{{ again.left - 1 }} more after this. Swipe, Watched goes faster.</p>
+          <p v-if="again.left > 1" class="muted small">There are more after this. Swipe, Watched goes faster.</p>
         </div>
       </section>
     </template>
@@ -141,7 +142,7 @@ header h1 { font-size: clamp(1.1rem, 5.7vw, 1.6rem); } .asking h1, .line { white
 .three .choice:hover { border-color: var(--gold); }
 .review { display: grid; grid-template-columns: 90px 1fr; gap: 1rem; align-items: start; border: 1px solid #6b5220; }
 .under { justify-content: center; margin-top: -.6rem; } .more { justify-self: start; }
-.up { color: var(--gold); }
+.up { color: var(--gold); } .line b { color: var(--gold); }
 summary { cursor: pointer; padding: .6rem 0; } summary h2 { display: inline; }
 ol, ul { list-style: none; margin: 0; padding: 0; }
 li { border-bottom: 1px solid var(--line); flex-wrap: nowrap; }

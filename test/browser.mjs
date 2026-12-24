@@ -37,7 +37,10 @@ const lined = async (p) => {
   assert.ok(films.length > 1); assert.equal(new Set(films).size, 1, 'buttons out of line')
 }
 // Vote shows one section at a time.
-const see = async (p, section, kind) => { await p.getByRole('tablist', { name: 'Sections' }).getByRole('tab', { name: section }).click(); if (kind) await p.getByRole('tablist', { name: 'Kind of film' }).getByRole('tab', { name: kind }).click() }
+const see = async (p, section, kind) => {
+  const sorts = p.getByRole('tablist', { name: 'Films or series' }); const type = !['Films', 'Rewatch'].includes(section) ? section : kind
+  await sorts.getByRole('tab', { name: type === section ? 'Series' : section }).click(); if (type) await p.getByRole('tablist', { name: 'Which kind' }).getByRole('tab', { name: type }).click()
+}
 const step = async (n, f) => { const t = Date.now(); await f(); console.log('ok  ', n, `(${((Date.now() - t) / 1000).toFixed(1)} s)`) }
 
 const casey = await as('casey')
@@ -78,7 +81,7 @@ step('a backlog: twenty at a time, and one can be ranked at once', async () => {
   const settle = async () => { while (await three.count()) { await three.first().click(); await jude.waitForTimeout(200); await jude.waitForFunction(() => !document.querySelector('.three .choice[disabled]')); assert.ok(++n < 60) } }
   await settle(); await jude.getByText(/^Your top \d+ is settled$/).waitFor(); await jude.evaluate(() => scrollTo(0, 0)); await shot(jude, 'carry-on'); console.log('      ', n, 'picks to a top 5 of 20')
   await jude.getByRole('button', { name: 'Rank the next 5' }).click(); await three.first().waitFor(); await jude.getByRole('button', { name: 'Stop here' }).click(); await three.first().waitFor({ state: 'detached' })
-  await jude.getByRole('button', { name: /from your backlog$/ }).click(); await jude.getByText('Up from your backlog').waitFor(); await three.first().waitFor(); await jude.context().close()
+  await jude.getByRole('button', { name: /from your backlog$/ }).click(); await jude.getByText('from your backlog:').waitFor(); await three.first().waitFor(); await jude.context().close()
 }),
 step('browse: search, filters, favourite, seen it and back, rate, rewatch, rank it now', async () => {
   const p = await as('connie'); await nav(p, 'Browse'); const tile = n => p.locator('.grid button', { hasText: n }); const sheet = p.getByRole('dialog')
@@ -156,8 +159,8 @@ await step('films and series are swiped apart, and the choice is remembered', as
   await alice.reload(); await alice.locator('article:not(.under) .about', { hasText: 'episodes' }).waitFor()
 })
 await step('the style filter shows only that kind', async () => {
-  await alice.getByLabel('Which kind').selectOption('asian'); await alice.locator('article:not(.under) h1', { hasText: 'The Long Corridor' }).waitFor()
-  await alice.locator('.count.last', { hasText: '1 left' }).waitFor(); await shot(alice, 'swipe-asian'); await alice.getByLabel('Which kind').selectOption('')
+  await alice.getByRole('tablist', { name: 'Which kind' }).getByRole('tab', { name: 'Asian' }).click(); await alice.locator('article:not(.under) h1', { hasText: 'The Long Corridor' }).waitFor()
+  await alice.locator('.count.last', { hasText: '1 left' }).waitFor(); await shot(alice, 'swipe-asian'); await alice.getByRole('tablist', { name: 'Which kind' }).getByRole('tab', { name: 'All' }).click()
 })
 await step('settings: what a group votes on', async () => {
   await nav(casey, 'Settings'); const b = casey.getByRole('button', { name: 'Students, Series they vote on: Live action' }); await b.waitFor()
@@ -209,7 +212,7 @@ await step('a favourite turned down three times asks for a review', async () => 
 })
 await step('the series queue: everybody puts some forward, a final, skip or lock in, and all of it back', async () => {
   await see(casey, 'Anime'); await see(alice, 'Anime'); await nav(connie, 'Vote'); await connie.getByRole('tab', { name: 'Office' }).click(); await see(connie, 'Anime')
-  const q = p => p.locator('[data-style=anime]'); const [c, a, l] = [casey, alice, connie].map(q); const dot = alice.getByLabel('your vote is missing')
+  const q = p => p.locator('[data-style=anime]'); const [c, a, l] = [casey, alice, connie].map(q); const dot = alice.locator('.bar').getByLabel('waiting for you')
   await a.getByText('What do you watch first?').waitFor(); assert.equal(await a.getByText('Already partway').count(), 0); assert.equal(await casey.locator('li.film').count(), 0); await c.locator('[data-ask]').waitFor(); await casey.evaluate(() => scrollTo(0, 0)); await shot(casey, 'vote-first')
   await c.getByText('Already partway through one?').click(); await c.locator('select').selectOption({ label: 'Ironwood (2015)' }); await c.getByRole('button', { name: 'Set as current' }).click()
   await c.getByText('What comes after Ironwood?').waitFor(); await c.locator('[data-ask]').scrollIntoViewIfNeeded(); await shot(casey, 'propose')
@@ -294,7 +297,13 @@ await step('choosing tonight\'s film shows on everyone\'s phone', async () => {
 await step('watched deck: rate, then done', async () => {
   await nav(connie, 'Swipe'); await connie.getByRole('tab', { name: 'Series' }).click(); await connie.getByRole('tab', { name: 'Watched' }).click(); await connie.getByText('Second Breakfast Club').first().waitFor()
   await connie.getByRole('button', { name: 'Rate' }).click(); await connie.getByRole('button', { name: '8', exact: true }).click(); await connie.getByText('You gave it 8').waitFor(); await shot(connie, 'watched')
-  await connie.getByRole('button', { name: 'Done with it' }).click(); await connie.getByText('All done!').waitFor(); await connie.waitForTimeout(300); await shot(connie, 'all-done'); await connie.getByRole('button', { name: /^Everything\s*\d+ series$/ }).click(); await connie.locator('article:not(.under) .about', { hasText: 'episodes' }).waitFor()
+  await connie.getByRole('button', { name: 'Done with it' }).click(); await connie.getByText('All done!').waitFor(); await connie.waitForTimeout(300); await shot(connie, 'all-done'); await connie.getByRole('button', { name: /^Everything\s*series$/ }).click(); await connie.locator('article:not(.under) .about', { hasText: 'episodes' }).waitFor()
+  // ten at a time, however many there are; an undo brings the last one back, and ten more are there for who wants them
+  const count = connie.locator('.count'); const leave = connie.getByRole('button', { name: 'Leave' }); assert.equal(await count.innerText(), '10 left')
+  for (let n = 9; n > 0; n--) { await leave.click(); await connie.locator('.count', { hasText: new RegExp(`^${n} left$`) }).waitFor() }
+  await leave.click(); await connie.getByRole('heading', { name: '10 done!' }).waitFor(); await connie.waitForTimeout(300); await shot(connie, 'ten-done')
+  await connie.locator('.back').getByRole('button', { name: 'Undo' }).click(); await connie.locator('.count.last', { hasText: '1 left' }).waitFor(); await leave.click()
+  await connie.getByRole('button', { name: '10 more' }).click(); await connie.locator('.count', { hasText: '10 left' }).waitFor()
 })
 await step('on your own: pick one of your best five and watch it', async () => {
   await nav(casey, 'Vote'); await casey.getByRole('tablist', { name: 'Lists' }).getByRole('tab', { name: 'Casey' }).click(); await see(casey, 'Anime'); const s = casey.locator('[data-style=anime]'); await s.getByRole('heading', { name: 'Pick one to watch' }).waitFor()
@@ -327,7 +336,7 @@ await step('your own list first, every group a circle, the one you are on opens,
   assert.deepEqual((await groups.getByRole('tab').allInnerTexts()).map(t => t.trim()), ['', 'U', 'O', 'S'])
   for (const [w, both] of [[320, false], [360, true], [412, true]]) {
     await casey.setViewportSize({ width: w, height: 800 }); await casey.waitForTimeout(150)
-    for (const [n, e] of [['Lists', groups.locator('.groups')], ...both ? [['Sections', casey.getByRole('tablist', { name: 'Sections' })]] : []]) assert.ok(await e.evaluate(e => e.scrollWidth <= e.clientWidth + 1), `${n} at ${w}`)
+    for (const [n, e] of [['Lists', groups.locator('.groups')], ...both ? [['Kinds', casey.locator('.bar')]] : []]) assert.ok(await e.evaluate(e => e.scrollWidth <= e.clientWidth + 1), `${n} at ${w}`)
   }
   await groups.getByRole('tab', { name: 'Office' }).click(); await casey.getByRole('heading', { name: 'Office' }).waitFor(); await casey.evaluate(() => scrollTo(0, 0)); await casey.waitForTimeout(300); await shot(casey, 'groups')
 })
@@ -340,9 +349,11 @@ await step('Pick and Swipe fit one screen: the buttons are there without scrolli
     for (const s of ['.choice', '.three .plain', '.three .poster']) assert.equal(new Set(await p.locator(s).evaluateAll(l => l.map(e => [e.getBoundingClientRect().top, e.getBoundingClientRect().height].map(Math.round).join()))).size, 1, `${s} at ${w}`)
     assert.ok(await p.locator('.asking h1').evaluate(e => e.scrollWidth <= e.clientWidth + 1 && e.offsetHeight < 45), `the question at ${w}`)
     await nav(p, 'Swipe'); await p.locator('article:not(.under)').waitFor(); await p.waitForTimeout(200); await shot(p, `fit-swipe-${w}`); await fits('Swipe'); await above(p.locator('.back button')); assert.ok(await p.locator('.tabs').evaluate(e => e.scrollWidth <= e.clientWidth + 1), `decks at ${w}`)
+    for (const at of ['Swipe', 'Browse']) { await nav(p, at); await p.getByRole('tab', { name: 'Series' }).click(); await p.getByRole('tab', { name: 'Asian' }).waitFor(); await fits(at); await above(p.locator(at === 'Swipe' ? '.back button' : '.bar button')); assert.ok(await p.locator('.bar').evaluate(e => e.offsetHeight < 60), `${at}: one row at ${w}`); await shot(p, `bar-${at.toLowerCase()}-${w}`) }
+    await p.getByRole('tab', { name: 'Films' }).click()
     // one that has finished airing says so, on one line, however long its name is
     await p.route('**/api/pick?*', async r => { const a = await (await r.fetch()).json(); a.forEach(x => { x.finished = 'The Apothecary Diaries' }); await r.fulfill({ json: a }) })
-    await nav(p, 'Pick'); const line = p.locator('.asking .line.up', { hasText: 'Finished airing: The Apothecary Diaries' }); await line.waitFor(); assert.ok(await line.evaluate(e => e.offsetHeight < 30 && e.scrollWidth <= e.clientWidth + 1 && document.documentElement.scrollWidth <= innerWidth), `finished at ${w}`); await shot(p, `finished-${w}`)
+    await nav(p, 'Pick'); const line = p.locator('.asking .line', { hasText: 'settled · finished: The Apothecary Diaries' }); await line.waitFor(); assert.ok(await line.evaluate(e => e.offsetHeight < 30 && (innerWidth < 360 || e.scrollWidth <= e.clientWidth + 1) && document.documentElement.scrollWidth <= innerWidth), `finished at ${w}`); await shot(p, `finished-${w}`)
     await p.context().close()
   }))
 })

@@ -6,7 +6,7 @@ export type Cards = ReturnType<typeof cards> & { more: { deck: 'mine' | 'new' | 
 export type Fancy = ReturnType<typeof fancy>[number]
 export type Title = ReturnType<typeof library>[number]
 export type ListView = ReturnType<typeof view>
-export interface PickPart { part: PartName, lists: string[], settled: number, total: number, want: number, untried: number, placing: string | null, ask: Card[] | null, skipped: boolean, cameUp: string[], finished: string | null, order: Named[], backlog: Named[] }
+export interface PickPart { part: PartName, settled: number, total: number, want: number, untried: number, placing: string | null, ask: Card[] | null, skipped: boolean, cameUp: string[], finished: string | null, order: Named[], backlog: Named[] }
 export interface Named { id: number, name: string, year: number | null }
 export type Queue = ListView['queues'][number]
 export type Round = NonNullable<Queue['round']>

@@ -16,11 +16,19 @@ const part = computed({ get: () => parts.value[kind.value]!, set: (p) => { parts
 const cards = ref<Card[] | null>(null)
 const left = ref(0)
 const more = ref<Cards['more']>([])
-const near = computed(() => left.value <= 3 ? 'last' : left.value <= 10 ? 'near' : '')   // the closer to zero, the brighter
+// Ten at a time (owner, 2026-12-24: "136 films left to swipe is VERY daunting"), then a pat on the back, and ten more for who wants them. Each deck counts for itself.
+const ROUND = 10
+const rounds = useState<Record<string, number>>('deck-rounds', () => ({}))
+const place = computed(() => `${deck.value} ${kind.value} ${part.value}`)
+const done = computed({ get: () => rounds.value[place.value] ?? 0, set: (n) => { rounds.value = { ...rounds.value, [place.value]: Math.min(ROUND, Math.max(0, n)) } } })
+const togo = computed(() => Math.min(left.value, ROUND - done.value))
+const near = computed(() => togo.value <= 2 ? 'last' : togo.value <= 5 ? 'near' : '')   // the closer to zero, the brighter
+// After an undo or a redo: a card that is back is one more to go.
+async function reload() { const was = left.value; await load(); done.value += was - left.value }
 const goTo = (m: Cards['more'][number]) => { deck.value = m.deck; kind.value = m.kind; parts.value = { ...parts.value, [m.kind]: '' } }
 const rating = ref(false)
 const drag = reactive({ on: false, x: 0, y: 0, out: '' as '' | Way })
-const top = computed(() => cards.value?.[0])
+const top = computed(() => done.value < ROUND ? cards.value?.[0] : undefined)
 
 const what = computed(() => `${part.value ? `${inText(part.value)} ` : ''}${kind.value === 'film' ? 'film' : 'series'}`)
 async function load() {
@@ -37,17 +45,17 @@ async function go(way: Way, score?: number) {
   if (score) { try { await sent; c.score = score; say(`${c.name}: ${score}. Now keep it for a rewatch, or done?`) } catch (e) { say((e as Error).message) } return }
   drag.out = way; useToast().value = ''   // what was said about the last card
   await new Promise(r => setTimeout(r, 180))
-  cards.value = cards.value!.slice(1); left.value--; Object.assign(drag, { x: 0, y: 0, out: '' })
-  try { await sent } catch (e) { say((e as Error).message); return load() }
-  if (!cards.value.length) await load()   // the next ones, or what else there is
+  cards.value = cards.value!.slice(1); left.value--; done.value++; Object.assign(drag, { x: 0, y: 0, out: '' })
+  try { await sent } catch (e) { say((e as Error).message); return reload() }
+  if (!top.value) await load()   // the next ones, or what else there is
 }
 async function rest() {
   const c = top.value
   if (!c || drag.out) return
   try { const r = await api<{ until: number }>('title', { title: c.id, do: 'rest' }); say(`${c.name}: not before ${until(r.until)}`) } catch (e) { say((e as Error).message) }
-  await load().catch(e => say(e.message))
+  await reload().catch(e => say(e.message))
 }
-async function again() { try { await api('again', { deck: deck.value, kind: kind.value, part: part.value }); await load() } catch (e) { say((e as Error).message) } }
+async function again() { try { await api('again', { deck: deck.value, kind: kind.value, part: part.value }); done.value = 0; await load() } catch (e) { say((e as Error).message) } }
 
 let from = { x: 0, y: 0 }
 function down(e: PointerEvent) { if (rating.value || drag.out) return; from = { x: e.clientX, y: e.clientY }; drag.on = true; (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId) }
@@ -70,7 +78,7 @@ watch([deck, kind, part], () => { localStorage.setItem('deck-kind', kind.value);
     <div class="tabs" role="tablist" aria-label="Decks">
       <button v-for="(n, d) in NAMES" :key="d" role="tab" :aria-selected="d === deck" @click="deck = d">{{ n }}</button>
     </div>
-    <KindSwitch v-model:kind="kind" v-model:part="part" :parts="PARTS_OF[kind].map(x => ({ part: x }))" any="All kinds" />
+    <KindSwitch v-model:kind="kind" v-model:part="part" :parts="PARTS_OF[kind].map(x => ({ part: x }))" any />
     <template v-if="cards">
       <template v-if="top">
         <div class="deck">
@@ -86,7 +94,7 @@ watch([deck, kind, part], () => { localStorage.setItem('deck-kind', kind.value);
               <p v-if="!c.onDisk" class="small">Not downloaded yet</p>
               <p class="overview small">{{ c.overview }}</p>
             </div>
-            <span v-if="c === top" class="count" :class="near" role="status">{{ left }} left</span>
+            <span v-if="c === top" class="count" :class="near" role="status">{{ togo }} left</span>
             <span v-if="c === top && (way || drag.out)" class="stamp" :class="way || drag.out">{{ LABELS[deck][(way || drag.out) as Way] }}</span>
             
           </article>
@@ -102,13 +110,15 @@ watch([deck, kind, part], () => { localStorage.setItem('deck-kind', kind.value);
       </template>
       <div v-else class="panel stack done">
         <p class="cheer" aria-hidden="true">🎉</p>
-        <h1>All done!</h1>
-        <p class="muted">{{ { new: `You have been through every ${what}. New ones turn up here by themselves.`, mine: `Every favourite ${what} has had its turn.`, watched: `Every ${what} you have watched is sorted. Newly finished ones turn up here.` }[deck] }}</p>
-        <button v-if="me!.pick[kind]" class="main" @click="navigateTo(`/pick?kind=${kind}&part=${part}`)">Rank your favourites</button>
-        <div v-if="more.length" class="others"><button v-for="m in more" :key="m.deck + m.kind" @click="goTo(m)">{{ NAMES[m.deck] }}<span class="small muted">{{ m.left }} {{ m.kind === 'film' ? (m.left === 1 ? 'film' : 'films') : 'series' }}</span></button></div>
-        <button v-if="deck !== 'watched'" class="plain" @click="again">Go through these again</button>
+        <h1>{{ left ? `${ROUND} done!` : 'All done!' }}</h1>
+        <p v-if="left" class="muted">That's plenty for now. The rest keeps, so stop here or carry on.</p>
+        <p v-else class="muted">{{ { new: `You have been through every ${what}. New ones turn up here by themselves.`, mine: `Every favourite ${what} has had its turn.`, watched: `Every ${what} you have watched is sorted. Newly finished ones turn up here.` }[deck] }}</p>
+        <button v-if="left" class="main" @click="done = 0">{{ Math.min(left, ROUND) }} more</button>
+        <button v-if="me!.pick[kind]" :class="{ main: !left }" @click="navigateTo(`/pick?kind=${kind}&part=${part}`)">Rank your favourites</button>
+        <div v-if="more.length" class="others"><button v-for="m in more" :key="m.deck + m.kind" @click="goTo(m)">{{ NAMES[m.deck] }}<span class="small muted">{{ m.left <= ROUND ? `${m.left} ` : '' }}{{ m.kind === 'film' ? (m.left === 1 ? 'film' : 'films') : 'series' }}</span></button></div>
+        <button v-if="!left && deck !== 'watched'" class="plain" @click="again">Go through these again</button>
       </div>
-      <div class="row back"><button v-if="top && deck === 'watched' && !rating" :disabled="!!drag.out" @click="rest">Not now</button><button class="plain" @click="turnBack('undo', load)">Undo</button><button v-if="me?.redo" class="plain" @click="turnBack('redo', load)">Redo</button></div>
+      <div class="row back"><button v-if="top && deck === 'watched' && !rating" :disabled="!!drag.out" @click="rest">Not now</button><button class="plain" @click="turnBack('undo', reload)">Undo</button><button v-if="me?.redo" class="plain" @click="turnBack('redo', reload)">Redo</button></div>
     </template>
   </main>
 </template>
