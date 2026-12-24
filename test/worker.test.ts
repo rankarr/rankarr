@@ -197,6 +197,7 @@ test('a search: films and series, no people; found is not yet in Up Next, wanted
   const { db, dir, f, sr, al, id, read, work } = await world(t); await read(); f.known.push(show('Else B', 40))
   const ask = async (kind: string, q: object) => { run(db, 'INSERT INTO asks (kind, q, at) VALUES (?, ?, ?)', kind, JSON.stringify(q), Date.now()); await answer(db, dir, sr, al, () => {}, new Set()); return JSON.parse(one(db, 'SELECT answer FROM asks ORDER BY id DESC LIMIT 1')!.answer) }
   const got = await ask('search', { q: 'else', page: 1 }); assert.deepEqual(got, { ids: [id(9), id(40)], pages: 1 })
+  assert.deepEqual(L.library(db, 'casey', got.ids).filter(x => !x.known).map(x => [x.name, x.part]), [['Else B', 'anime'], ['Elsewhere', 'live']])   // for the filters
   assert.equal(L.library(db, 'casey').length, 3); assert.deepEqual(L.library(db, 'casey', got.ids).filter(x => !x.known).map(x => x.name).sort(), ['Else B', 'Elsewhere'])
   L.act(db, 'casey', id(40), 'star'); await work(); assert.equal(one(db, 'SELECT style FROM titles WHERE tmdb = 40')!.style, 'anime'); assert.equal(L.library(db, 'connie').length, 4)
   assert.deepEqual((await ask('search', { q: 'one', page: 1 })).ids, [id(1)])

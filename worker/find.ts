@@ -47,7 +47,9 @@ export async function search(db: DB, dir: string, sr: Seerr, q: string, page: nu
   const got = await sr.search(q, page)
   const ids = await each(got.results, 8, async (r) => {
     const id = known(db, r.kind, r.tmdb) ?? add(db, r.kind, r.tmdb, r.d)
-    await keepPoster(dir, id, text(r.d.posterPath)); return id
+    // Its type, for the filters: a search doesn't say, so once for each title.
+    const type = one(db, 'SELECT 1 FROM titles WHERE id = ? AND style IS NULL', id) ? learn(db, sr, id).catch(() => { /* next time */ }) : null
+    await Promise.all([type, keepPoster(dir, id, text(r.d.posterPath))]); return id
   })
   return { ids: [...new Set(ids)], pages: got.pages }
 }

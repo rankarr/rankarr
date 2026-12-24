@@ -45,12 +45,21 @@ async function look(page = 1) {
     const before = page > 1 && far.value ? far.value.titles.filter(t => !got.titles.some(x => x.id === t.id)) : []
     if (page === 1) outside.value = new Set()
     for (const t of got.titles) if (!t.known) outside.value.add(t.id)
-    far.value = { q, page, more: got.more, titles: [...before, ...got.titles] }
+    far.value = { q, page, more: got.more, titles: [...before, ...got.titles] }; fillUp()
   } catch (e) { if (q === wanted()) trouble.value = (e as Error).message } finally { if (q === wanted()) busy.value = false }
 }
 watch(find, () => { clearTimeout(typing); far.value = undefined; trouble.value = ''; busy.value = wanted().length > 1; if (busy.value) typing = setTimeout(look, 450) }, { immediate: true })
 onUnmounted(() => clearTimeout(typing))
 const others = computed(() => (far.value?.titles ?? []).filter(t => outside.value.has(t.id)).map(t => all.value?.find(x => x.id === t.id) ?? t))
+// The same filters and order as for our own (owner, 2026-12-24); "By name" keeps Seerr's order, the best match first.
+const fits = (t: Title) => t.kind === f.value.kind && (!f.value.part || t.part === f.value.part) && (SHOW[f.value.show] ?? SHOW.all!)[1](t)
+const shown = computed(() => { const l = others.value.filter(fits); return f.value.sort === 'name' ? l : l.sort((SORT[f.value.sort] ?? SORT.name!)[1]) })
+const otherKind = computed(() => others.value.filter(t => t.kind !== f.value.kind).length)
+const hidden = computed(() => others.value.length - otherKind.value - shown.value.length)
+const count = (n: number, kind: 'film' | 'series') => `${n} ${kind === 'series' ? 'series' : n === 1 ? 'film' : 'films'}`
+// A filter can leave little of a page of results: then the next pages come by themselves, up to a point.
+function fillUp() { if (far.value?.more && far.value.page < 4 && shown.value.length < 6) look(far.value.page + 1) }
+watch(f, () => { if (!busy.value) fillUp() }, { deep: true })
 const adding = ref(0)
 async function heart(t: Title) {
   if (adding.value) return
@@ -108,8 +117,8 @@ const mark = (t: Title) => [t.star && 'favourite', t.place && `place ${t.place}`
       </div>
       <section v-if="wanted().length > 1" class="stack far" aria-label="Everywhere else">
         <h2>Everywhere else</h2>
-        <ul v-if="others.length" class="grid">
-          <li v-for="t in others" :key="t.id">
+        <ul v-if="shown.length" class="grid">
+          <li v-for="t in shown" :key="t.id">
             <button :aria-label="[t.name, mark(t)].filter(Boolean).join(', ')" @click="openTitle(t.id)">
               <PosterImg :c="{ ...t, star: false }" />
               <span class="name">{{ t.name }}</span><span class="muted small">{{ t.kind === 'film' ? 'Film' : 'Series' }}{{ t.year ? `, ${t.year}` : '' }}</span>
@@ -120,6 +129,10 @@ const mark = (t: Title) => [t.star && 'favourite', t.place && `place ${t.place}`
         <p v-if="busy" class="muted small" role="status">Searching Seerr…</p>
         <p v-else-if="trouble" class="row small"><span>{{ trouble }}</span><button @click="look()">Try again</button></p>
         <p v-else-if="far && !others.length" class="muted small">Seerr knows nothing else by that name.</p>
+        <p v-else-if="far && !shown.length" class="muted small">Nothing from Seerr with these filters.</p>
+        <div v-if="!busy && (hidden || otherKind)" class="row"><span class="muted small">Outside them:</span>
+          <button v-if="hidden" @click="f.part = ''; f.show = 'all'">{{ count(hidden, f.kind) }}</button>
+          <button v-if="otherKind" @click="f.kind = f.kind === 'film' ? 'series' : 'film'; f.show = 'all'">{{ count(otherKind, f.kind === 'film' ? 'series' : 'film') }}</button></div>
         <button v-if="far?.more && !busy" @click="look(far!.page + 1)">More</button>
       </section>
     </template>
