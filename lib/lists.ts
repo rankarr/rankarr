@@ -487,7 +487,7 @@ export function setType(db: DB, who: string, id: number, part: unknown) {
     if (!styles) throw new Refused('Choose a type.')
     if (styles.includes(t.style)) return
     if (queued(db, id)) throw new Refused(`${t.name} is in a group's queue. Take it out there first.`, 409)
-    const ops: Op[] = []; restyle(db, id, styles.at(-1)!, ops); saveUndo(db, who, t.name, ops)   // films: of Asian and western, the second
+    const ops: Op[] = []; restyle(db, id, styles[0]!, ops); saveUndo(db, who, t.name, ops)
   })
 }
 const queued = (db: DB, id: number) => !!one(db, 'SELECT 1 FROM queue WHERE title = ?', id)
@@ -1069,6 +1069,6 @@ export function view(db: DB, list: string, who: string) {
         return { ...card(db, id, who), yes: b.filter(v => v.yes).map(v => names.get(v.person)!), no: b.filter(v => !v.yes).map(v => names.get(v.person)!),
           mine: mine ? !!mine.yes : null }
       }) }
-    }),
+    }).filter(f => f.part !== 'asian' || f.top.length || f.undo || f.redo),   // there are few of these: shown once there is one
   }
 }

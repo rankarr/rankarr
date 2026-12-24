@@ -54,8 +54,8 @@ test('one new favourite against a settled top five takes two or three picks, and
     assert.ok(picks <= 3, `${picks} picks`); assert.deepEqual(r.order.slice(0, 5), [20, 19, 18, 17, 16])
   }
   const db = world(); run(db, "UPDATE titles SET style = 'anime' WHERE id IN (1, 2)"); star(db, 'casey', 1, 2, 3, 4)
-  L.pick(db, 'casey', 3, [4])                                        // live action, while anime has an open question as well
-  assert.deepEqual(L.rankings(db, 'casey', 'film').map(f => !!f.r.ask), [true, false])
+  L.pick(db, 'casey', 3, [4])                                        // English, while anime has an open question as well
+  assert.deepEqual(L.rankings(db, 'casey', 'film').map(f => !!f.r.ask), [true, false, false])
 })
 test('scores: top 1, new 0.5, single favourite 1', () => {
   const s = scores(rank([1, 2, 3], [[1, 2]], 5))
@@ -317,11 +317,12 @@ test('a database from before the queues were split keeps what was in them', () =
   assert.deepEqual(all(db, 'SELECT style, slot, title FROM queue ORDER BY style, slot').map(r => [r.style, r.slot, r.title]), [['anime', 0, 1], ['anime', 1, 3], ['western', 0, 2]])
   assert.deepEqual(L.takesOf(db, 'us', 'series'), ['anime', 'western'])
 })
-test('films in two: anime and live action, each with its own top five and ranking', () => {
+test('films in three: anime, Asian and English, each with its own top five and ranking; Asian once there is one', () => {
   const db = world(); for (const f of [1, 2]) run(db, "UPDATE titles SET style = 'anime' WHERE id = ?", f)
-  run(db, "UPDATE titles SET style = 'asian' WHERE id = 3"); star(db, 'casey', 1, 2, 3, 4)
-  assert.deepEqual(L.view(db, 'us', 'casey').films.map(f => [f.part, f.top.map(c => c.id).sort()]), [['anime', [1, 2]], ['live', [3, 4]]])
+  star(db, 'casey', 1, 2, 3, 4); assert.deepEqual(L.view(db, 'us', 'casey').films.map(f => f.part), ['anime', 'live']); run(db, "UPDATE titles SET style = 'asian' WHERE id IN (5, 6)"); star(db, 'casey', 5, 6)
+  assert.deepEqual(L.view(db, 'us', 'casey').films.map(f => [f.part, f.top.map(c => c.id).sort()]), [['anime', [1, 2]], ['asian', [5, 6]], ['live', [3, 4]]])
   assert.deepEqual(L.toPick(db, 'casey', 'film')!.r.ask!.sort(), [1, 2]); L.pick(db, 'casey', 2, [1])
+  assert.deepEqual([L.toPick(db, 'casey', 'film')!.part, L.toPick(db, 'casey', 'film')!.r.ask!.sort()], ['asian', [5, 6]]); L.pick(db, 'casey', 5, [6])
   assert.deepEqual([L.toPick(db, 'casey', 'film')!.part, L.toPick(db, 'casey', 'film')!.r.ask!.sort()], ['live', [3, 4]])
   L.voteFilm(db, 'us', 'connie', 3, true); L.setTakes(db, 'us', 'film', ['anime'])
   assert.throws(() => L.voteFilm(db, 'us', 'connie', 4, true), refused(409))
@@ -461,7 +462,7 @@ test('wrong type: chosen by hand, for everybody, and it can be undone; not while
   assert.throws(() => L.setType(db, 'casey', 12, 'live'), refused(400)); assert.throws(() => L.setType(db, 'casey', 12, 'x'), refused(400))
   L.setCurrent(db, 'us', 'casey', 12); assert.throws(() => L.setType(db, 'casey', 12, 'anime'), refused(409)); L.undo(db, 'connie'); assert.equal(of(12)[0], 'western')
   const film = one(db, "SELECT id FROM titles WHERE kind = 'film' AND style = 'anime'")?.id ?? 1; run(db, "UPDATE titles SET style = 'anime' WHERE id = ?", film); L.setType(db, 'casey', film, 'live'); assert.equal(of(film)[0], 'western')
-  run(db, "UPDATE titles SET style = 'asian' WHERE id = ?", film); L.setType(db, 'casey', film, 'live'); assert.equal(of(film)[0], 'asian')   // the same list already
+  run(db, "UPDATE titles SET style = 'asian' WHERE id = ?", film); L.setType(db, 'casey', film, 'live'); assert.equal(of(film)[0], 'western'); L.setType(db, 'casey', film, 'asian'); assert.equal(of(film)[0], 'asian')
 })
 test('a new season: back for whoever had seen it all, not for who disliked it; seen again, and undone', () => {
   const db = world(); star(db, 'casey', 11, 13); for (const p of ['casey', 'connie', 'alice']) L.act(db, p, 12, 'seen'); L.act(db, 'casey', 12, 'done'); L.act(db, 'connie', 12, 'rewatch'); L.act(db, 'alice', 12, 'rate', 3); rankAll(db, 'casey', 'series')

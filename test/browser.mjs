@@ -191,7 +191,8 @@ await step('pick one of three until the top 5 is settled', async () => {
   await nav(casey, 'Pick'); await casey.locator('.three').waitFor(); await shot(casey, 'pick')
   let n = 0
   while (await casey.locator('.three .choice').count()) { await casey.locator('.three .choice').first().click(); await casey.waitForTimeout(250); await casey.waitForFunction(() => !document.querySelector('.three .choice[disabled]')); assert.ok(++n < 40) }
-  await casey.getByText('All 3 are ranked').waitFor(); await shot(casey, 'pick-done'); console.log('      ', n, 'picks')
+  await casey.getByText('All 2 are ranked').waitFor(); await casey.getByRole('tablist', { name: 'Which kind' }).getByRole('tab', { name: 'Asian' }).click(); await casey.getByText('Your order: Asian').waitFor();   // the one film from Japan is in a list of its own
+  await shot(casey, 'pick-done'); console.log('      ', n, 'picks')
 })
 await step('films: everyone votes, the others see it live, only casey decides', async () => {
   await nav(casey, 'Vote'); await casey.getByRole('tab', { name: 'Office' }).click()
@@ -203,7 +204,7 @@ await step('films: everyone votes, the others see it live, only casey decides', 
   const name = await casey.locator('[data-films=live] li.film h3').first().innerText()
   await casey.locator('[data-films=live] li.film').first().getByRole('button', { name: 'Skip' }).click()
   await casey.waitForFunction(t => document.querySelector('[data-films=live] li.film h3')?.textContent !== t, name)
-  assert.equal(await casey.locator('[data-films=live] li.film').count(), 5)
+  assert.equal(await casey.locator('[data-films=live] li.film').count(), 4)   // five without the Japanese one, less the one skipped
   await casey.locator('.toast').getByRole('button', { name: 'Undo' }).click(); await casey.waitForFunction(t => document.querySelector('[data-films=live] li.film h3')?.textContent === t, name)
   await casey.locator('[data-films=live] li.film').first().getByText('No: Alice').waitFor()   // with the votes it had
   await casey.locator('[data-films=live] li.film').first().getByRole('button', { name: 'Skip' }).click(); await casey.waitForFunction(t => document.querySelector('[data-films=live] li.film h3')?.textContent !== t, name)

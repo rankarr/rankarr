@@ -17,11 +17,11 @@ export interface Me {
   failed: { id: number, kind: string, name: string }[], synced: number, pushKey: string | null
 }
 
-// One set of words (owner, 2026-12-24): anime, Asian, and English for the rest (not "live action": Encanto and Vox Machina are in it). Films have no Asian of their own.
+// One set of words (owner, 2026-12-24): anime, Asian, and English for the rest (not "live action": Encanto and Vox Machina are in it).
 export const PART_NAMES = { anime: 'Anime', asian: 'Asian', western: 'English', live: 'English' } as const
 export const inText = (p: PartName) => p === 'anime' ? 'anime' : PART_NAMES[p]   // in a sentence
 export type PartName = keyof typeof PART_NAMES   // 'anime' | 'asian' | 'western' | 'live'
-export const PARTS_OF: Record<Kind, PartName[]> = { film: ['anime', 'live'], series: ['anime', 'asian', 'western'] }
+export const PARTS_OF: Record<Kind, PartName[]> = { film: ['anime', 'asian', 'live'], series: ['anime', 'asian', 'western'] }
 
 export const useToast = () => useState<string>('toast', () => '')
 export const useToastUndo = () => useState<{ go: () => void, word: string } | null>('toast-undo', () => null)

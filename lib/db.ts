@@ -169,11 +169,11 @@ export const GROUPS: Record<string, [string, string[]]> = {   // first start onl
 }
 export const STYLES = ['anime', 'asian', 'western'] as const
 export type Style = typeof STYLES[number]   // the type is exactly those three words
-// How the lists are split: series three ways, films two (owner, 2026-12-24). On the screen `western` and `live` are both "English".
+// How the lists are split: three ways, films too (owner, 2026-12-24). On the screen `western` and `live`, its name for films, are both "English".
 export type Part = Style | 'live'
 export const PARTS: Record<'film' | 'series', { id: Part, styles: Style[] }[]> = {
   series: STYLES.map(s => ({ id: s, styles: [s] })),
-  film: [{ id: 'anime', styles: ['anime'] }, { id: 'live', styles: ['asian', 'western'] }],
+  film: STYLES.map(s => ({ id: s === 'western' ? 'live' : s, styles: [s] })),
 }
 const TAKES: [string, Style[]][] = [['us', ['anime', 'western']], ['office', ['anime', 'asian']], ['students', ['anime']]]   // series (owner, 2026-12-24); then Settings
 const PEOPLE: [string, string][] = [['casey', 'Casey'], ['connie', 'Connie'], ['alice', 'Alice'], ['cooper', 'Bea'], ['jude', 'Jude']]
