@@ -328,7 +328,7 @@ export function swipe(db: DB, who: string, id: number, deck: Deck, way: 'left' |
       } else setDeck(db, who, id, way === 'left' ? 'done' : 'rewatch', ops)
     } else if (way === 'up') markSeen(db, who, id, ops)
     else if (deck === 'mine') {
-      if (way === 'left') setStar(db, who, id, false, ops)
+      if (way === 'left') { setStar(db, who, id, false, ops); setDeck(db, who, id, 'leave', ops) }   // not offered as new again
       else setDeck(db, who, id, 'keep', ops)
     } else if (way === 'right') { setStar(db, who, id, true, ops); setDeck(db, who, id, 'keep', ops) }
     else setDeck(db, who, id, 'leave', ops)
@@ -415,7 +415,8 @@ export function library(db: DB, who: string) {
       id: t.id as number, kind: t.kind as Kind, name: t.name as string, year: t.year as number | null, rating: t.rating as number | null,
       minutes: t.minutes as number | null, episodes: t.episodes as number | null, onDisk: !!t.on_disk, added: t.added as string | null,
       part: (PARTS[t.kind as Kind].find(p => p.styles.includes(t.style))?.id ?? null) as Part | null, overview: t.overview as string | null,
-      star: stars1.includes(who), stars: people(stars1), seen: s.includes(who), seenBy: people(s), partway: partway.has(t.id),
+      star: stars1.includes(who), passed: !!c && !s.includes(who) && !stars1.includes(who),   // swiped left, or taken off the favourites
+      stars: people(stars1), seen: s.includes(who), seenBy: people(s), partway: partway.has(t.id),
       canUnsee: last.get(t.id) === 'seen',      // marked in Up Next, so it can be taken back here
       shelf: (c === 'rewatch' || c === 'done' ? c : null) as 'rewatch' | 'done' | null, rewatch: people(rewatch.get(t.id)), score: score.get(t.id) ?? null, rest: rests.get(t.id) ?? null,
       ranked: known.has(t.id), place: place.get(t.id) ?? null, backlog: backlog.has(t.id),
@@ -660,11 +661,11 @@ function fill(db: DB, list: string, style: Style, upTo: number, can = canChoose(
   const left = contenders(db, list, style, can).filter(id => !inIt.includes(id)); let n = inIt.filter(id => can.includes(id)).length
   for (const id of left) if (n < upTo) { run(db, 'INSERT INTO finalists SELECT ?, ?, ?, COALESCE(MAX(place), -1) + 1 FROM finalists WHERE list = ? AND style = ?', list, style, id, list, style); n++ }
 }
-// The round that is on for a queue, or null when nothing is being watched, every place is taken or nobody has anything to put forward.
+// The round that is on for a queue, or null when every place is taken or nobody has anything to put forward.
 export function roundOf(db: DB, list: string, style: Style) {
   return tx(db, () => {
     if (membersOf(db, list).length === 1) return null   // alone there is nothing to vote on: they just start one
-    const q = queueOf(db, list, style); const free = q.has(0) ? [1, 2].filter(s => !q.has(s)) : []
+    const q = queueOf(db, list, style); const free = [0, 1, 2].filter(s => !q.has(s))   // nothing on yet: the first one is voted for too (owner, 2026-12-24)
     if (!free.length) return null
     const can = canChoose(db, list, style); if (!can.length) return null
     run(db, 'INSERT OR IGNORE INTO rounds VALUES (?, ?, ?, NULL)', list, style, Date.now())
@@ -725,22 +726,21 @@ export function vote(db: DB, list: string, who: string, style: Style, { order, n
     for (const id of no) run(db, 'INSERT INTO ballots VALUES (?, ?, ?, ?, NULL, ?)', list, style, who, id, Date.now())
   })
 }
-// Locks in what comes next and, if that place is free too and it is given, what comes after it.
-export function confirm(db: DB, list: string, who: string, id: number, second: number | null = null) {
+// Locks in the winner for the first free place and, if given, the ones behind it for the other free places.
+export function confirm(db: DB, list: string, who: string, id: number, ...then: number[]) {
   tx(db, () => {
     mustDecide(db, list, who)
     const style = styleFor(db, list, id); const r = roundOf(db, list, style)
-    const from = r?.field ?? []
-    if (!r || !from.includes(id) || (second !== null && (second === id || !from.includes(second) || r.free.length < 2))) throw new Refused('That has changed. Look again.', 409)
+    const won = [id, ...then]
+    if (!r || won.length > r.free.length || new Set(won).size !== won.length || !won.every(t => r.field.includes(t))) throw new Refused('That has changed. Look again.', 409)
     const now = Date.now(); const before = standing(db, list, style, id)
-    const won = [id, ...second === null ? [] : [second]]
     const put = r.put; const ballots = Object.fromEntries(r.ballots)
     const rows = won.toReversed().map((t) => {
       run(db, 'INSERT INTO queue VALUES (?, ?, ?, ?, ?)', list, style, r.free[won.indexOf(t)]!, t, now)
       for (const p of put) if (p.title === t) run(db, 'INSERT OR REPLACE INTO wins VALUES (?, ?, ?, ?)', list, style, p.person, now)
       return record(db, list, t, 'voted in', { put, ballots, result: r.result.map(x => x.id), ...t === id ? { before } : {} })
     })
-    if (second !== null) run(db, "UPDATE history SET detail = json_set(detail, '$.with', ?) WHERE id = ?", rows[0]!, rows[1]!)
+    if (then.length) run(db, "UPDATE history SET detail = json_set(detail, '$.with', json(?)) WHERE id = ?", JSON.stringify(rows.slice(0, -1)), rows.at(-1)!)   // undone together
     for (const table of ['rounds', 'entered', 'finalists', 'ballots']) run(db, `DELETE FROM ${table} WHERE list = ? AND style = ?`, list, style)
     for (const t of won) run(db, 'DELETE FROM proposals WHERE list = ? AND title = ?', list, t)   // the others are still on your list next time
   })
@@ -803,7 +803,7 @@ export function takeBack(db: DB, list: string, who: string, id: number) {
       const asked = ops.find(o => o.t === 'review')
       if (!asked || reviewsOf(db, person).includes(asked.title)) putBack(db, person, ops)
     }
-    run(db, "UPDATE history SET what = 'undone', detail = json_set(detail, '$.was', what) WHERE id IN (?, ?)", id, d.with ?? id)
+    for (const x of [id, ...[d.with ?? []].flat()]) run(db, "UPDATE history SET what = 'undone', detail = json_set(detail, '$.was', what) WHERE id = ?", x)
   })
 }
 

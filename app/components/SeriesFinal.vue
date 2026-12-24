@@ -16,11 +16,11 @@ const nth = (n: number) => ['1st', '2nd', '3rd'][n - 1] ?? `${n}th`
 const shown = computed(() => [...order.value.map(id => props.r.field.find(c => c.id === id)).filter(c => !!c), ...props.r.field.filter(c => !order.value.includes(c.id))])
 const placed = computed(() => [...props.r.field].sort((a, b) => a.place - b.place))
 const name = (id: number) => props.r.field.find(c => c.id === id)?.name ?? ''
-const best = computed(() => placed.value[0]); const second = computed(() => props.r.free.length > 1 ? placed.value[1] : undefined)
+const best = computed(() => placed.value[0]); const behind = computed(() => placed.value.slice(1, props.r.free.length))
 const others = computed(() => props.r.waiting.filter(n => n !== props.me))
-function lockIn(a: Finalist, b?: Finalist) {
-  if (props.r.waiting.length && !confirm(`${and(props.r.waiting)} ${props.r.waiting.length > 1 ? "haven't" : "hasn't"} voted yet. Lock in ${a.name}${b ? `, then ${b.name},` : ''} for everybody anyway?`)) return
-  emit('act', { do: 'confirm', title: a.id, second: b?.id ?? null })
+function lockIn(a: Finalist, then: Finalist[] = []) {
+  if (props.r.waiting.length && !confirm(`${and(props.r.waiting)} ${props.r.waiting.length > 1 ? "haven't" : "hasn't"} voted yet. Lock in ${a.name}${then.length ? `, then ${and(then.map(c => c.name))},` : ''} for everybody anyway?`)) return
+  emit('act', { do: 'confirm', title: a.id, then: then.map(c => c.id) })
 }
 </script>
 
@@ -63,8 +63,8 @@ function lockIn(a: Finalist, b?: Finalist) {
       <p class="muted small"><template v-if="r.done.length">Voted: {{ and(r.done) }}. </template><template v-if="others.length">Still to vote: {{ and(others) }}.</template>
         <template v-if="!v.decides && !voting"> Then {{ v.owner }} locks it in.</template></p>
       <template v-if="v.decides && best && (!voting || peek)">
-        <button :class="{ main: !r.waiting.length }" :disabled="busy" @click="lockIn(best, second)">Lock in {{ best.name }}{{ second ? `, then ${second.name}` : '' }}</button>
-        <button v-if="second" class="plain" :disabled="busy" @click="lockIn(best)">Only {{ best.name }}</button>
+        <button :class="{ main: !r.waiting.length }" :disabled="busy" @click="lockIn(best, behind)">Lock in {{ best.name }}{{ behind.length ? `, then ${and(behind.map(c => c.name))}` : '' }}</button>
+        <button v-if="behind.length" class="plain" :disabled="busy" @click="lockIn(best)">Only {{ best.name }}</button>
       </template>
     </div>
   </div>

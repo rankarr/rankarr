@@ -63,14 +63,14 @@ const leftOut = computed(() => v.value?.leftOut.filter(o => queue.value ? o.kind
 <template>
   <main class="page">
     <NotifyPanel at="top" />
-    <div class="tabs" role="tablist" aria-label="Lists">
+    <div class="groups" role="tablist" aria-label="Lists">
       <button v-for="l in me!.lists" :key="l.id" role="tab" :aria-selected="l.id === chosen" @click="chosen = l.id">{{ l.name }}</button>
     </div>
     <template v-if="v">
-      <header><h1>{{ v.name }}</h1><p v-if="group" class="muted">{{ and(v.members) }}</p></header>
-
+      <h1 class="unseen">{{ v.name }}</h1>   <!-- the chosen button says it already -->
+      <p v-if="group" class="muted small with">{{ and(v.members) }}</p>
       <div v-if="sections.length > 1" class="switch sections" role="tablist" aria-label="Sections">
-        <button v-for="x in sections" :key="x.id" role="tab" :aria-selected="x.id === at" @click="show = x.id">{{ x.name }}<i v-if="x.dot" aria-label="your vote is missing" /></button>
+        <button v-for="x in sections" :key="x.id" role="tab" :aria-selected="x.id === at" @click="show = x.id">{{ x.id === 'asian' ? 'Asian' : x.name }}<i v-if="x.dot" aria-label="your vote is missing" /></button>
       </div>
       <button v-if="v.tonight && at !== 'films'" class="film-tonight" @click="show = 'films'"><span class="tag gold">Tonight's film</span> {{ v.tonight.name }}</button>
 
@@ -120,7 +120,11 @@ ol, ul { list-style: none; margin: 0; padding: 0; }
 a { color: var(--gold); }
 summary { cursor: pointer; padding: .5rem 0; } details li { flex-wrap: nowrap; padding: .4rem 0; border-bottom: 1px solid var(--line); } details button { flex: none; }
 .again { display: grid; grid-template-columns: 90px minmax(0, 1fr); gap: 1rem; align-items: start; } .start { justify-self: start; }
-.sections { overflow-x: auto; scrollbar-width: none; } .sections button { white-space: nowrap; } .sections i { top: .3rem; right: .3rem; }
+/* Every group in sight without scrolling: they wrap, in the room their name in large letters took (owner, 2026-12-24). */
+.groups { display: flex; flex-wrap: wrap; gap: .4rem; } .groups button { min-height: 40px; padding: .3rem .7rem; background: none; color: var(--muted); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.groups [aria-selected="true"] { background: var(--text); border-color: var(--text); color: var(--ink); }
+.with { margin-top: -.5rem; } .unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.sections { overflow-x: auto; scrollbar-width: none; } .sections button { white-space: nowrap; } @media (max-width: 420px) { .sections button { padding: .4rem .5rem; font-size: .9rem; } } .sections i { top: .3rem; right: .3rem; }
 .film-tonight { justify-self: start; text-align: left; }
 .tonight { display: grid; grid-template-columns: 110px 1fr; gap: 1rem; border: 1px solid #6b5220; }
 .tonight .tag { justify-self: start; }

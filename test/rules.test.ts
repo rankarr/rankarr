@@ -149,7 +149,7 @@ const forward = (db: any, list: string, who: string, titles?: number[]) => L.pro
 const round = (db: any, list: string) => L.roundOf(db, list, 'anime')
 test('a round: everybody puts five forward, the best meet in a final, one vote fills both places', () => {
   const db = world(); star(db, 'casey', 11, 12, 13); star(db, 'connie', 14, 15, 11); star(db, 'alice', 16); rankAll(db, 'casey', 'series'); rankAll(db, 'connie', 'series')
-  assert.equal(round(db, 'office'), null)                                    // no current series yet
+  assert.deepEqual(round(db, 'office')!.free, [0, 1, 2])                     // nothing on yet: that is voted for as well
   assert.throws(() => L.setCurrent(db, 'office', 'connie', 20), refused(403))
   L.setCurrent(db, 'office', 'casey', 20)
   let r = round(db, 'office')!
@@ -173,6 +173,23 @@ test('a round: everybody puts five forward, the best meet in a final, one vote f
   L.endCurrent(db, 'office', 'casey', 'anime', 'finished'); r = round(db, 'office')!; assert.deepEqual([r.free, r.final, r.put.filter(p => p.person === 'casey').map(p => p.title)], [[2], null, [12]])
   forward(db, 'office', 'casey', [12]); L.startFinal(db, 'office', 'casey', 'anime'); assert.throws(() => L.confirm(db, 'office', 'casey', 12, 16), refused(409))   // one place, one series
   const h = JSON.parse(one(db, "SELECT detail FROM history WHERE what = 'voted in' ORDER BY id DESC LIMIT 1")!.detail); assert.deepEqual([h.stars, h.put.length], [['casey', 'connie'], 5])
+})
+test('nothing on yet: one vote fills the whole queue, and it comes off again in one go', () => {
+  const db = world(); star(db, 'casey', 11, 12, 13); star(db, 'connie', 14, 11); const queue = () => L.view(db, 'us', 'casey').queues[0]!.queue.map(c => c?.id ?? null)
+  assert.deepEqual([queue(), round(db, 'us')!.waiting], [[null, null, null], ['casey', 'connie']]); forward(db, 'us', 'casey'); forward(db, 'us', 'connie')
+  L.vote(db, 'us', 'casey', 'anime', { order: [12, 14, 11], no: [] }); L.vote(db, 'us', 'connie', 'anime', { order: [12, 14, 11], no: [] })
+  for (const bad of [[14, 14], [14, 11, 13, 11], [20]]) assert.throws(() => L.confirm(db, 'us', 'casey', 12, ...bad), refused(409))
+  L.confirm(db, 'us', 'casey', 12, 14, 11); assert.deepEqual([queue(), round(db, 'us')], [[12, 14, 11], null])
+  L.takeBack(db, 'us', 'casey', L.view(db, 'us', 'casey').queues[0]!.undo!.id); assert.deepEqual([queue(), round(db, 'us')!.ballots.size], [[null, null, null], 2])
+  L.confirm(db, 'us', 'casey', 12); assert.deepEqual([queue(), round(db, 'us')!.free], [[12, null, null], [1, 2]])
+  // the last one ends: the round goes on, now for the first place too; already partway through something else, the owner just enters it
+  L.endCurrent(db, 'us', 'casey', 'anime', 'finished'); assert.deepEqual(round(db, 'us')!.free, [0, 1, 2]); L.setCurrent(db, 'us', 'casey', 20); assert.deepEqual([queue(), round(db, 'us')!.free], [[20, null, null], [1, 2]])
+})
+test('passed on: swiped left or taken off the favourites, told apart from never looked at', () => {
+  const db = world(); star(db, 'casey', 2, 3); const t = (id: number) => L.library(db, 'casey').find(x => x.id === id)!.passed
+  L.swipe(db, 'casey', 1, 'new', 'left'); L.swipe(db, 'casey', 2, 'mine', 'left'); L.act(db, 'casey', 3, 'unstar'); assert.deepEqual([1, 2, 3, 5].map(t), [true, true, true, false])
+  assert.ok(!L.cards(db, 'casey', 'new', 'film').cards.some(c => c.id === 2)); L.undo(db, 'casey'); L.undo(db, 'casey'); assert.deepEqual([t(2), L.library(db, 'casey').find(x => x.id === 2)!.star], [false, true])
+  L.act(db, 'casey', 1, 'star'); assert.equal(t(1), false); L.act(db, 'casey', 1, 'seen'); assert.equal(t(1), false)
 })
 test('the fight: what wins most meetings, a strong no counts below everything, a tie goes to what was put forward higher', () => {
   const f = (field: number[], ...b: [number[], number[]?][]) => fight(field, b.map(([order, no]) => ({ order, no: no ?? [] }))).map(x => x.id)

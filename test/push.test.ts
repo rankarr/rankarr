@@ -35,6 +35,8 @@ async function world(t: any) {
   return { p, db, phone, log, go: (now: number) => notify(db, (ph, m) => send(db, ph, m, keys, 'https://upnext.example', 0), m => log.push(m), now), took: () => p.sent.splice(0).map(s => [s.to, s.message.title, s.message.url]) }
 }
 const star = (db: any, who: string, ...ids: number[]) => ids.forEach(id => run(db, 'INSERT INTO stars VALUES (?, ?, ?)', who, id, id))
+// An empty queue has a vote too: these lists have a full one.
+const quiet = (db: any, ...lists: string[]) => { for (const l of lists) [28, 29, 30].forEach((t, slot) => run(db, "INSERT INTO queue VALUES (?, 'anime', ?, ?, 0)", l, slot, t)) }
 
 test('a phone says hello once, whatever the hour; the key stays the same', async (t) => {
   const w = await world(t); assert.deepEqual(pushKeys(w.db), pushKeys(w.db))
@@ -48,7 +50,7 @@ test('a phone says hello once, whatever the hour; the key stays the same', async
 })
 test('a new round and its final are announced once each, by day, to those it waits for', async (t) => {
   const w = await world(t); star(w.db, 'casey', 1, 2, 4); star(w.db, 'connie', 2)
-  w.phone('casey'); w.phone('connie'); w.phone('alice'); const url = '/?list=office&show=anime'
+  w.phone('casey'); w.phone('connie'); w.phone('alice'); quiet(w.db, 'us', 'students'); const url = '/?list=office&show=anime'
   L.setCurrent(w.db, 'office', 'casey', 3); L.roundOf(w.db, 'office', 'anime')
   run(w.db, 'UPDATE rounds SET at = ?', at(12)); await w.go(at(12) + SETTLE - 1000); assert.deepEqual(w.took(), [])
   run(w.db, 'UPDATE rounds SET at = ?', at(1)); await w.go(at(8)); await w.go(at(22)); assert.deepEqual(w.took(), [])
@@ -58,12 +60,13 @@ test('a new round and its final are announced once each, by day, to those it wai
   L.vote(w.db, 'office', 'connie', 'anime', { order: [2], no: [] }); await w.go(at(12)); assert.match(w.p.sent[0]!.message.body, /^T\d, T\d and T\d\. Put them in order\.$/)
   assert.deepEqual(w.took(), ['casey', 'alice'].map(p => [p, 'Office: the final is on', url])); await w.go(at(13)); assert.deepEqual(w.took(), [])
   // two at once are one message; a list of one person never is
-  for (const l of ['us', 'students', 'casey']) { L.setCurrent(w.db, l, 'casey', 3); L.roundOf(w.db, l, 'anime') }
+  run(w.db, "DELETE FROM queue WHERE list IN ('us', 'students')"); L.setCurrent(w.db, 'students', 'casey', 3)   // with nothing on, and with one on
+  for (const l of ['us', 'students', 'casey']) L.roundOf(w.db, l, 'anime')
   run(w.db, "UPDATE rounds SET at = ? WHERE list <> 'office'", at(1)); await w.go(at(14)); const got = w.took()
   assert.deepEqual(got.map(g => [g[0], g[1]]), [['casey', 'Votes are waiting'], ['connie', 'Votes are waiting']])
 })
 test('once a week, in the evening: what came up from the backlog, and what dropped', async (t) => {
-  const w = await world(t); w.phone('casey'); star(w.db, 'casey', ...Array.from({ length: 30 }, (_, i) => i + 1))
+  const w = await world(t); w.phone('casey'); quiet(w.db, 'us', 'office', 'students'); star(w.db, 'casey', ...Array.from({ length: 30 }, (_, i) => i + 1))
   for (let q; (q = L.toPick(w.db, 'casey', 'series')?.r.ask);) L.pick(w.db, 'casey', Math.min(...q), q.filter(i => i !== Math.min(...q)))
   await w.go(at(19)); assert.deepEqual(w.took(), [])
   const day = 86_400_000; const now = Date.now(); L.moveOn(w.db, now); L.moveOn(w.db, now + 8 * day)

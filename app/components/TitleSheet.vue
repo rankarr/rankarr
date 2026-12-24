@@ -40,6 +40,7 @@ onUnmounted(() => { removeEventListener('keydown', key); document.body.style.ove
           <h1>{{ t.name }}</h1>
           <p class="muted small">{{ facts(t) }}<template v-if="t.part"> · {{ PART_NAMES[t.part] }}</template></p>
           <p v-if="standing" class="small gold">{{ standing }}</p>
+          <p v-if="t.passed" class="muted small">You passed on this</p>
           <p v-if="t.stars.length" class="muted small">Starred by {{ and(t.stars) }}</p>
           <p v-if="t.seenBy.length" class="muted small">Seen by {{ and(t.seenBy) }}</p>
           <p v-if="t.partway" class="muted small">You are partway through</p>

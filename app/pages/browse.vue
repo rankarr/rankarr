@@ -13,7 +13,8 @@ const SHOW: Record<string, [string, (t: Title) => boolean]> = {
   all: ['Everything', () => true],
   star: ['My favourites', t => t.star],
   unranked: ['Not ranked yet', t => !t.seen && !t.ranked && !t.place],
-  plain: ['Not a favourite', t => !t.seen && !t.star],
+  fresh: ['Never looked at', t => !t.seen && !t.star && !t.passed],
+  passed: ['Passed on ✕', t => t.passed],
   backlog: ['My backlog', t => t.backlog],
   others: ['Starred by others', t => t.stars.length > Number(t.star)],
   unseen: ['Not watched', t => !t.seen],
@@ -24,6 +25,7 @@ const SHOW: Record<string, [string, (t: Title) => boolean]> = {
   rest: ['Not now', t => !!t.rest],
   missing: ['Not downloaded', t => !t.onDisk],
 }
+if (!SHOW[f.value.show]) f.value.show = 'all'   // a filter from before
 const down = (a: number | string | null, b: number | string | null) => a === b ? 0 : (a ?? '') < (b ?? '') ? 1 : -1
 const SORT: Record<string, [string, (a: Title, b: Title) => number]> = {
   name: ['By name', (a, b) => a.name.localeCompare(b.name, 'en', { numeric: true })], rating: ['Best rated', (a, b) => (b.rating ?? 0) - (a.rating ?? 0)], added: ['Newest here', (a, b) => down(a.added, b.added)],
@@ -49,7 +51,7 @@ const route = useRoute(); const router = useRouter()
 const open = computed(() => all.value?.find(t => t.id === Number(route.query.t)))
 const show = (t: Title) => router.push({ query: { t: t.id } })
 const close = () => { if (window.history.state?.back?.startsWith('/browse')) router.back(); else router.replace({ query: {} }) }
-const mark = (t: Title) => [t.star && 'favourite', t.place && `place ${t.place}`, t.seen && 'watched', !t.onDisk && 'not downloaded'].filter(Boolean).join(', ')
+const mark = (t: Title) => [t.star && 'favourite', t.place && `place ${t.place}`, t.seen && 'watched', t.passed && 'passed on', !t.onDisk && 'not downloaded'].filter(Boolean).join(', ')
 </script>
 
 <template>
@@ -68,7 +70,7 @@ const mark = (t: Title) => [t.star && 'favourite', t.place && `place ${t.place}`
       <ul class="grid">
         <li v-for="t in found.slice(0, some)" :key="t.id">
           <button :aria-label="[t.name, mark(t)].filter(Boolean).join(', ')" @click="show(t)">
-            <span class="pic" :class="{ away: !t.onDisk }"><PosterImg :c="t" /><b v-if="t.star" class="star" aria-hidden="true">★{{ t.place ? ` ${t.place}` : '' }}</b><b v-if="t.seen" class="seen" aria-hidden="true">✓</b></span>
+            <span class="pic" :class="{ away: !t.onDisk }"><PosterImg :c="t" /><b v-if="t.star" class="star" aria-hidden="true">★{{ t.place ? ` ${t.place}` : '' }}</b><b v-if="t.passed" class="passed" aria-hidden="true">✕</b><b v-if="t.seen" class="seen" aria-hidden="true">✓</b></span>
             <span class="name">{{ t.name }}</span>
           </button>
         </li>
@@ -95,7 +97,7 @@ a { color: var(--gold); }
 .grid button { display: grid; gap: .35rem; width: 100%; padding: 0; border: 0; background: none; border-radius: 10px; text-align: left; align-content: start; }
 .pic { position: relative; display: block; } .pic.away :deep(img) { opacity: .5; }
 .pic b { position: absolute; top: .35rem; border-radius: 6px; padding: .05rem .4rem; font-size: .8rem; line-height: 1.4; }
-.star { left: .35rem; background: var(--gold); color: #241700; } .seen { right: .35rem; background: var(--yes); color: #06281a; }
+.passed { left: .35rem; background: var(--raised); color: var(--muted); } .star { left: .35rem; background: var(--gold); color: #241700; } .seen { right: .35rem; background: var(--yes); color: #06281a; }
 .name { font-size: .85rem; font-weight: 600; line-height: 1.25; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .other { justify-self: stretch; text-align: left; border-radius: 12px; }
 </style>

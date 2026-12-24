@@ -29,26 +29,27 @@ function end(how: 'finished' | 'dropped') {
         <button :disabled="busy" @click="end('finished')">Finished it</button><button class="plain" :disabled="busy" @click="end('dropped')">Drop it</button>
       </div>
       <UndoLast :u="q.undo" :busy="busy" @act="b => emit('act', b)" />
-      <section v-if="q.round" class="panel stack round">
-        <div><h2>What comes after {{ q.queue[q.round.free[0]! - 1]!.name }}?</h2>
-          <p class="steps small"><span :class="{ on: q.round.step === 'propose' }">1 Your five</span><span :class="{ on: q.round.step === 'final' }">2 The final</span></p></div>
-        <SeriesPropose v-if="q.round.step === 'propose'" :v="v" :r="q.round" :busy="busy" :me="me" @act="b => emit('act', b)" />
-        <SeriesFinal v-else :v="v" :r="q.round" :busy="busy" :me="me" @act="b => emit('act', b)" />
-      </section>
-      <p v-else-if="!q.queue[2]" class="muted">Nothing starred here to choose from. <NuxtLink to="/swipe">Swipe some in.</NuxtLink></p>
     </template>
-    <form v-else-if="v.decides" class="panel stack" @submit.prevent="setCurrent">
-      <label class="stack"><span>What is this group watching now?</span>
-        <select v-model="current"><option value="" disabled>Choose a series</option><option v-for="s in known" :key="s.id" :value="s.id">{{ s.name }}{{ s.year ? ` (${s.year})` : '' }}</option></select></label>
-      <button class="main" :disabled="!current || busy">Set as current series</button>
-      <UndoLast :u="q.undo" :busy="busy" @act="b => emit('act', b)" />
-    </form>
-    <p v-else class="muted">{{ v.owner }} still has to enter what this group is watching. Voting starts after that.</p>
+    <UndoLast v-else :u="q.undo" :busy="busy" @act="b => emit('act', b)" />
+    <section v-if="q.round" class="panel stack round">
+      <div><h2>{{ q.queue[0] ? `What comes after ${q.queue[q.round.free[0]! - 1]!.name}?` : 'What do you watch first?' }}</h2>
+        <p class="steps small"><span :class="{ on: q.round.step === 'propose' }">1 Your five</span><span :class="{ on: q.round.step === 'final' }">2 The final</span></p></div>
+      <SeriesPropose v-if="q.round.step === 'propose'" :v="v" :r="q.round" :busy="busy" :me="me" @act="b => emit('act', b)" />
+      <SeriesFinal v-else :v="v" :r="q.round" :busy="busy" :me="me" @act="b => emit('act', b)" />
+    </section>
+    <p v-else-if="!q.queue[2]" class="muted">Nothing starred here to choose from. <NuxtLink to="/swipe">Swipe some in.</NuxtLink></p>
+    <details v-if="!q.queue[0] && v.decides">
+      <summary class="muted">Already partway through one?</summary>
+      <form class="stack" @submit.prevent="setCurrent">
+        <select v-model="current" aria-label="What is this group watching now?"><option value="" disabled>Choose a series</option><option v-for="s in known" :key="s.id" :value="s.id">{{ s.name }}{{ s.year ? ` (${s.year})` : '' }}</option></select>
+        <button :disabled="!current || busy">Set as current series</button>
+      </form>
+    </details>
   </section>
 </template>
 
 <style scoped>
-a { color: var(--gold); }
+a { color: var(--gold); } summary { cursor: pointer; padding: .5rem 0; }
 .queue { display: grid; grid-template-columns: 1.5fr 1fr 1fr; gap: .8rem; align-items: end; max-width: 460px; }
 figure { margin: 0; min-width: 0; }
 figcaption { display: grid; margin-top: .4rem; min-height: 4.2em; align-content: start; font-size: .9rem; line-height: 1.25; }
