@@ -1,4 +1,5 @@
 // Everything that can happen on a list. Who may do it is checked in lib/lists.ts.
+import { STYLES } from '../../../lib/db.ts'
 import * as L from '../../../lib/lists.ts'
 export default route(({ db, who, event, body }) => {
   const list = getRouterParam(event, 'id')!
@@ -10,7 +11,7 @@ export default route(({ db, who, event, body }) => {
     case 'choose': L.choose(db, list, who, body.title === null ? null : title()); break
     case 'confirm': L.confirm(db, list, who, title()); break
     case 'current': L.setCurrent(db, list, who, title()); break
-    case 'finished': case 'dropped': L.endCurrent(db, list, who, body.do); break
+    case 'finished': case 'dropped': L.endCurrent(db, list, who, oneOf(body.style, ...STYLES), body.do); break
     default: throw new L.Refused('Unknown action.')
   }
   return L.view(db, list, who)

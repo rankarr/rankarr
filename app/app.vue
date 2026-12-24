@@ -3,7 +3,7 @@ const me = useMe()
 const toast = useToast()
 const error = ref('')
 onMounted(() => refreshMe().catch(e => { error.value = e.message }))
-const waiting = computed(() => me.value ? Number(me.value.pick.film.ask) + Number(me.value.pick.series.ask) : 0)
+const waiting = computed(() => me.value ? Number(me.value.pick.film) + Number(me.value.pick.series) : 0)
 </script>
 
 <template>

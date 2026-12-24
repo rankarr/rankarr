@@ -5,6 +5,24 @@ import { join } from 'node:path'
 
 export type DB = DatabaseSync
 
+// One queue per list and style (anime, asian, western): each has its own current series, vote and turns.
+const QUEUES = `
+CREATE TABLE IF NOT EXISTS queue (  -- 0 current, 1 next, 2 third
+  list TEXT NOT NULL, style TEXT NOT NULL, slot INTEGER NOT NULL CHECK (slot IN (0, 1, 2)), title INTEGER NOT NULL,
+  at INTEGER NOT NULL, PRIMARY KEY (list, style, slot)
+);
+CREATE TABLE IF NOT EXISTS choices (  -- the open vote for a queue's next free place
+  list TEXT NOT NULL, style TEXT NOT NULL, turn TEXT NOT NULL, a INTEGER NOT NULL, b INTEGER, at INTEGER NOT NULL,
+  PRIMARY KEY (list, style)
+);
+CREATE TABLE IF NOT EXISTS choice_votes (
+  list TEXT NOT NULL, style TEXT NOT NULL, person TEXT NOT NULL, title INTEGER NOT NULL, strong_no INTEGER, at INTEGER NOT NULL,
+  PRIMARY KEY (list, style, person)
+);
+CREATE TABLE IF NOT EXISTS wins (
+  list TEXT NOT NULL, style TEXT NOT NULL, person TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (list, style, person)
+);
+`
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS people (
   id TEXT PRIMARY KEY,            -- the Jellyfin user name
@@ -67,22 +85,10 @@ CREATE TABLE IF NOT EXISTS skips (
   list TEXT NOT NULL, title INTEGER NOT NULL, until INTEGER NOT NULL, PRIMARY KEY (list, title)
 );
 CREATE TABLE IF NOT EXISTS tonight (list TEXT PRIMARY KEY, title INTEGER NOT NULL, at INTEGER NOT NULL);
-CREATE TABLE IF NOT EXISTS queue (  -- 0 current, 1 next, 2 third
-  list TEXT NOT NULL, slot INTEGER NOT NULL CHECK (slot IN (0, 1, 2)), title INTEGER NOT NULL, at INTEGER NOT NULL,
-  PRIMARY KEY (list, slot)
-);
-CREATE TABLE IF NOT EXISTS choices (  -- the open vote for a list's next free place
-  list TEXT PRIMARY KEY, turn TEXT NOT NULL, a INTEGER NOT NULL, b INTEGER, at INTEGER NOT NULL
-);
-CREATE TABLE IF NOT EXISTS choice_votes (
-  list TEXT NOT NULL, person TEXT NOT NULL, title INTEGER NOT NULL, strong_no INTEGER, at INTEGER NOT NULL,
-  PRIMARY KEY (list, person)
-);
 CREATE TABLE IF NOT EXISTS history (  -- whose pick it was, who starred it, who voted what
   id INTEGER PRIMARY KEY, list TEXT NOT NULL, title INTEGER NOT NULL, what TEXT NOT NULL, detail TEXT NOT NULL,
   at INTEGER NOT NULL
 );
-CREATE TABLE IF NOT EXISTS wins (list TEXT NOT NULL, person TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (list, person));
 CREATE TABLE IF NOT EXISTS undo (
   id INTEGER PRIMARY KEY, person TEXT NOT NULL, label TEXT NOT NULL, ops TEXT NOT NULL, at INTEGER NOT NULL
 );
@@ -104,7 +110,7 @@ export const GROUPS: Record<string, [string, string[]]> = {   // first start onl
 }
 export const STYLES = ['anime', 'asian', 'western'] as const
 export type Style = typeof STYLES[number]   // the type is exactly those three words
-const TAKES: [string, Style[]][] = [['us', ['anime']], ['office', ['anime', 'asian']], ['students', ['anime']]]   // series (owner, 2026-12-24); then Settings
+const TAKES: [string, Style[]][] = [['us', ['anime', 'western']], ['office', ['anime', 'asian']], ['students', ['anime']]]   // series (owner, 2026-12-24); then Settings
 const PEOPLE: [string, string][] = [['casey', 'Casey'], ['connie', 'Connie'], ['alice', 'Alice'], ['cooper', 'Bea'], ['jude', 'Jude']]
 
 export function open(dir: string, ownerEmail?: string): DB {
@@ -112,7 +118,7 @@ export function open(dir: string, ownerEmail?: string): DB {
   const db = new DatabaseSync(join(dir, 'upnext.db'))
   // temp_store: the containers' disks are read-only, and a change to many rows needs scratch space.
   db.exec('PRAGMA busy_timeout = 5000; PRAGMA temp_store = MEMORY; PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA foreign_keys = ON;')
-  db.exec(SCHEMA)
+  db.exec(SCHEMA + QUEUES)
   tx(db, () => {
     if (!db.prepare('SELECT 1 FROM people').get()) {
       PEOPLE.forEach(([id, name], i) => db.prepare('INSERT INTO people (id, name, admin, sort) VALUES (?, ?, ?, ?)')
@@ -125,7 +131,14 @@ export function open(dir: string, ownerEmail?: string): DB {
     if (!db.prepare("SELECT 1 FROM pragma_table_info('titles') WHERE name = 'style'").get()) db.exec('ALTER TABLE titles ADD COLUMN style TEXT')
     if (!db.prepare("SELECT 1 FROM meta WHERE key = 'takes'").get()) {
       for (const [list, styles] of TAKES) for (const s of styles) db.prepare("INSERT INTO takes VALUES (?, 'series', ?)").run(list, s)
-      db.exec("INSERT INTO meta VALUES ('takes', '1')")
+      db.exec("INSERT INTO meta VALUES ('takes', '2')")
+    }
+    if (!db.prepare("SELECT 1 FROM pragma_table_info('queue') WHERE name = 'style'").get()) {   // before 2026-12-24: one queue for everything
+      db.exec('ALTER TABLE queue RENAME TO old_queue; DROP TABLE choices; DROP TABLE choice_votes; DROP TABLE wins;' + QUEUES + `
+        INSERT INTO queue SELECT q.list, t.style, ROW_NUMBER() OVER (PARTITION BY q.list, t.style ORDER BY q.slot) - 1, q.title, q.at
+          FROM old_queue q JOIN titles t ON t.id = q.title WHERE t.style IS NOT NULL;
+        DROP TABLE old_queue`)
+      db.exec("INSERT OR IGNORE INTO takes SELECT 'us', 'series', 'western' WHERE EXISTS (SELECT 1 FROM takes WHERE list = 'us' AND kind = 'series')")
     }
     if (ownerEmail) db.prepare('UPDATE people SET email = ? WHERE admin = 1 AND email IS NULL').run(plainEmail(ownerEmail))
   })

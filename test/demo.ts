@@ -16,12 +16,12 @@ const made = [
   F('Winter Engine', 2020, 8.1, 'Animation/Adventure', 'A girl keeps a snowplough train running across a country that has stopped.'),
   F('Cold Harbour Nine', 2016, 6.6, 'Action', 'Nine locks, nine keys, one very long night at the docks.'),
   F('The Cartographer', 2024, 7.9, 'Drama/Adventure', 'He draws maps of places that exist by the time he is finished.'),
-  S('Kestrel Station', 2022, 8.3, 'Science Fiction', 24, 'A lighthouse at the edge of the solar system gets a new keeper, and an old signal.'),
+  S('Kestrel Station', 2022, 8.3, 'Animation/Science Fiction', 24, 'A lighthouse at the edge of the solar system gets a new keeper, and an old signal.'),
   S('Teahouse of Small Gods', 2024, 8.0, 'Animation/Fantasy', 12, 'Forgotten gods need somewhere to go in the afternoon.'),
   S('Bracken & Vale', 2017, 7.5, 'Crime', 30, 'Two detectives, one village, far too many church fetes.'),
   S('The Long Corridor', 2021, 7.7, 'Horror/Mystery', 16, 'Every night the hotel is one door longer.'),
   S('Moon Rabbit Express', 2023, 8.4, 'Animation/Comedy', 26, 'A courier company with one bike, three employees and no sense of direction.'),
-  S('Ironwood', 2015, 7.2, 'Drama/Western', 40, 'A sawmill town decides what it owes the forest.'),
+  S('Ironwood', 2015, 7.2, 'Animation/Drama', 40, 'A sawmill town decides what it owes the forest.'),
   S('Second Breakfast Club', 2020, 6.8, 'Comedy', 20, 'Night-shift workers meet when everybody else is asleep.'),
 ].map((m, i) => ({ ...m, tmdb: 100 + i, lang: ['The Long Corridor', 'Saltmarsh'].includes(m.name) ? 'ko' : undefined }))
 const elsewhere = [F('Hollow Sun', 2025, 7.6, 'Science Fiction', 'An expedition to find out why it is dark.'), S('Nine Tailed Notary', 2026, 7.9, 'Animation/Fantasy', 13, 'All contracts with spirits must be signed in triplicate.')].map((m, i) => ({ ...m, tmdb: 200 + i }))

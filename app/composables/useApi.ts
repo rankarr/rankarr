@@ -4,10 +4,12 @@ import type { cards, card, view, Kind } from '../../lib/lists'
 export type Card = ReturnType<typeof card>
 export type Cards = ReturnType<typeof cards>
 export type ListView = ReturnType<typeof view>
-export interface PickView { ask: Card[] | null, lists: string[], settled: number, total: number, unplaced: number, order: Card[] }
+export interface PickPart { style: StyleName | null, lists: string[], settled: number, total: number, cards: Card[] }
+export interface PickView { ask: PickPart | null, orders: PickPart[] }
+export type Queue = ListView['queues'][number]
 export interface Me {
   id: string, name: string, admin: number, lists: { id: string, name: string }[],
-  pick: Record<Kind, { ask: boolean, unplaced: number }>,
+  pick: Record<Kind, boolean>,
   failed: { id: number, kind: string, name: string }[], synced: number
 }
 

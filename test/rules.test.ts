@@ -53,8 +53,8 @@ test('scores: top 1, new 0.5, single favourite 1', () => {
 
 function world() {
   const db = open(mkdtempSync(join(tmpdir(), 'upnext-')), 'Owner@googlemail.com')
-  for (let i = 1; i <= 20; i++) run(db, 'INSERT INTO titles (id, kind, tmdb, name, rating, on_disk, episodes) VALUES (?, ?, ?, ?, ?, ?, ?)',
-    i, i <= 10 ? 'film' : 'series', i, `T${i}`, 7, i % 2, i <= 10 ? null : 12)
+  for (let i = 1; i <= 20; i++) run(db, 'INSERT INTO titles (id, kind, tmdb, name, rating, on_disk, episodes, style) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+    i, i <= 10 ? 'film' : 'series', i, `T${i}`, 7, i % 2, i <= 10 ? null : 12, i <= 10 ? 'western' : 'anime')
   return db
 }
 const star = (db: any, who: string, ...ids: number[]) => ids.forEach(id => run(db, 'INSERT INTO stars VALUES (?, ?, ?)', who, id, id))
@@ -124,42 +124,42 @@ test('three noes to a favourite and it is ranked again', () => {
 })
 test('the queue: current by hand, then a vote for next, then for the third; turns rotate', () => {
   const db = world(); star(db, 'casey', 11, 12, 13); star(db, 'connie', 14, 15); star(db, 'alice', 16)
-  assert.equal(L.choiceOf(db, 'office'), null)                       // no current series yet
+  assert.equal(L.choiceOf(db, 'office', 'anime'), null)                       // no current series yet
   assert.throws(() => L.setCurrent(db, 'office', 'connie', 20), refused(403))
   L.setCurrent(db, 'office', 'casey', 20)
-  let c = L.choiceOf(db, 'office')!
+  let c = L.choiceOf(db, 'office', 'anime')!
   assert.equal(c.slot, 1); assert.equal(c.turn, 'casey'); assert.equal(c.options.length, 2)
   const second = c.options.find(o => o !== c.proposed)!
   L.voteSeries(db, 'office', 'alice', second, c.proposed)
-  assert.equal(L.choiceOf(db, 'office')!.proposed, second)
-  assert.deepEqual(L.view(db, 'office', 'casey').choice!.waiting, ['Casey', 'Connie'])
+  assert.equal(L.choiceOf(db, 'office', 'anime')!.proposed, second)
+  assert.deepEqual(L.view(db, 'office', 'casey').queues[0]!.choice!.waiting, ['Casey', 'Connie'])
   assert.throws(() => L.confirm(db, 'office', 'alice', second), refused(403))
   L.confirm(db, 'office', 'casey', second)
-  c = L.choiceOf(db, 'office')!
+  c = L.choiceOf(db, 'office', 'anime')!
   assert.equal(c.slot, 2); assert.equal(c.turn, 'connie'); assert.equal(c.votes.length, 0)
   L.voteSeries(db, 'office', 'connie', c.options[0]!, null)
-  L.endCurrent(db, 'office', 'casey', 'finished')                    // still voting: the vote now fills "next"
-  const v = L.view(db, 'office', 'casey')
+  L.endCurrent(db, 'office', 'casey', 'anime', 'finished')                    // still voting: the vote now fills "next"
+  const v = L.view(db, 'office', 'casey').queues[0]!
   assert.equal(v.queue[0]!.id, second); assert.equal(v.queue[1], null)
   assert.equal(v.choice!.slot, 1); assert.deepEqual(v.choice!.options[0]!.votes, ['Connie'])
   L.confirm(db, 'office', 'casey', c.options[0]!)
-  assert.equal(L.choiceOf(db, 'office')!.turn, 'alice')
+  assert.equal(L.choiceOf(db, 'office', 'anime')!.turn, 'alice')
   const h = JSON.parse(one(db, "SELECT detail FROM history WHERE what = 'voted in' ORDER BY id DESC LIMIT 1")!.detail)
   assert.equal(h.turn, 'connie'); assert.deepEqual(h.stars, ['connie'])
 })
 test('skipping one of the two keeps the votes for the other', () => {
   const db = world(); star(db, 'casey', 11, 12, 13); L.setCurrent(db, 'us', 'casey', 20)
-  const [a, b] = L.choiceOf(db, 'us')!.options as [number, number]
+  const [a, b] = L.choiceOf(db, 'us', 'anime')!.options as [number, number]
   L.voteSeries(db, 'us', 'casey', a, b); L.voteSeries(db, 'us', 'connie', b, null)
   L.skip(db, 'us', 'casey', b)
-  const c = L.choiceOf(db, 'us')!
+  const c = L.choiceOf(db, 'us', 'anime')!
   assert.ok(c.options.includes(a) && !c.options.includes(b) && c.options.length === 2)
   assert.deepEqual(c.votes.map(v => [v.person, v.strong_no]), [['casey', null]])
 })
 test('a dropped series does not come back; a solo list is decided by its person', () => {
   const db = world(); star(db, 'connie', 11, 12)
   L.setCurrent(db, 'connie', 'connie', 11)
-  L.endCurrent(db, 'connie', 'connie', 'dropped')
+  L.endCurrent(db, 'connie', 'connie', 'anime', 'dropped')
   assert.ok(!L.groupOrder(db, 'connie', 'series').includes(11))
   assert.throws(() => L.view(db, 'connie', 'casey'), refused(403))
 })
@@ -181,15 +181,36 @@ test('a group ranks and votes only on what it watches; everybody still sees and 
   assert.deepEqual(L.groupOrder(db, 'office', 'series').sort(), [11, 12, 13])
   assert.deepEqual(L.groupOrder(db, 'casey', 'series').sort(), [11, 12, 13, 14])
   assert.deepEqual(L.favourites(db, 'jude', 'series'), [])            // his only group never watches it: nothing to rank
-  const first = L.toPick(db, 'casey', 'series')                        // anime first, for the groups that watch only that
-  assert.deepEqual([first.r.ask!.sort(), first.lists], [[11, 12], ['Us', 'Students']])
+  const first = L.toPick(db, 'casey', 'series')!                       // styles are never ranked against each other
+  assert.deepEqual([first.styles, first.r.ask!.sort(), first.lists], [['anime'], [11, 12], ['Us', 'Office', 'Students', 'Casey']])
   L.pick(db, 'casey', 11, [12])
-  assert.deepEqual(L.toPick(db, 'casey', 'series').lists, ['Office'])
-  assert.deepEqual(L.toPick(db, 'casey', 'series').r.ask!.sort(), [11, 13])   // 11 already beat 12
+  assert.equal(L.toPick(db, 'casey', 'series'), undefined)
   L.setTakes(db, 'students', 'series', ['anime', 'western'])
   assert.deepEqual(L.groupOrder(db, 'students', 'series').sort(), [11, 12, 14])
   assert.throws(() => L.setTakes(db, 'students', 'series', []), refused(400))
   assert.deepEqual(L.cards(db, 'casey', 'mine', 'series', 'asian').cards.map(c => c.id), [13])
+})
+test('a queue for each style: its own current series, vote and turns; a queue with no series at all stays away', () => {
+  const db = world(); for (const t of [17, 18, 19]) run(db, "UPDATE titles SET style = 'western' WHERE id = ?", t)
+  star(db, 'casey', 11, 12, 17, 18)
+  L.setCurrent(db, 'us', 'casey', 13); L.setCurrent(db, 'us', 'casey', 19)
+  const v = () => L.view(db, 'us', 'casey').queues
+  assert.deepEqual(v().map(q => [q.style, q.queue[0]!.id, q.choice!.options.map(o => o.id)]), [['anime', 13, [11, 12]], ['western', 19, [17, 18]]])
+  L.voteSeries(db, 'us', 'connie', 12, null); L.voteSeries(db, 'us', 'connie', 17, null)
+  L.confirm(db, 'us', 'casey', 12)
+  assert.deepEqual(v().map(q => [q.queue[1]?.id ?? null, q.choice!.mine, q.choice!.waiting.length]), [[12, null, 2], [null, null, 1]])   // the western vote goes on
+  L.endCurrent(db, 'us', 'casey', 'anime', 'finished')
+  assert.deepEqual(v().map(q => q.queue[0]!.id), [12, 19])
+  assert.throws(() => L.setCurrent(db, 'students', 'casey', 19), refused(409))   // Students watches no western series
+})
+test('a database from before the queues were split keeps what was in them', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'upnext-')); let db = open(dir)
+  run(db, "INSERT INTO titles (id, kind, name, style) VALUES (1, 'series', 'A', 'anime'), (2, 'series', 'W', 'western'), (3, 'series', 'B', 'anime')")
+  db.exec(`DROP TABLE queue; CREATE TABLE queue (list TEXT NOT NULL, slot INTEGER NOT NULL, title INTEGER NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (list, slot));
+    INSERT INTO queue VALUES ('us', 0, 2, 5), ('us', 1, 1, 6), ('us', 2, 3, 7); DELETE FROM takes WHERE list = 'us' AND style = 'western'`)
+  db.close(); db = open(dir)
+  assert.deepEqual(all(db, 'SELECT style, slot, title FROM queue ORDER BY style, slot').map(r => [r.style, r.slot, r.title]), [['anime', 0, 1], ['anime', 1, 3], ['western', 0, 2]])
+  assert.deepEqual(L.takesOf(db, 'us', 'series'), ['anime', 'western'])
 })
 test('done with it leaves Up Next; rewatch stays out of the deck', () => {
   const db = world(); star(db, 'casey', 1); L.swipe(db, 'casey', 1, 'mine', 'up')

@@ -1,11 +1,10 @@
 <script setup lang="ts">
-const props = defineProps<{ v: ListView, busy: boolean, me: string }>()
+const props = defineProps<{ v: ListView, c: NonNullable<Queue['choice']>, busy: boolean, me: string }>()
 const emit = defineEmits<{ act: [body: Record<string, unknown>] }>()
-const c = computed(() => props.v.choice!)
 const group = computed(() => props.v.members.length > 1)
-const proposed = computed(() => c.value.options.find(o => o.id === c.value.proposed)!)
+const proposed = computed(() => props.c.options.find(o => o.id === props.c.proposed)!)
 const vote = (id: number) => emit('act', { do: 'vote-series', title: id, strongNo: null })
-const strongNo = (id: number) => emit('act', { do: 'vote-series', title: c.value.mine, strongNo: c.value.myNo === id ? null : id })
+const strongNo = (id: number) => emit('act', { do: 'vote-series', title: props.c.mine, strongNo: props.c.myNo === id ? null : id })
 </script>
 
 <template>

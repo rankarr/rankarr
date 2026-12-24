@@ -1,6 +1,6 @@
 <script setup lang="ts">
 const me = useMe()
-const kind = useState<'film' | 'series'>('pick-kind', () => me.value!.pick.film.ask || !me.value!.pick.series.ask ? 'film' : 'series')
+const kind = useState<'film' | 'series'>('pick-kind', () => me.value!.pick.film || !me.value!.pick.series ? 'film' : 'series')
 const p = ref<PickView | null>(null)
 const busy = ref(false)
 async function load() { const k = kind.value; const got = await api<PickView>(`pick?kind=${k}`); if (k === kind.value) p.value = got }
@@ -9,7 +9,7 @@ async function send(path: string, body: object, done?: string) {
   try { await api(path, body); if (done) say(done) } catch (e) { say((e as Error).message) }
   await Promise.all([load(), refreshMe()]).catch(e => say(e.message)); busy.value = false
 }
-const pick = (id: number) => send('pick', { winner: id, losers: p.value!.ask!.filter(c => c.id !== id).map(c => c.id) })
+const pick = (id: number) => send('pick', { winner: id, losers: p.value!.ask!.cards.filter(c => c.id !== id).map(c => c.id) })
 watch(kind, () => { p.value = null; load().catch(e => say(e.message)) }, { immediate: true })
 </script>
 
@@ -20,18 +20,19 @@ watch(kind, () => { p.value = null; load().catch(e => say(e.message)) }, { immed
       <button role="tab" :aria-selected="kind === 'series'" @click="kind = 'series'">Series</button>
     </div>
     <template v-if="p">
-      <header v-if="p.ask"><h1>Which would you watch first?</h1><p class="muted">{{ p.settled }} of your top {{ Math.min(5, p.total) }} settled, for {{ and(p.lists) }}</p></header>
-      <header v-else-if="p.total"><h1>Your top {{ Math.min(5, p.total) }} is settled</h1><p class="muted">Star something new and it gets its turn here.</p></header>
+      <header v-if="p.ask"><h1>Which would you watch first?</h1>
+        <p class="muted">{{ p.ask.settled }} of your top {{ Math.min(5, p.ask.total) }} {{ p.ask.style ? STYLE_NAMES[p.ask.style].toLowerCase() + ' ' : '' }}settled, for {{ and(p.ask.lists) }}</p></header>
+      <header v-else-if="p.orders.length"><h1>Everything here is settled</h1><p class="muted">Star something new and it gets its turn here.</p></header>
       <header v-else><h1>Nothing to rank yet</h1><p class="muted">Star some {{ kind === 'film' ? 'films' : 'series' }} first. <NuxtLink to="/swipe">Swipe</NuxtLink></p></header>
-      <div v-if="p.ask" class="three" :class="{ pair: p.ask.length === 2 }">
-        <button v-for="c in p.ask" :key="c.id" :disabled="busy" @click="pick(c.id)"><PosterImg :c="c" /><strong>{{ c.name }}</strong><span class="muted small">{{ facts(c) }}</span></button>
+      <div v-if="p.ask" class="three" :class="{ pair: p.ask.cards.length === 2 }">
+        <button v-for="c in p.ask.cards" :key="c.id" :disabled="busy" @click="pick(c.id)"><PosterImg :c="c" /><strong>{{ c.name }}</strong><span class="muted small">{{ facts(c) }}</span></button>
       </div>
       <button class="undo" :disabled="busy" @click="send('undo', {}, 'Undone')">Undo</button>
-      <section v-if="p.order.length" class="stack">
-        <h2>Your order</h2>
-        <ol><li v-for="(c, i) in p.order" :key="c.id" class="row spread" :class="{ guess: i >= p.settled }">
+      <section v-for="o in p.orders" :key="o.style ?? ''" class="stack">
+        <h2>Your order{{ o.style ? `: ${STYLE_NAMES[o.style].toLowerCase()}` : '' }}</h2>
+        <ol><li v-for="(c, i) in o.cards" :key="c.id" class="row spread" :class="{ guess: i >= o.settled }">
           <span><b>{{ i + 1 }}</b>{{ c.name }}</span><button class="plain small" :disabled="busy" @click="send('rank-again', { title: c.id })">Rank it again</button></li></ol>
-        <p v-if="p.settled < p.total" class="muted small">Dimmed places are a best guess.</p>
+        <p v-if="o.settled < o.total" class="muted small">Dimmed places are a best guess.</p>
       </section>
     </template>
   </main>
