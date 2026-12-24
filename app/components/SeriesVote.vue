@@ -1,0 +1,47 @@
+<script setup lang="ts">
+const props = defineProps<{ v: ListView, busy: boolean, me: string }>()
+const emit = defineEmits<{ act: [body: Record<string, unknown>] }>()
+const c = computed(() => props.v.choice!)
+const group = computed(() => props.v.members.length > 1)
+const proposed = computed(() => c.value.options.find(o => o.id === c.value.proposed)!)
+const vote = (id: number) => emit('act', { do: 'vote-series', title: id, strongNo: null })
+const strongNo = (id: number) => emit('act', { do: 'vote-series', title: c.value.mine, strongNo: c.value.myNo === id ? null : id })
+</script>
+
+<template>
+  <section class="panel stack">
+    <div>
+      <h2>{{ group ? 'Vote' : 'Choose' }}: what comes {{ c.slot === 1 ? 'next' : 'third' }}?</h2>
+      <p v-if="group" class="muted small">{{ c.turn === me ? 'Your turn' : `${c.turn}'s turn` }} to supply the titles. The vote stays open until {{ c.slot === 1 ? 'Casey decides' : 'the current series ends' }}.</p>
+    </div>
+    <div class="two">
+      <div v-for="o in c.options" :key="o.id" class="stack option">
+        <button class="pick" :aria-pressed="c.mine === o.id" :aria-label="`Vote for ${o.name}`" :disabled="busy || !group" @click="vote(o.id)"><PosterImg :c="o" /></button>
+        <div>
+          <h3>{{ o.name }}</h3>
+          <p class="muted small">{{ facts(o) }}</p>
+          <p v-if="group" class="muted small">Starred by {{ and(o.stars) }}</p>
+        </div>
+        <p v-if="o.votes.length" class="names">{{ and(o.votes) }}</p>
+        <p v-if="o.strongNo.length" class="names no">Strong no: {{ and(o.strongNo) }}</p>
+        <button v-if="group && c.mine && c.mine !== o.id" class="no" :aria-pressed="c.myNo === o.id" :disabled="busy" @click="strongNo(o.id)">Strong no</button>
+        <button v-if="v.decides && c.options.length > 1" :disabled="busy" @click="emit('act', { do: 'skip', title: o.id })">Swap it out</button>
+        <button v-if="v.decides && !group" class="main" :disabled="busy" @click="emit('act', { do: 'confirm', title: o.id })">Take this</button>
+      </div>
+    </div>
+    <template v-if="group">
+      <p v-if="c.waiting.length" class="muted small">Still to vote: {{ and(c.waiting) }}</p>
+      <div v-if="v.decides" class="row">
+        <button v-for="o in [proposed, ...c.options.filter(o => o !== proposed)]" :key="o.id" :class="{ main: o === proposed }" :disabled="busy" @click="emit('act', { do: 'confirm', title: o.id })">Confirm {{ o.name }}</button>
+      </div>
+    </template>
+  </section>
+</template>
+
+<style scoped>
+.two { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
+.option { align-content: start; }
+.pick { padding: 0; border: 4px solid transparent; border-radius: 14px; background: none; }
+.pick:disabled { opacity: 1; }
+.pick[aria-pressed="true"] { border-color: var(--yes); }
+</style>

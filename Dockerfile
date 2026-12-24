@@ -1,0 +1,21 @@
+# One image, two commands (compose): the web app (below) and the worker (node worker/index.ts).
+FROM node:26.15.1-alpine AS build
+WORKDIR /app
+ENV NUXT_TELEMETRY_DISABLED=1
+COPY package.json package-lock.json ./
+# No package's install script runs, except esbuild's own, which only puts its program in place.
+RUN npm ci --ignore-scripts --no-audit --no-fund && npm rebuild esbuild
+COPY . .
+RUN npx nuxt prepare && npm run check && npx nuxt build
+
+# Only the built app and the worker: no npm packages used for building.
+FROM node:26.15.1-alpine
+WORKDIR /app
+ENV NODE_ENV=production PORT=8080
+COPY --from=build /app/.output ./.output
+COPY lib ./lib
+COPY worker ./worker
+COPY package.json ./
+USER 99:100
+EXPOSE 8080
+CMD ["node", ".output/server/index.mjs"]

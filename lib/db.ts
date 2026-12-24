@@ -1,0 +1,138 @@
+// The one SQLite file both containers share. Node's own SQLite: nothing to compile.
+import { DatabaseSync } from 'node:sqlite'
+import { mkdirSync } from 'node:fs'
+import { join } from 'node:path'
+
+export type DB = DatabaseSync
+
+const SCHEMA = `
+CREATE TABLE IF NOT EXISTS people (
+  id TEXT PRIMARY KEY,            -- the Jellyfin user name
+  name TEXT NOT NULL,
+  email TEXT UNIQUE,
+  admin INTEGER NOT NULL DEFAULT 0,
+  sort INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS lists (  -- the groups, and the lists of people who also watch alone
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  sort INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS members (
+  list TEXT NOT NULL REFERENCES lists(id) ON DELETE CASCADE,
+  person TEXT NOT NULL REFERENCES people(id) ON DELETE CASCADE,
+  PRIMARY KEY (list, person)
+);
+CREATE TABLE IF NOT EXISTS titles (
+  id INTEGER PRIMARY KEY,
+  kind TEXT NOT NULL CHECK (kind IN ('film', 'series')),
+  tmdb INTEGER, tvdb INTEGER, anidb INTEGER,
+  jellyfin TEXT,                  -- comma-separated item ids; never used to recognise a title
+  name TEXT NOT NULL, year INTEGER, overview TEXT, genres TEXT NOT NULL DEFAULT '[]',
+  rating REAL, minutes INTEGER, episodes INTEGER,
+  on_disk INTEGER NOT NULL DEFAULT 0,
+  added TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS titles_tmdb ON titles(kind, tmdb) WHERE tmdb IS NOT NULL;
+CREATE TABLE IF NOT EXISTS stars (
+  person TEXT NOT NULL, title INTEGER NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (person, title)
+);
+CREATE TABLE IF NOT EXISTS seen (   -- watched counts episodes for a series, 1 of 1 for a film
+  person TEXT NOT NULL, title INTEGER NOT NULL, watched INTEGER NOT NULL, total INTEGER NOT NULL,
+  at INTEGER NOT NULL, PRIMARY KEY (person, title)
+);
+CREATE TABLE IF NOT EXISTS facts (
+  id INTEGER PRIMARY KEY, person TEXT NOT NULL, winner INTEGER NOT NULL, loser INTEGER NOT NULL, at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS facts_person ON facts(person);
+CREATE TABLE IF NOT EXISTS deck (   -- what a swipe decided: keep, leave, done, rewatch
+  person TEXT NOT NULL, title INTEGER NOT NULL, choice TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (person, title)
+);
+CREATE TABLE IF NOT EXISTS ratings (
+  person TEXT NOT NULL, title INTEGER NOT NULL, score INTEGER NOT NULL CHECK (score BETWEEN 1 AND 10),
+  at INTEGER NOT NULL, PRIMARY KEY (person, title)
+);
+CREATE TABLE IF NOT EXISTS votes (  -- yes or no to a film on a list's top 5
+  list TEXT NOT NULL, title INTEGER NOT NULL, person TEXT NOT NULL, yes INTEGER NOT NULL, at INTEGER NOT NULL,
+  PRIMARY KEY (list, title, person)
+);
+CREATE TABLE IF NOT EXISTS noes (
+  person TEXT NOT NULL, title INTEGER NOT NULL, count INTEGER NOT NULL, PRIMARY KEY (person, title)
+);
+CREATE TABLE IF NOT EXISTS skips (
+  list TEXT NOT NULL, title INTEGER NOT NULL, until INTEGER NOT NULL, PRIMARY KEY (list, title)
+);
+CREATE TABLE IF NOT EXISTS tonight (list TEXT PRIMARY KEY, title INTEGER NOT NULL, at INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS queue (  -- 0 current, 1 next, 2 third
+  list TEXT NOT NULL, slot INTEGER NOT NULL CHECK (slot IN (0, 1, 2)), title INTEGER NOT NULL, at INTEGER NOT NULL,
+  PRIMARY KEY (list, slot)
+);
+CREATE TABLE IF NOT EXISTS choices (  -- the open vote for a list's next free place
+  list TEXT PRIMARY KEY, turn TEXT NOT NULL, a INTEGER NOT NULL, b INTEGER, at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS choice_votes (
+  list TEXT NOT NULL, person TEXT NOT NULL, title INTEGER NOT NULL, strong_no INTEGER, at INTEGER NOT NULL,
+  PRIMARY KEY (list, person)
+);
+CREATE TABLE IF NOT EXISTS history (  -- whose pick it was, who starred it, who voted what
+  id INTEGER PRIMARY KEY, list TEXT NOT NULL, title INTEGER NOT NULL, what TEXT NOT NULL, detail TEXT NOT NULL,
+  at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS wins (list TEXT NOT NULL, person TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (list, person));
+CREATE TABLE IF NOT EXISTS undo (
+  id INTEGER PRIMARY KEY, person TEXT NOT NULL, label TEXT NOT NULL, ops TEXT NOT NULL, at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS tasks (  -- what the web app asks of the worker
+  id INTEGER PRIMARY KEY, kind TEXT NOT NULL, person TEXT NOT NULL, title INTEGER NOT NULL, ref INTEGER,
+  state TEXT NOT NULL DEFAULT 'waiting',   -- waiting, done, dry (writing is off), failed
+  tries INTEGER NOT NULL DEFAULT 0, result TEXT, at INTEGER NOT NULL, finished INTEGER
+);
+CREATE INDEX IF NOT EXISTS tasks_state ON tasks(state);
+CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+`
+
+export const GROUPS: Record<string, [string, string[]]> = {   // first start only; after that, Settings
+  us: ['Us', ['casey', 'connie']],
+  office: ['Office', ['casey', 'connie', 'alice']],
+  students: ['Students', ['casey', 'connie', 'cooper', 'jude']],
+  casey: ['Casey', ['casey']],
+  connie: ['Connie', ['connie']],
+}
+const PEOPLE: [string, string][] = [['casey', 'Casey'], ['connie', 'Connie'], ['alice', 'Alice'], ['cooper', 'Bea'], ['jude', 'Jude']]
+
+export function open(dir: string, ownerEmail?: string): DB {
+  mkdirSync(join(dir, 'posters'), { recursive: true })
+  const db = new DatabaseSync(join(dir, 'upnext.db'))
+  db.exec('PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA foreign_keys = ON;')
+  db.exec(SCHEMA)
+  tx(db, () => {
+    if (!db.prepare('SELECT 1 FROM people').get()) {
+      PEOPLE.forEach(([id, name], i) => db.prepare('INSERT INTO people (id, name, admin, sort) VALUES (?, ?, ?, ?)')
+        .run(id, name, id === 'casey' ? 1 : 0, i))
+      Object.entries(GROUPS).forEach(([id, [name, who]], i) => {
+        db.prepare('INSERT INTO lists (id, name, sort) VALUES (?, ?, ?)').run(id, name, i)
+        for (const p of who) db.prepare('INSERT INTO members VALUES (?, ?)').run(id, p)
+      })
+    }
+    if (ownerEmail) db.prepare('UPDATE people SET email = ? WHERE admin = 1 AND email IS NULL').run(plainEmail(ownerEmail))
+  })
+  return db
+}
+
+export function tx<T>(db: DB, fn: () => T): T {
+  if (db.isTransaction) return fn()
+  db.exec('BEGIN IMMEDIATE')
+  try { const r = fn(); db.exec('COMMIT'); return r }
+  catch (e) { db.exec('ROLLBACK'); throw e }
+}
+
+export function all<T = Record<string, any>>(db: DB, sql: string, ...args: any[]): T[] {
+  return db.prepare(sql).all(...args) as T[]
+}
+export function one<T = Record<string, any>>(db: DB, sql: string, ...args: any[]): T | undefined {
+  return db.prepare(sql).get(...args) as T | undefined
+}
+export function run(db: DB, sql: string, ...args: any[]) { return db.prepare(sql).run(...args) }
+
+// Google sends either form for the same mailbox.
+export function plainEmail(e: string) { return e.trim().toLowerCase().replace(/@googlemail\.com$/, '@gmail.com') }

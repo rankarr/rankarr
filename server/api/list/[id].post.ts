@@ -1,0 +1,17 @@
+// Everything that can happen on a list. Who may do it is checked in lib/lists.ts.
+import * as L from '../../../lib/lists.ts'
+export default route(({ db, who, event, body }) => {
+  const list = getRouterParam(event, 'id')!
+  const title = () => int(body.title)
+  switch (body.do) {
+    case 'vote-film': L.voteFilm(db, list, who, title(), body.yes === null ? null : body.yes === true); break
+    case 'vote-series': L.voteSeries(db, list, who, title(), body.strongNo == null ? null : int(body.strongNo)); break
+    case 'skip': L.skip(db, list, who, title()); break
+    case 'choose': L.choose(db, list, who, body.title === null ? null : title()); break
+    case 'confirm': L.confirm(db, list, who, title()); break
+    case 'current': L.setCurrent(db, list, who, title()); break
+    case 'finished': case 'dropped': L.endCurrent(db, list, who, body.do); break
+    default: throw new L.Refused('Unknown action.')
+  }
+  return L.view(db, list, who)
+})

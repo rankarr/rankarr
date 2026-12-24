@@ -1,0 +1,138 @@
+// Reads Jellyfin and Seerr into the database. Changes nothing in either.
+import { existsSync, renameSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { all, one, run, tx, type DB } from '../lib/db.ts'
+import { list, num, text, tmdbPoster, type Jellyfin, type Json, type Seerr } from './apps.ts'
+
+interface Found { kind: 'film' | 'series', tmdb: number | null, tvdb: number | null, anidb: number | null, name: string,
+  year: number | null, overview: string | null, genres: string[], rating: number | null, minutes: number | null, added: string | null }
+
+function findTitle(db: DB, f: Found): number | undefined {
+  for (const k of ['tmdb', 'tvdb', 'anidb'] as const) if (f[k]) {
+    const t = one(db, `SELECT id FROM titles WHERE kind = ? AND ${k} = ?`, f.kind, f[k])
+    if (t) return t.id
+  }
+  if (!f.tmdb && !f.tvdb && !f.anidb) return one(db, 'SELECT id FROM titles WHERE kind = ? AND name = ? AND year IS ?', f.kind, f.name, f.year)?.id
+}
+function saveTitle(db: DB, f: Found): number {
+  const id = findTitle(db, f)
+  const v = [f.tmdb, f.tvdb, f.anidb, f.name, f.year, f.overview, JSON.stringify(f.genres), f.rating, f.minutes, f.added]
+  if (id) { run(db, `UPDATE titles SET tmdb = COALESCE(?, tmdb), tvdb = COALESCE(?, tvdb), anidb = COALESCE(?, anidb), name = ?, year = ?,
+    overview = ?, genres = ?, rating = ?, minutes = ?, added = COALESCE(?, added) WHERE id = ?`, ...v, id); return id }
+  return Number(run(db, `INSERT INTO titles (tmdb, tvdb, anidb, name, year, overview, genres, rating, minutes, added, kind)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, ...v, f.kind).lastInsertRowid)
+}
+function fromJellyfin(i: Json): Found | null {
+  const name = text(i.Name)
+  if (!name) return null
+  const p: Json = Object.fromEntries(Object.entries(i.ProviderIds ?? {}).map(([k, v]) => [k.toLowerCase(), v]))
+  const ticks = num(i.RunTimeTicks)
+  return { kind: i.Type === 'Movie' ? 'film' : 'series', tmdb: num(p.tmdb), tvdb: num(p.tvdb), anidb: num(p.anidb), name,
+    year: num(i.ProductionYear), overview: text(i.Overview), genres: Array.isArray(i.Genres) ? i.Genres.filter(g => typeof g === 'string') : [],
+    rating: num(i.CommunityRating), minutes: ticks ? Math.round(ticks / 600_000_000) : null, added: text(i.DateCreated) }
+}
+function fromSeerr(kind: 'film' | 'series', tmdb: number, d: Json): Found {
+  return { kind, tmdb, tvdb: num(d.externalIds?.tvdbId), anidb: null, name: text(d.title) ?? text(d.name) ?? `TMDB ${tmdb}`,
+    year: num((text(d.releaseDate) ?? text(d.firstAirDate))?.slice(0, 4)), overview: text(d.overview),
+    genres: list(d.genres).map(g => text(g.name)).filter(g => g !== null), rating: num(d.voteAverage) || null,
+    minutes: num(d.runtime) || null, added: null }
+}
+
+// The person has just changed this in Up Next, so what the other app says may be older. "dry" too: writing is off, keep it here.
+function busy(db: DB, who: string, title: number, kinds: string[], since: number) {
+  return !!one(db, `SELECT 1 FROM tasks WHERE person = ? AND title = ? AND kind IN (${kinds.map(() => '?').join()})
+    AND (state IN ('waiting', 'dry') OR finished >= ?)`, who, title, ...kinds, since)
+}
+
+export async function sync(db: DB, dir: string, jf: Jellyfin, sr: Seerr) {
+  const began = Date.now()
+  const people: string[] = all(db, 'SELECT id FROM people').map(p => p.id)
+
+  // --- Jellyfin: what is on disk
+  const items = await jf.titles()
+  if (!items.length) throw new Error('Jellyfin lists no titles: still starting? Nothing changed.')
+  const before = new Set(all(db, 'SELECT id FROM titles WHERE on_disk = 1').map(t => t.id as number))
+  const byItem = new Map<string, number>()
+  tx(db, () => {
+    const have = new Map<number, string[]>()
+    for (const i of items) {
+      const f = fromJellyfin(i)
+      if (!f) continue
+      const id = saveTitle(db, f)
+      byItem.set(String(i.Id), id)
+      have.set(id, [...have.get(id) ?? [], String(i.Id)])
+    }
+    run(db, 'UPDATE titles SET on_disk = 0, jellyfin = NULL WHERE on_disk = 1')
+    for (const [id, own] of have) run(db, 'UPDATE titles SET on_disk = 1, jellyfin = ? WHERE id = ?', own.join(), id)
+  })
+
+  // --- Jellyfin: who has watched what
+  const users = new Map((await jf.users()).map(u => [u.name.toLowerCase(), u.id]))
+  for (const who of people) {
+    const user = users.get(who)
+    if (!user) continue
+    const count = new Map<number, [number, number]>()
+    const add = (id: number | undefined, played: unknown) => {
+      if (id === undefined) return
+      const c = count.get(id) ?? [0, 0]
+      count.set(id, [c[0] + (played === true ? 1 : 0), c[1] + 1])
+    }
+    for (const m of await jf.watched(user, 'Movie')) add(byItem.get(String(m.Id)), m.UserData?.Played)
+    for (const e of await jf.watched(user, 'Episode'))
+      if (e.ParentIndexNumber !== 0 && e.LocationType !== 'Virtual') add(byItem.get(String(e.SeriesId)), e.UserData?.Played)   // no specials
+    tx(db, () => {
+      for (const [id, [w, n]] of count) {
+        const kind = one(db, 'SELECT kind FROM titles WHERE id = ?', id)!.kind
+        const watched = kind === 'film' ? Math.min(w, 1) : w
+        const total = kind === 'film' ? 1 : n
+        if (kind === 'series') run(db, 'UPDATE titles SET episodes = ? WHERE id = ? AND episodes IS NOT ?', total, id, total)
+        if (busy(db, who, id, ['seen', 'unseen'], began)) continue
+        const was = one(db, 'SELECT watched, total FROM seen WHERE person = ? AND title = ?', who, id)
+        if (was?.watched === watched && was?.total === total) continue
+        if (watched) run(db, 'INSERT OR REPLACE INTO seen VALUES (?, ?, ?, ?, ?)', who, id, watched, total, Date.now())
+        else if (was && was.watched >= was.total && !before.has(id))   // back on disk: Jellyfin has forgotten, Up Next hasn't
+          run(db, "INSERT INTO tasks (kind, person, title, at) VALUES ('seen', ?, ?, ?)", who, id, Date.now())
+        else if (was) run(db, 'DELETE FROM seen WHERE person = ? AND title = ?', who, id)
+      }
+    })
+  }
+
+  // --- Seerr: everyone's stars
+  const posters = new Map<number, string>()
+  for (const u of await sr.users()) {
+    const who = u.name.toLowerCase()
+    if (!people.includes(who)) continue
+    const theirs = new Set<number>()
+    for (const s of await sr.stars(u.id)) {
+      let id = one(db, 'SELECT id FROM titles WHERE kind = ? AND tmdb = ?', s.kind, s.tmdb)?.id as number | undefined
+      if (!id || !existsSync(join(dir, 'posters', `${id}.jpg`)) && !one(db, 'SELECT 1 FROM titles WHERE id = ? AND on_disk = 1', id)) {
+        const d = await sr.details(s.kind, s.tmdb)
+        id ??= saveTitle(db, fromSeerr(s.kind, s.tmdb, d))
+        const path = text(d.posterPath)
+        if (path) posters.set(id, path)
+      }
+      theirs.add(id)
+    }
+    tx(db, () => {
+      const here = new Set(all(db, 'SELECT title FROM stars WHERE person = ?', who).map(r => r.title as number))
+      for (const id of theirs) if (!here.has(id) && !busy(db, who, id, ['star', 'unstar'], began)) run(db, 'INSERT INTO stars VALUES (?, ?, ?)', who, id, Date.now())
+      for (const id of here) if (!theirs.has(id) && !busy(db, who, id, ['star', 'unstar'], began)
+        && one(db, 'SELECT tmdb FROM titles WHERE id = ?', id)?.tmdb) run(db, 'DELETE FROM stars WHERE person = ? AND title = ?', who, id)
+    })
+  }
+
+  // --- posters, once per title: Jellyfin's, else TMDB's. A missing one is no reason to stop.
+  let missing = 0
+  for (const t of all(db, 'SELECT id, jellyfin FROM titles')) {
+    const file = join(dir, 'posters', `${t.id}.jpg`)
+    if (existsSync(file)) continue
+    const path = posters.get(t.id)
+    try {
+      if (!t.jellyfin && !path) continue
+      const img = t.jellyfin ? await jf.poster(t.jellyfin.split(',')[0]) : await tmdbPoster(path!)
+      writeFileSync(file + '.tmp', img); renameSync(file + '.tmp', file)
+    } catch { missing++ }
+  }
+  run(db, "INSERT OR REPLACE INTO meta VALUES ('synced', ?)", String(Date.now()))
+  return { onDisk: byItem.size, stars: one(db, 'SELECT COUNT(*) n FROM stars')!.n as number, missingPosters: missing, seconds: Math.round((Date.now() - began) / 1000) }
+}

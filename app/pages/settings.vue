@@ -1,0 +1,36 @@
+<script setup lang="ts">
+interface Person { id: string, name: string, email: string | null, admin: number }
+interface List { id: string, name: string, members: string[] }
+const s = ref<{ people: Person[], lists: List[] } | null>(null)
+const load = async () => { s.value = await api('settings') }
+load().catch(e => say(e.message))
+async function save(body: object) {
+  try { await api('settings', body); say('Saved'); await refreshMe() } catch (e) { say((e as Error).message) }
+  await load().catch(e => say(e.message))
+}
+const toggle = (l: List, id: string) => save({ list: l.id, members: l.members.includes(id) ? l.members.filter(m => m !== id) : [...l.members, id] })
+</script>
+
+<template>
+  <main class="page">
+    <h1>Settings</h1>
+    <template v-if="s">
+      <section class="stack">
+        <h2>People</h2>
+        <p class="muted small">The email address someone signs in with. It must also be on the list in Cloudflare.</p>
+        <form v-for="p in s.people" :key="p.id" class="panel stack" @submit.prevent="save({ person: p.id, name: p.name, email: p.email })">
+          <label><span class="small muted">Name (Jellyfin user {{ p.id }})</span><input v-model="p.name" maxlength="30"></label>
+          <label><span class="small muted">Email</span><input v-model="p.email" type="email" autocomplete="off" placeholder="not known yet"></label>
+          <button>Save {{ p.name }}</button>
+        </form>
+      </section>
+      <section class="stack">
+        <h2>Groups</h2>
+        <div v-for="l in s.lists.filter(l => l.members.length > 1)" :key="l.id" class="panel stack">
+          <h3>{{ l.name }}</h3>
+          <div class="row"><button v-for="p in s.people" :key="p.id" class="yes" :aria-pressed="l.members.includes(p.id)" @click="toggle(l, p.id)">{{ p.name }}</button></div>
+        </div>
+      </section>
+    </template>
+  </main>
+</template>

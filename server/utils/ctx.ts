@@ -1,0 +1,41 @@
+import type { H3Event } from 'h3'
+import { createRemoteJWKSet, jwtVerify } from 'jose'
+import { one, open, plainEmail, type DB } from '../../lib/db.ts'
+import { Refused } from '../../lib/lists.ts'
+
+const E = process.env
+export const DATA = E.DATA_DIR ?? '/data'
+const ISSUER = E.ACCESS_ISSUER ?? ''          // https://<team>.cloudflareaccess.com
+const AUDIENCE = E.ACCESS_AUD ?? ''           // the Access application's AUD tag (not a secret)
+const PROXY = E.TRUSTED_PROXY ?? '172.28.0.51'   // cloudflared
+export const ORIGIN = E.PUBLIC_ORIGIN ?? 'https://upnext.example.com'
+
+let db: DB | undefined
+export const useDb = () => db ??= open(DATA, E.OWNER_EMAIL)
+
+let keys: ReturnType<typeof createRemoteJWKSet> | undefined
+export async function signedIn(event: H3Event): Promise<string> {
+  const from = (event.node.req.socket.remoteAddress ?? '').replace(/^::ffff:/, '')
+  if (from !== PROXY || !ISSUER || !AUDIENCE) throw createError({ statusCode: 403, statusMessage: 'Forbidden' })
+  const token = getHeader(event, 'cf-access-jwt-assertion')
+  if (!token) throw createError({ statusCode: 401, statusMessage: 'Not signed in' })
+  keys ??= createRemoteJWKSet(new URL(`${ISSUER}/cdn-cgi/access/certs`))
+  let email: unknown
+  try { email = (await jwtVerify(token, keys, { issuer: ISSUER, audience: AUDIENCE, algorithms: ['RS256'], requiredClaims: ['exp', 'email'] })).payload.email }
+  catch { throw createError({ statusCode: 401, statusMessage: 'Not signed in' }) }
+  const who = typeof email === 'string' && email ? one(useDb(), 'SELECT id FROM people WHERE email = ?', plainEmail(email)) : undefined
+  if (!who) throw createError({ statusCode: 403, statusMessage: 'Not on the list', message: 'You are signed in, but Up Next does not know this email address yet. Ask Casey to add it.' })
+  return who.id as string
+}
+
+// Every API route: who is asking, the database, and refusals as proper answers.
+export function route<T>(fn: (c: { db: DB, who: string, event: H3Event, body: any }) => T | Promise<T>) {
+  return defineEventHandler(async (event) => {
+    const body = event.method === 'GET' ? undefined : await readBody(event)
+    try { return await fn({ db: useDb(), who: event.context.who as string, event, body: body && typeof body === 'object' ? body : {} }) }
+    catch (e) { if (e instanceof Refused) throw createError({ statusCode: e.code, message: e.message }); throw e }
+  })
+}
+// What a page sends is checked before it reaches a rule: TypeScript's types don't exist at run time.
+export const int = (v: unknown): number => { if (!Number.isInteger(v)) throw new Refused('Bad number.'); return v as number }
+export const oneOf = <T extends string>(v: unknown, ...allowed: T[]): T => { if (!allowed.includes(v as T)) throw new Refused('Bad value.'); return v as T }

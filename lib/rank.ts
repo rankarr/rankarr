@@ -1,0 +1,68 @@
+// One person's order, worked out from their picks alone (README "Ranking"). Nothing here is stored.
+// A fact is [winner, loser]. Titles no longer in the pool keep their facts, so A > gone > C still says A > C.
+export type Fact = [number, number]
+
+export interface Ranking {
+  order: number[]      // the settled places first, then the best guess for the rest
+  settled: number      // how many places from the top are certain
+  unplaced: number[]   // never picked for or against yet
+  ask: number[] | null // the next titles to choose from, or null when the top `want` is settled
+}
+
+export function belowOf(facts: Fact[]): (id: number) => Set<number> {
+  const direct = new Map<number, number[]>()
+  for (const [w, l] of facts) direct.set(w, [...(direct.get(w) ?? []), l])
+  const memo = new Map<number, Set<number>>()
+  return (id) => {
+    const known = memo.get(id)
+    if (known) return known
+    const seen = new Set<number>()
+    const todo = [id]
+    while (todo.length) for (const l of direct.get(todo.pop()!) ?? []) if (!seen.has(l)) { seen.add(l); todo.push(l) }
+    seen.delete(id)
+    memo.set(id, seen)
+    return seen
+  }
+}
+
+export function rank(pool: number[], facts: Fact[], want = 5): Ranking {
+  const below = belowOf(facts)
+  const inPool = new Set(pool)
+  const unplaced = pool.length > 1
+    ? pool.filter(id => !facts.some(([w, l]) => w === id || l === id))
+    : []
+  const top: number[] = []
+  const left = new Set(pool)
+  let ask: number[] | null = null
+  while (left.size && top.length < want) {
+    const beaten = new Set<number>()
+    for (const id of left) for (const b of below(id)) beaten.add(b)
+    const unbeaten = [...left].filter(id => !beaten.has(id))
+    if (unbeaten.length === 1) { top.push(unbeaten[0]!); left.delete(unbeaten[0]!); continue }
+    if (!unbeaten.length) break   // contradicting facts: can't happen through picks, never loop on it
+    ask = unbeaten.sort((a, b) => below(a).size - below(b).size || pool.indexOf(a) - pool.indexOf(b)).slice(0, 3)
+    break
+  }
+  // The rest by how many titles are known to be above them; a beaten title always has more above it.
+  const above = new Map<number, number>(pool.map(id => [id, 0]))
+  for (const id of pool) for (const b of below(id)) if (inPool.has(b)) above.set(b, above.get(b)! + 1)
+  const rest = [...left].sort((a, b) =>
+    above.get(a)! - above.get(b)! || below(b).size - below(a).size || pool.indexOf(a) - pool.indexOf(b))
+  return { order: [...top, ...rest], settled: top.length, unplaced, ask }
+}
+
+// 1 for the top down towards 0 for the last; a new favourite counts as the middle until it is placed.
+export function scores(r: Ranking): Map<number, number> {
+  const fresh = new Set(r.unplaced)
+  const placed = r.order.filter(id => !fresh.has(id))
+  const out = new Map<number, number>(r.unplaced.map(id => [id, 0.5]))
+  placed.forEach((id, i) => out.set(id, 1 - i / placed.length))
+  return out
+}
+
+// "Rank it again": what the facts about `id` proved about other titles, once its own are dropped.
+export function bridge(facts: Fact[], id: number): Fact[] {
+  const winners = facts.filter(f => f[1] === id).map(f => f[0])
+  const losers = facts.filter(f => f[0] === id).map(f => f[1])
+  return winners.flatMap(w => losers.map((l): Fact => [w, l]))
+}

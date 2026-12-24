@@ -1,0 +1,25 @@
+{
+  "name": "upnext",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=26"
+  },
+  "scripts": {
+    "dev": "nuxt dev",
+    "build": "nuxt build",
+    "test": "node --test test/*.test.ts",
+    "demo": "node test/demo.ts",
+    "check": "nuxt typecheck && tsc -p tsconfig.worker.json && node --test test/*.test.ts"
+  },
+  "dependencies": {
+    "jose": "6.3.1",
+    "nuxt": "4.7.1",
+    "vue": "3.5.48"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.12",
+    "typescript": "6.0.3",
+    "vue-tsc": "3.4.4"
+  }
+}

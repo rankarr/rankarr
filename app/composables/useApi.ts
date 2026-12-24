@@ -1,0 +1,36 @@
+import type { cards, card, view, Kind } from '../../lib/lists'
+
+// Types only: "import type" and these lines disappear when the pages are built, nothing of lib/ reaches the browser.
+export type Card = ReturnType<typeof card>
+export type Cards = ReturnType<typeof cards>
+export type ListView = ReturnType<typeof view>
+export interface PickView { ask: Card[] | null, settled: number, total: number, unplaced: number, order: Card[] }
+export interface Me {
+  id: string, name: string, admin: number, lists: { id: string, name: string }[],
+  pick: Record<Kind, { ask: boolean, unplaced: number }>, deck: { mine: number, new: number, watched: number },
+  failed: { id: number, kind: string, name: string }[], synced: number
+}
+
+export const useToast = () => useState<string>('toast', () => '')
+let timer: ReturnType<typeof setTimeout> | undefined
+export function say(message: string) {
+  const t = useToast(); t.value = message
+  clearTimeout(timer); timer = setTimeout(() => { t.value = '' }, 4500)
+}
+
+export async function api<T = unknown>(path: string, body?: object): Promise<T> {
+  const r = await fetch(`/api/${path}`, {
+    method: body ? 'POST' : 'GET', redirect: 'manual',
+    headers: body ? { 'Content-Type': 'application/json' } : {}, body: body && JSON.stringify(body),
+  }).catch(() => { throw new Error('No connection. Try again in a moment.') })
+  // After a month Cloudflare wants a new sign-in and answers with a redirect: load the page again to get there.
+  if (r.type === 'opaqueredirect' || r.status === 401) { location.reload(); return new Promise<T>(() => {}) }
+  const data = await r.json().catch(() => null)
+  if (!r.ok) throw new Error(data?.message || 'Something went wrong.')
+  return data as T
+}
+
+export const useMe = () => useState<Me | null>('me', () => null)
+export async function refreshMe() { useMe().value = await api<Me>('me') }
+export const and = (names: string[]) => names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`
+export const facts = (c: Card) => [c.year, c.kind === 'film' ? c.minutes && `${c.minutes}\u00a0min` : c.episodes && `${c.episodes}\u00a0episodes`, c.rating && `★\u00a0${c.rating.toFixed(1)}`].filter(Boolean).join(' · ')
