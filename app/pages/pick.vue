@@ -20,9 +20,11 @@ const reviews = ref<Card[]>([])
 const loadReviews = async () => { reviews.value = await api<Card[]>('review') }
 loadReviews().catch(e => say(e.message))
 const answer = async (c: Card, how: 'want' | 'low' | 'remove', done: string) => { await send('review', { title: c.id, answer: how }, done); await loadReviews().catch(e => say(e.message)) }
+const again = ref<Fancy>(null)
 async function load() {
-  const k = kind.value; const got = await api<PickPart[]>(`pick?kind=${k}`)
+  const k = kind.value; const [got, a] = await Promise.all([api<PickPart[]>(`pick?kind=${k}`), api<Fancy | { left: 0, card: null }>(`fancy?kind=${k}`)])
   if (k !== kind.value) return
+  again.value = a?.card ? a : null
   all.value = got
   if (got.some(x => x.part === wanted)) part.value = wanted as PartName
   wanted = ''
@@ -33,6 +35,8 @@ async function send(path: string, body: object, done?: string) {
   try { await api(path, body); if (done) say(done) } catch (e) { say((e as Error).message) }
   await Promise.all([load(), refreshMe()]).catch(e => say(e.message)); busy.value = false
 }
+const carryOn = (what: string) => send('carry-on', { kind: kind.value, part: part.value, what })
+const about = (what: string, done: string, months?: number) => send('title', { title: again.value!.card.id, do: what, months }, done)
 const pick = (id: number) => send('pick', { winner: id, losers: p.value!.ask!.filter(c => c.id !== id).map(c => c.id) })
 watch(kind, () => { all.value = null; part.value = ''; load().catch(e => say(e.message)) }, { immediate: true })
 </script>
@@ -61,19 +65,23 @@ watch(kind, () => { all.value = null; part.value = ''; load().catch(e => say(e.m
       </div>
       <template v-if="p">
         <header v-if="p.ask"><h1>Which would you watch first?</h1>
-          <p v-if="p.placing" class="muted">Finding the place of {{ p.placing }} in your top 5.</p>
-          <p v-else class="muted">{{ p.settled }} of your top {{ Math.min(5, p.total) }} {{ PART_NAMES[p.part].toLowerCase() }} settled, for {{ and(p.lists) }}. Stop whenever you like: until then a best guess counts.</p></header>
+          <p v-if="p.placing" class="muted">Finding the place of {{ p.placing }} in your top {{ p.want }}.</p>
+          <p v-else class="muted">{{ p.settled }} of your top {{ p.want }} {{ PART_NAMES[p.part].toLowerCase() }} settled, for {{ and(p.lists) }}. Stop whenever you like: until then a best guess counts.</p></header>
         <header v-else-if="p.skipped" class="stack"><h1>That's all for now</h1><p class="muted">The ones you couldn't decide on come back tomorrow. Until then a best guess counts.</p>
           <div class="row"><button v-if="next" class="main" @click="part = next.part">On to {{ PART_NAMES[next.part].toLowerCase() }}</button>
             <button :disabled="busy" @click="send('pick-later', { now: true })">Ask me again now</button></div></header>
-        <header v-else class="stack"><h1>Your top {{ Math.min(5, p.total) }} is settled</h1><p class="muted">Star something new and it gets its turn here.</p>
-          <button v-if="next" class="main next" @click="part = next.part">On to {{ PART_NAMES[next.part].toLowerCase() }}</button></header>
+        <header v-else class="stack"><h1>{{ p.settled >= p.total ? (p.total > 1 ? `All ${p.total} are ranked` : 'Nothing to compare yet') : `Your top ${p.settled} is settled` }}</h1><p class="muted">{{ p.settled < p.total || p.untried ? 'That is enough for the votes. Carry on if you like.' : 'Star something new and it gets its turn here.' }}</p>
+          <div class="row"><button v-if="next" class="main" @click="part = next.part">On to {{ PART_NAMES[next.part].toLowerCase() }}</button>
+            <button v-if="p.settled < p.total" :class="{ main: !next }" :disabled="busy" @click="carryOn('next')">Rank the next 5</button>
+            <button v-if="p.untried" :class="{ main: !next && p.settled >= p.total }" :disabled="busy" @click="carryOn('backlog')">{{ Math.min(5, p.untried) }} from your backlog</button></div>
+          <p v-if="p.untried" class="muted small">{{ p.untried }} in your backlog haven't had a turn yet.</p></header>
         <p v-if="p.cameUp.length" class="up small">Up from your backlog: {{ and(p.cameUp) }}.</p>
         <div v-if="p.ask" class="three" :class="{ pair: p.ask.length === 2 }">
           <button v-for="c in p.ask" :key="c.id" :disabled="busy" @click="pick(c.id)"><PosterImg :c="c" /><strong>{{ c.name }}</strong><span class="muted small">{{ facts(c) }}</span></button>
         </div>
         <div class="row under">
           <button v-if="p.ask" :disabled="busy" @click="send('pick-later', { titles: p.ask.map(c => c.id) })">Can't decide</button>
+          <button v-if="p.ask && p.want > 5 && p.settled >= 5" :disabled="busy" @click="carryOn('stop')">Stop here</button>
           <button class="plain" :disabled="busy" @click="send('undo', {}, 'Undone')">Undo</button>
         </div>
         <section class="stack">
@@ -95,6 +103,18 @@ watch(kind, () => { all.value = null; part.value = ''; load().catch(e => say(e.m
         </details>
       </template>
       <header v-else><h1>Nothing to rank yet</h1><p class="muted">Star some {{ kind === 'film' ? 'films' : 'series' }} first. <NuxtLink to="/swipe">Swipe</NuxtLink></p></header>
+      <section v-if="again" class="panel review again" aria-label="Fancy a rewatch?">
+        <PosterImg :c="again.card" />
+        <div class="stack">
+          <h2>Fancy a rewatch?</h2>
+          <p><strong>{{ again.card.name }}</strong> <span class="muted small">{{ facts(again.card) }}</span></p>
+          <p class="muted small">You've seen it. A yes recommends it to everybody who hasn't, and keeps it on the rewatch list of your groups.</p>
+          <div class="row"><button class="main" :disabled="busy" @click="about('rewatch', 'On your rewatch list')">Yes, someday</button>
+            <RestPicker :busy="busy" @rest="m => about('rest', 'Not for a while then', m)" />
+            <button class="plain" :disabled="busy" @click="about('done', `Done with ${again.card.name}`)">Done with it</button></div>
+          <p v-if="again.left > 1" class="muted small">{{ again.left - 1 }} more after this. Swipe, Watched goes faster.</p>
+        </div>
+      </section>
     </template>
   </main>
 </template>
@@ -109,7 +129,6 @@ a { color: var(--gold); }
 .under { justify-content: center; }
 .up { color: var(--gold); }
 summary { cursor: pointer; padding: .6rem 0; } summary h2 { display: inline; }
-.next { justify-self: start; }
 ol, ul { list-style: none; margin: 0; padding: 0; }
 li { border-bottom: 1px solid var(--line); flex-wrap: nowrap; }
 li b { display: inline-block; width: 1.8rem; color: var(--gold); }

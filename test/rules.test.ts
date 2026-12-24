@@ -23,7 +23,7 @@ test('the top five comes out right, whatever the order of asking', () => {
   for (let i = 0; i < 100; i++) {
     const { r } = answer(shuffled(30), [], id => id)
     assert.deepEqual(r.order.slice(0, 5), [30, 29, 28, 27, 26])
-    assert.equal(r.settled, 5)
+    assert.ok(r.settled >= 5)
   }
 })
 test('a new favourite is placed in a few picks, and removing one asks nothing again', () => {
@@ -354,16 +354,16 @@ test('browse: where every title stands, and what can be done with it', () => {
   const db = world(); star(db, 'casey', 1, 2); star(db, 'connie', 2, 3); L.pick(db, 'casey', 1, [2]); const t = (id: number, who = 'casey') => L.library(db, who).find(x => x.id === id)!
   assert.equal(L.library(db, 'casey').length, 20)
   assert.deepEqual([t(1).place, t(2).place, t(3).place, t(1).ranked, t(3).ranked], [1, 2, null, true, false]); assert.deepEqual(t(2).stars, ['Casey', 'Connie'])
-  // watched is not a favourite; the page can say who still hasn't seen it
-  L.act(db, 'casey', 5, 'seen'); assert.deepEqual([t(5).seen, t(5).star, t(5).canUnsee], [true, false, true]); assert.deepEqual(t(5).unseenBy, ['Connie', 'Alice', 'Bea', 'Jude'])
-  assert.ok(!L.groupOrder(db, 'us', 'film').includes(5)); L.act(db, 'casey', 5, 'star'); assert.ok(L.groupOrder(db, 'us', 'film').includes(5))
+  // watched: no longer a favourite, a recommendation to who hasn't seen it
+  star(db, 'casey', 5); L.act(db, 'casey', 5, 'seen'); assert.deepEqual([t(5).seen, t(5).star, t(5).canUnsee], [true, false, true]); assert.deepEqual(t(5).unseenBy, ['Connie', 'Alice', 'Bea', 'Jude'])
+  assert.ok(!L.favourites(db, 'casey', 'film').includes(5) && L.groupOrder(db, 'us', 'film').includes(5) && !L.groupOrder(db, 'casey', 'film').includes(5))
   L.act(db, 'connie', 5, 'seen'); assert.ok(!L.groupOrder(db, 'us', 'film').includes(5) && L.groupOrder(db, 'office', 'film').includes(5))
   L.act(db, 'casey', 5, 'rate', 9); L.act(db, 'casey', 5, 'rewatch'); assert.deepEqual([t(5).score, t(5).shelf, t(5, 'connie').rewatch], [9, 'rewatch', ['Casey']])
-  L.act(db, 'casey', 5, 'star'); assert.equal(t(5).shelf, 'rewatch'); L.act(db, 'casey', 5, 'shelf'); assert.equal(t(5).shelf, null)
-  L.act(db, 'casey', 5, 'done'); assert.ok(!L.favourites(db, 'casey', 'film').includes(5))
+  assert.deepEqual(L.view(db, 'us', 'connie').rewatch.map(c => [c.id, c.by, c.seenBy]), [[5, ['Casey'], ['Casey (9/10)', 'Connie']]]); assert.equal(L.view(db, 'office', 'connie').rewatch.length, 0)
+  L.act(db, 'casey', 5, 'shelf'); assert.equal(t(5).shelf, null)
   assert.throws(() => L.act(db, 'casey', 6, 'done'), refused(409)); assert.throws(() => L.act(db, 'casey', 5, 'rate', 11), refused(400)); assert.throws(() => L.act(db, 'casey', 99, 'star'), refused(404))
   for (const p of ['alice', 'cooper', 'jude']) L.act(db, p, 5, 'seen')
-  assert.throws(() => L.act(db, 'connie', 5, 'rank'), refused(409)); assert.ok(!t(5, 'connie').star)   // nobody left to watch it with: nothing half done
+  assert.throws(() => L.act(db, 'connie', 5, 'rank'), refused(409)); assert.ok(!one(db, "SELECT 1 FROM stars WHERE person = 'connie' AND title = 5"))   // seen it: nothing half done
 })
 test('taking back "seen it": only a mark made here, back to where it was, whatever happened since', () => {
   const db = world(); run(db, "INSERT INTO seen VALUES ('casey', 11, 5, 12, 0)"); run(db, "INSERT INTO seen VALUES ('casey', 12, 12, 12, 0)")
@@ -382,4 +382,38 @@ test('everybody marks a series in the vote as seen: it leaves the vote and is on
   for (const who of ['casey', 'connie']) assert.ok(L.cards(db, who, 'watched', 'series').cards.some(x => x.id === id))
   L.act(db, 'connie', id, 'unseen'); assert.ok(L.groupOrder(db, 'us', 'series').includes(id))
 })
-
+test('what somebody has seen counts by how much they liked it, next to what others want', () => {
+  const db = world(); star(db, 'connie', 1); for (const id of [2, 3, 4, 5]) L.act(db, 'casey', id, 'seen')
+  L.act(db, 'casey', 3, 'rate', 8); L.act(db, 'casey', 4, 'rate', 3); L.act(db, 'casey', 5, 'rewatch')
+  const o = L.groupOrder(db, 'us', 'film'); assert.deepEqual(o.slice(0, 2).sort(), [1, 5]); assert.deepEqual(o.slice(2), [3, 2])   // a 3 out of 10 recommends nothing
+  // its turn in the series vote counts too, and a series voted in that somebody recommended is a win for them
+  star(db, 'connie', 11); L.act(db, 'casey', 12, 'seen'); L.setCurrent(db, 'us', 'casey', 20); const c = L.choiceOf(db, 'us', 'anime')!
+  assert.deepEqual([c.turn, c.options], ['casey', [12, 11]]); L.confirm(db, 'us', 'casey', 12); assert.deepEqual(all(db, 'SELECT person FROM wins').map(w => w.person), ['casey'])
+})
+test('not for a while: seen, it leaves the votes of that person\'s groups, without penalty, and comes back by itself', () => {
+  const db = world(); star(db, 'connie', 1); star(db, 'casey', 1, 2); star(db, 'alice', 1); L.act(db, 'casey', 1, 'seen')
+  assert.throws(() => L.act(db, 'casey', 1, 'rest', undefined, 2), refused(400)); L.act(db, 'casey', 1, 'rest', undefined, 3)
+  for (const l of ['us', 'office']) assert.ok(!L.groupOrder(db, l, 'film').includes(1)); assert.ok(L.groupOrder(db, 'connie', 'film').includes(1))   // she can still watch it alone
+  assert.deepEqual(L.view(db, 'us', 'connie').leftOut.map(o => [o.id, o.who, !!o.until]), [[1, 'Casey', true]]); assert.equal(L.cards(db, 'casey', 'watched', 'film').left, 0)
+  assert.deepEqual([all(db, 'SELECT * FROM noes').length, L.rankingOf(db, 'connie', 'film').order], [0, [1]])
+  run(db, 'UPDATE rests SET until = ?', Date.now() - 1); assert.ok(L.groupOrder(db, 'us', 'film').includes(1)); assert.equal(L.fancy(db, 'casey', 'film')!.card.id, 1)   // asked again
+  L.act(db, 'casey', 1, 'rest', undefined, 1); L.undo(db, 'casey'); L.act(db, 'casey', 1, 'rest', undefined, 1); L.act(db, 'casey', 1, 'wake'); assert.ok(L.groupOrder(db, 'us', 'film').includes(1))
+  L.act(db, 'casey', 1, 'done'); assert.deepEqual(L.view(db, 'us', 'casey').leftOut.map(o => o.until), [null]); L.act(db, 'casey', 1, 'shelf'); assert.equal(L.view(db, 'us', 'casey').leftOut.length, 0)
+  // not seen: only that person's own favourite rests
+  L.act(db, 'connie', 1, 'rest', undefined, 6); assert.deepEqual(L.favourites(db, 'connie', 'film'), []); assert.ok(L.groupOrder(db, 'office', 'film').includes(1))
+  assert.throws(() => L.act(db, 'connie', 7, 'rest', undefined, 1), refused(409))
+  // a no to something you have seen is no penalty either
+  for (let i = 0; i < 4; i++) { run(db, 'DELETE FROM skips'); L.voteFilm(db, 'office', 'casey', 1, false); L.skip(db, 'office', 'casey', 1) } assert.equal(all(db, 'SELECT * FROM noes').length + L.reviewsOf(db, 'casey').length, 0)
+})
+test('carry on: the next five, and the next, then the backlog, until everything has had its turn', () => {
+  const db = many(50); const settle = () => { let n = 0; for (let q; (q = anime(db).r.ask); n++) L.pick(db, 'casey', Math.max(...q), q.filter(i => i !== Math.max(...q))); return n }
+  const go = (w: 'next' | 'backlog' | 'stop') => L.carryOn(db, 'casey', 'series', 'anime', w)
+  assert.throws(() => go('next'), refused(409)); settle(); let rounds = 0
+  while (anime(db).r.settled < 20) { const was = anime(db).r.settled; go('next'); settle(); assert.ok(anime(db).r.settled > was); assert.ok(++rounds < 5) }
+  assert.deepEqual(anime(db).r.order.slice(0, 3), [150, 149, 148]); go('next'); assert.equal(anime(db).r.ask, null)
+  const seen = new Set(anime(db).r.order); rounds = 0
+  while (anime(db).untried) { go('backlog'); anime(db).r.order.forEach(id => seen.add(id)); assert.equal(anime(db).r.order.length, 20); settle(); assert.ok(++rounds < 9) }
+  assert.deepEqual([seen.size, rounds], [50, 6]); assert.deepEqual(anime(db).r.order.slice(0, 5), [150, 149, 148, 147, 146]); assert.throws(() => go('backlog'), refused(409))
+  // it lapses, and can be stopped
+  if (anime(db).r.settled < 20) { go('next'); assert.ok(anime(db).want > 5); run(db, 'UPDATE goals SET until = 0'); assert.equal(anime(db).want, 5); go('next'); go('stop'); assert.equal(anime(db).want, 5) }
+})

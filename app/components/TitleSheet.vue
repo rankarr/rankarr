@@ -18,9 +18,10 @@ async function rank() {
   if (await act('rank', `${props.t.name} is up for a place`)) await navigateTo(`/pick?kind=${props.t.kind}&part=${props.t.part ?? ''}`, { replace: true })
 }
 const rate = async (n: number) => { if (await act('rate', `You gave it ${n}`, { score: n })) rating.value = false }
+const rest = (months: number) => act('rest', `${props.t.name}: not for a while`, { months })
 const standing = computed(() => {
   const t = props.t
-  if (!t.star || t.shelf === 'done') return ''
+  if (!t.star || t.rest) return ''
   return t.place ? `Number ${t.place} in your ranking` : t.backlog ? 'In your backlog' : t.ranked ? 'Ranked below your top 5' : 'A favourite, not ranked yet'
 })
 const others = computed(() => props.t.rewatch.filter(n => n !== useMe().value!.name))
@@ -48,16 +49,19 @@ onUnmounted(() => { removeEventListener('keydown', key); document.body.style.ove
         <button class="plain x" aria-label="Close" @click="emit('close')">✕</button>
       </div>
       <div class="row">
-        <button class="yes" :aria-pressed="t.star" :disabled="busy" @click="t.star ? act('unstar', 'No longer a favourite') : act('star', `${t.name} is a favourite`)">{{ t.star ? '★ Favourite' : '☆ Favourite' }}</button>
-        <button v-if="t.unseenBy.length || !t.seen" :disabled="busy" @click="rank">{{ t.ranked || t.place ? 'Rank it again' : 'Rank it now' }}</button>
+        <button v-if="!t.seen" class="yes" :aria-pressed="t.star" :disabled="busy" @click="t.star ? act('unstar', 'No longer a favourite') : act('star', `${t.name} is a favourite`)">{{ t.star ? '★ Favourite' : '☆ Favourite' }}</button>
+        <button v-if="!t.seen" :disabled="busy" @click="rank">{{ t.ranked || t.place ? 'Rank it again' : 'Rank it now' }}</button>
         <button v-if="!t.seen" :disabled="busy" @click="seen">Seen it</button>
         <button v-else-if="t.canUnsee" class="yes" aria-pressed="true" :disabled="busy" @click="act('unseen', 'Not watched after all')">✓ Seen it</button>
         <span v-else class="tag">✓ watched in Jellyfin</span>
+        <RestPicker v-if="t.star && !t.rest" :busy="busy" @rest="rest" />
       </div>
+      <p v-if="t.rest" class="hint small">{{ t.seen ? 'Out of your groups\' votes' : 'Out of your ranking' }} until {{ until(t.rest) }}. <button class="plain small" :disabled="busy" @click="act('wake', 'Back again')">Bring it back now</button></p>
       <template v-if="t.seen">
-        <p v-if="!t.star && t.unseenBy.length && t.shelf !== 'done'" class="hint small">{{ and(t.unseenBy) }} {{ t.unseenBy.length > 1 ? "haven't" : "hasn't" }} seen it. Would you watch it with them? Favourite it, and it goes in the vote.</p>
+        <p v-if="t.unseenBy.length && !t.shelf && !t.rest" class="hint small">{{ and(t.unseenBy) }} {{ t.unseenBy.length > 1 ? "haven't" : "hasn't" }} seen it, so it can come up in your votes. A good rating or "Rewatch someday" brings it up sooner.</p>
         <div class="row">
           <button class="yes" :aria-pressed="t.shelf === 'rewatch'" :disabled="busy" @click="act(t.shelf === 'rewatch' ? 'shelf' : 'rewatch', t.shelf === 'rewatch' ? 'Off your rewatch list' : 'On your rewatch list')">Rewatch someday</button>
+          <RestPicker v-if="!t.rest" :busy="busy" @rest="rest" />
           <button class="no" :aria-pressed="t.shelf === 'done'" :disabled="busy" @click="act(t.shelf === 'done' ? 'shelf' : 'done', t.shelf === 'done' ? 'Back again' : `Done with ${t.name}`)">Done with it</button>
           <button :aria-expanded="rating" :disabled="busy" @click="rating = !rating">{{ t.score ? `You gave it ${t.score}` : 'Rate' }}</button>
         </div>

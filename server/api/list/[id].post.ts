@@ -12,7 +12,7 @@ export default route(({ db, who, event, body }) => {
     case 'confirm': L.confirm(db, list, who, title()); break
     case 'current': L.setCurrent(db, list, who, title()); break
     case 'finished': case 'dropped': L.endCurrent(db, list, who, oneOf(body.style, ...STYLES), body.do); break
-    case 'seen': case 'unseen': L.act(db, who, title(), body.do); break   // only ever your own mark
+    case 'seen': case 'unseen': case 'rest': case 'wake': case 'done': case 'shelf': L.act(db, who, title(), body.do, undefined, body.months); break   // only ever your own
     default: throw new L.Refused('Unknown action.')
   }
   return L.view(db, list, who)

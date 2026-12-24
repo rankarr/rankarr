@@ -1,11 +1,12 @@
-import type { cards, card, library, view, Kind } from '../../lib/lists'
+import type { cards, card, fancy, library, view, Kind } from '../../lib/lists'
 
 // Types only: "import type" and these lines disappear when the pages are built, nothing of lib/ reaches the browser.
 export type Card = ReturnType<typeof card>
 export type Cards = ReturnType<typeof cards>
+export type Fancy = ReturnType<typeof fancy>
 export type Title = ReturnType<typeof library>[number]
 export type ListView = ReturnType<typeof view>
-export interface PickPart { part: PartName, lists: string[], settled: number, total: number, placing: string | null, ask: Card[] | null, skipped: boolean, cameUp: string[], order: Named[], backlog: Named[] }
+export interface PickPart { part: PartName, lists: string[], settled: number, total: number, want: number, untried: number, placing: string | null, ask: Card[] | null, skipped: boolean, cameUp: string[], order: Named[], backlog: Named[] }
 export interface Named { id: number, name: string, year: number | null }
 export type Queue = ListView['queues'][number]
 export interface Me {
@@ -39,5 +40,8 @@ export async function api<T = unknown>(path: string, body?: object): Promise<T> 
 
 export const useMe = () => useState<Me | null>('me', () => null)
 export async function refreshMe() { useMe().value = await api<Me>('me') }
+export const until = (at: number) => new Date(at).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })
 export const and = (names: string[]) => names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`
 export const facts = (c: Pick<Card, 'year' | 'kind' | 'minutes' | 'episodes' | 'rating'>) => [c.year, c.kind === 'film' ? c.minutes && `${c.minutes}\u00a0min` : c.episodes && `${c.episodes}\u00a0episodes`, c.rating && `★\u00a0${c.rating.toFixed(1)}`].filter(Boolean).join(' · ')
+// Who wants it and who has seen it, in one line.
+export const stands = (c: Pick<Card, 'stars' | 'seenBy'>) => [c.stars.length && `Starred by ${and(c.stars)}`, c.seenBy.length && `Seen by ${and(c.seenBy)}`].filter(Boolean).join('. ')

@@ -37,6 +37,12 @@ async function go(way: Way, score?: number) {
   try { await sent } catch (e) { say((e as Error).message); return load() }
   if (!cards.value.length && left.value > 0) await load()
 }
+async function rest(months: number) {
+  const c = top.value
+  if (!c || drag.out) return
+  try { await api('title', { title: c.id, do: 'rest', months }); say(`${c.name}: not for a while`) } catch (e) { say((e as Error).message) }
+  await load().catch(e => say(e.message))
+}
 async function undo() {
   try { const r = await api<{ undone: string | null }>('undo', {}); say(r.undone ? `Undone: ${r.undone}` : 'Nothing to undo'); await load() } catch (e) { say((e as Error).message) }
 }
@@ -96,6 +102,7 @@ watch([deck, kind, part], () => { localStorage.setItem('deck-kind', kind.value);
         <div v-else class="row buttons">
           <button class="no" @click="go('left')">{{ LABELS[deck].left }}</button><button @click="go('up')">{{ LABELS[deck].up }}</button><button class="yes" @click="go('right')">{{ LABELS[deck].right }}</button>
         </div>
+        <div v-if="deck === 'watched' && !rating" class="row resting"><RestPicker :busy="!!drag.out" @rest="rest" /></div>
       </template>
       <div v-else class="panel stack">
         <h1>{{ deck === 'watched' ? 'Nothing waiting here' : `That was the last ${kind === 'film' ? 'film' : 'series'}${part ? ' of this kind' : ''}` }}</h1>
@@ -122,5 +129,6 @@ article :deep(img) { height: 100%; border-radius: 0; }
 .stamp { position: absolute; top: 1.2rem; left: 50%; translate: -50% 0; padding: .4rem 1rem; border-radius: 10px; background: var(--text); color: var(--ink); font-weight: 800; font-size: 1.2rem; white-space: nowrap; }
 .stamp.left { background: var(--no); } .stamp.right { background: var(--yes); }
 .buttons { justify-content: center; flex-wrap: nowrap; } .buttons button { flex: 1; max-width: 11rem; padding: .55rem .5rem; line-height: 1.15; }
+.resting { justify-content: center; }
 .scores { display: grid; grid-template-columns: repeat(5, 1fr); gap: .5rem; } .scores button { padding: 0; } .scores [aria-pressed="true"] { background: var(--gold); color: #241700; }
 </style>

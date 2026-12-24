@@ -1,0 +1,12 @@
+<script setup lang="ts">
+// "Not for a while", and then how long.
+defineProps<{ busy: boolean }>()
+const emit = defineEmits<{ rest: [months: number] }>()
+const open = ref(false)
+const LONG = { 1: 'a month', 3: '3 months', 6: '6 months', 12: 'a year' }
+</script>
+<template>
+  <button v-if="!open" :disabled="busy" @click="open = true">Not for a while</button>
+  <span v-else class="row" role="group" aria-label="For how long?"><button v-for="(l, m) in LONG" :key="m" :disabled="busy" @click="open = false; emit('rest', Number(m))">{{ l }}</button></span>
+</template>
+<style scoped>.row { gap: .4rem; } .row button { padding: .4rem .7rem; }</style>

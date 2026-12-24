@@ -13,7 +13,7 @@ const vote = (yes: boolean) => emit('act', { do: 'vote-film', title: props.c.id,
       <div>
         <h3>{{ place }}. {{ c.name }}</h3>
         <p class="muted small">{{ facts(c) }}</p>
-        <p class="muted small">Starred by {{ and(c.stars) }}<template v-if="c.seenBy.length">. Seen by {{ and(c.seenBy) }}</template></p>
+        <p class="muted small">{{ stands(c) }}</p>
         <p v-if="!c.onDisk"><span class="tag">not downloaded yet</span></p>
       </div>
       <template v-if="group">
@@ -27,6 +27,8 @@ const vote = (yes: boolean) => emit('act', { do: 'vote-film', title: props.c.id,
         <p v-if="c.yes.length" class="names">Yes: {{ and(c.yes) }}</p>
         <p v-if="c.no.length" class="names no">No: {{ and(c.no) }}</p>
       </template>
+      <div v-if="group && c.seen" class="row"><RestPicker :busy="busy" @rest="m => emit('act', { do: 'rest', title: c.id, months: m })" />
+        <button class="plain" :disabled="busy" @click="emit('act', { do: 'done', title: c.id })">Done with it</button></div>
       <p v-if="more" class="small">{{ c.overview || 'No description.' }}</p>
       <div v-if="decides || !group" class="row">
         <button v-if="decides" class="main" :disabled="busy" @click="emit('act', { do: 'choose', title: c.id })">Watch this</button>

@@ -95,6 +95,12 @@ CREATE TABLE IF NOT EXISTS shortlist (  -- only once someone has more favourites
 CREATE TABLE IF NOT EXISTS moved (   -- when a shortlist last exchanged some titles with the backlog
   person TEXT NOT NULL, kind TEXT NOT NULL, part TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (person, kind, part)
 );
+CREATE TABLE IF NOT EXISTS goals (   -- "Carry on": how many places somebody is ranking for now; otherwise the top 5
+  person TEXT NOT NULL, kind TEXT NOT NULL, part TEXT NOT NULL, want INTEGER NOT NULL, until INTEGER NOT NULL, PRIMARY KEY (person, kind, part)
+);
+CREATE TABLE IF NOT EXISTS rests (   -- "not for a while"
+  person TEXT NOT NULL, title INTEGER NOT NULL, until INTEGER NOT NULL, PRIMARY KEY (person, title)
+);
 CREATE TABLE IF NOT EXISTS phones (  -- where each person's notifications go: one row per browser that turned them on
   endpoint TEXT PRIMARY KEY, person TEXT NOT NULL REFERENCES people(id) ON DELETE CASCADE, p256dh TEXT NOT NULL, auth TEXT NOT NULL,
   hello INTEGER NOT NULL DEFAULT 1,  -- 1: send "Notifications are on" first

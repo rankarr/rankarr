@@ -19,7 +19,9 @@ const SHOW: Record<string, [string, (t: Title) => boolean]> = {
   unseen: ['Not watched', t => !t.seen],
   partway: ['Partway through', t => t.partway],
   seen: ['Watched', t => t.seen],
+  fancy: ['Fancy a rewatch?', t => t.seen && !t.shelf && !t.rest],
   rewatch: ['Rewatch someday', t => t.shelf === 'rewatch'],
+  rest: ['Not for a while', t => !!t.rest],
   missing: ['Not downloaded', t => !t.onDisk],
 }
 const down = (a: number | string | null, b: number | string | null) => a === b ? 0 : (a ?? '') < (b ?? '') ? 1 : -1

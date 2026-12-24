@@ -19,13 +19,15 @@ const strongNo = (id: number) => emit('act', { do: 'vote-series', title: props.c
         <div>
           <h3>{{ o.name }}</h3>
           <p class="muted small">{{ facts(o) }}</p>
-          <p v-if="group" class="muted small">Starred by {{ and(o.stars) }}<template v-if="o.seenBy.length">. Seen by {{ and(o.seenBy) }}</template></p>
+          <p v-if="group" class="muted small">{{ stands(o) }}</p>
         </div>
         <p v-if="o.votes.length" class="names">{{ and(o.votes) }}</p>
         <p v-if="o.strongNo.length" class="names no">Strong no: {{ and(o.strongNo) }}</p>
         <button v-if="group && c.mine && c.mine !== o.id" class="no" :aria-pressed="c.myNo === o.id" :disabled="busy" @click="strongNo(o.id)">Strong no</button>
         <button v-if="!o.seen" :disabled="busy" @click="emit('act', { do: 'seen', title: o.id })">Seen it</button>
         <button v-else-if="o.canUnsee" class="yes" aria-pressed="true" :disabled="busy" @click="emit('act', { do: 'unseen', title: o.id })">✓ Seen it</button>
+        <template v-if="o.seen"><RestPicker :busy="busy" @rest="m => emit('act', { do: 'rest', title: o.id, months: m })" />
+          <button class="plain" :disabled="busy" @click="emit('act', { do: 'done', title: o.id })">Done with it</button></template>
         <button v-if="v.decides && c.options.length > 1" :disabled="busy" @click="emit('act', { do: 'skip', title: o.id })">Swap it out</button>
         <button v-if="v.decides && !group" class="main" :disabled="busy" @click="emit('act', { do: 'confirm', title: o.id })">Take this</button>
       </div>

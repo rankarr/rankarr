@@ -4,7 +4,7 @@ export type Fact = [number, number]
 
 export interface Ranking {
   order: number[]      // the settled places first, then the best guess for the rest
-  settled: number      // how many places from the top are certain
+  settled: number      // how many places from the top are certain, also past `want` if the picks happen to prove it
   unplaced: number[]   // never picked for or against yet
   ask: number[] | null // the next titles to choose from, or null when the top `want` is settled
   placing: number | null // the new favourite that question finds a place for, once there is a full top to place it in
@@ -64,12 +64,13 @@ function plain(pool: number[], facts: Fact[], want: number, below: (id: number) 
   const top: number[] = []
   const left = new Set(pool)
   let ask: number[] | null = null
-  while (left.size && top.length < want) {
+  while (left.size) {
     const beaten = new Set<number>()
     for (const id of left) for (const b of below(id)) beaten.add(b)
     const unbeaten = [...left].filter(id => !beaten.has(id))
     if (unbeaten.length === 1) { top.push(unbeaten[0]!); left.delete(unbeaten[0]!); continue }
     if (!unbeaten.length) break   // contradicting facts: can't happen through picks, never loop on it
+    if (top.length >= want) break
     const over = (id: number) => [...left].filter(o => below(o).has(id)).length
     const aside = (id: number) => pool.filter(o => later.has(pairKey(o, id))).length
     const sorted = (ids: number[]) => ids.map(id => ({ id, n: later.size ? aside(id) : 0, o: over(id) }))
