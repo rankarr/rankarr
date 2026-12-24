@@ -98,8 +98,8 @@ CREATE TABLE IF NOT EXISTS moved (   -- when a shortlist last exchanged some tit
 CREATE TABLE IF NOT EXISTS goals (   -- "Carry on": how many places somebody is ranking for now; otherwise the top 5
   person TEXT NOT NULL, kind TEXT NOT NULL, part TEXT NOT NULL, want INTEGER NOT NULL, until INTEGER NOT NULL, PRIMARY KEY (person, kind, part)
 );
-CREATE TABLE IF NOT EXISTS rests (   -- "not for a while"
-  person TEXT NOT NULL, title INTEGER NOT NULL, until INTEGER NOT NULL, PRIMARY KEY (person, title)
+CREATE TABLE IF NOT EXISTS rests (   -- "not now": each time (times) it stays away longer; kept when it is over, to count on
+  person TEXT NOT NULL, title INTEGER NOT NULL, until INTEGER NOT NULL, times INTEGER NOT NULL DEFAULT 1, PRIMARY KEY (person, title)
 );
 CREATE TABLE IF NOT EXISTS phones (  -- where each person's notifications go: one row per browser that turned them on
   endpoint TEXT PRIMARY KEY, person TEXT NOT NULL REFERENCES people(id) ON DELETE CASCADE, p256dh TEXT NOT NULL, auth TEXT NOT NULL,
@@ -164,6 +164,7 @@ export function open(dir: string, ownerEmail?: string): DB {
       })
     }
     if (!db.prepare("SELECT 1 FROM pragma_table_info('titles') WHERE name = 'style'").get()) db.exec('ALTER TABLE titles ADD COLUMN style TEXT')
+    if (!db.prepare("SELECT 1 FROM pragma_table_info('rests') WHERE name = 'times'").get()) db.exec('ALTER TABLE rests ADD COLUMN times INTEGER NOT NULL DEFAULT 1')
     if (!db.prepare("SELECT 1 FROM meta WHERE key = 'takes'").get()) {
       for (const [list, styles] of TAKES) for (const s of styles) db.prepare("INSERT INTO takes VALUES (?, 'series', ?)").run(list, s)
       db.exec("INSERT INTO meta VALUES ('takes', '2')")

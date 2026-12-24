@@ -37,10 +37,10 @@ async function go(way: Way, score?: number) {
   try { await sent } catch (e) { say((e as Error).message); return load() }
   if (!cards.value.length && left.value > 0) await load()
 }
-async function rest(months: number) {
+async function rest() {
   const c = top.value
   if (!c || drag.out) return
-  try { await api('title', { title: c.id, do: 'rest', months }); say(`${c.name}: not for a while`) } catch (e) { say((e as Error).message) }
+  try { const r = await api<{ until: number }>('title', { title: c.id, do: 'rest' }); say(`${c.name}: not before ${until(r.until)}`) } catch (e) { say((e as Error).message) }
   await load().catch(e => say(e.message))
 }
 async function undo() {
@@ -102,7 +102,7 @@ watch([deck, kind, part], () => { localStorage.setItem('deck-kind', kind.value);
         <div v-else class="row buttons">
           <button class="no" @click="go('left')">{{ LABELS[deck].left }}</button><button @click="go('up')">{{ LABELS[deck].up }}</button><button class="yes" @click="go('right')">{{ LABELS[deck].right }}</button>
         </div>
-        <div v-if="deck === 'watched' && !rating" class="row resting"><RestPicker :busy="!!drag.out" @rest="rest" /></div>
+        <div v-if="deck === 'watched' && !rating" class="row resting"><button :disabled="!!drag.out" @click="rest">Not now</button></div>
       </template>
       <div v-else class="panel stack">
         <h1>{{ deck === 'watched' ? 'Nothing waiting here' : `That was the last ${kind === 'film' ? 'film' : 'series'}${part ? ' of this kind' : ''}` }}</h1>

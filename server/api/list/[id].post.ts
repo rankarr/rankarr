@@ -4,6 +4,7 @@ import * as L from '../../../lib/lists.ts'
 export default route(({ db, who, event, body }) => {
   const list = getRouterParam(event, 'id')!
   const title = () => int(body.title)
+  let until: number | null = null
   switch (body.do) {
     case 'vote-film': L.voteFilm(db, list, who, title(), body.yes === null ? null : body.yes === true); break
     case 'vote-series': L.voteSeries(db, list, who, title(), body.strongNo == null ? null : int(body.strongNo)); break
@@ -12,8 +13,8 @@ export default route(({ db, who, event, body }) => {
     case 'confirm': L.confirm(db, list, who, title()); break
     case 'current': L.setCurrent(db, list, who, title()); break
     case 'finished': case 'dropped': L.endCurrent(db, list, who, oneOf(body.style, ...STYLES), body.do); break
-    case 'seen': case 'unseen': case 'rest': case 'wake': case 'done': case 'shelf': L.act(db, who, title(), body.do, undefined, body.months); break   // only ever your own
+    case 'seen': case 'unseen': case 'rest': case 'wake': case 'done': case 'shelf': until = L.act(db, who, title(), body.do, undefined, body.months); break   // only ever your own
     default: throw new L.Refused('Unknown action.')
   }
-  return L.view(db, list, who)
+  return { ...L.view(db, list, who), until }   // until: how long a "Not now" lasts this time
 })

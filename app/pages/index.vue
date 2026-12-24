@@ -15,13 +15,14 @@ async function load() {
   if (id === chosen.value && !busy.value) v.value = got
 }
 async function act(body: Record<string, unknown>) {
-  const gone: Record<string, string> = { rest: 'Out of the votes for now', done: 'Out of the votes', wake: 'Back in the votes', shelf: 'Back in the votes' }
+  const gone: Record<string, string> = { done: 'Out of the votes', wake: 'Back in the votes', shelf: 'Back in the votes' }
   const offered = () => [...v.value!.queues.flatMap(q => q.choice?.options ?? []), ...v.value!.films.flatMap(f => f.top)].find(c => c.id === body.title)
   const it = offered()
   if (body.do === 'seen' && it?.kind === 'series' && !confirm(`Mark every episode of ${it.name} as watched for you?`)) return
   busy.value = true
   try {
-    v.value = await api<ListView>(`list/${chosen.value}`, body)
+    const got = await api<ListView & { until: number | null }>(`list/${chosen.value}`, body); v.value = got
+    if (body.do === 'rest' && it && got.until) say(`${it.name}: not before ${until(got.until)}.${offered() ? ` Still in the vote: ${stands(offered()!)}.` : ''}`)
     if (gone[String(body.do)]) say(gone[String(body.do)]!)
     if (body.do === 'seen' && it) say(offered() ? `${it.name}: watched. It stays until everybody has seen it.` : `Everybody has seen ${it.name}. It's under Watched now, in Swipe and Browse.`)
   }

@@ -190,7 +190,7 @@ await step('seen by everybody: it leaves the vote', async () => {
   const w = casey.locator('[data-style=anime]'); await w.locator('select').selectOption({ label: 'Ironwood (2015)' }); await w.getByRole('button', { name: 'Set as current' }).click(); await w.locator('.option').first().getByRole('button', { name: 'Seen it' }).click()
   const first = w.locator('.option').first(); await first.getByRole('button', { name: '✓ Seen it' }).waitFor(); const what = await first.locator('h3').innerText(); const its = w.locator('.option', { hasText: what })
   await w.locator('.panel').scrollIntoViewIfNeeded(); await casey.waitForTimeout(4600); await shot(casey, 'vote-seen')
-  await its.getByRole('button', { name: 'Not for a while' }).click(); await its.getByRole('button', { name: '3 months' }).click(); await its.waitFor({ state: 'detached' })
+  await its.getByRole('button', { name: 'Not now' }).click(); await casey.getByText(`${what}: not before`).waitFor(); await its.waitFor({ state: 'detached' })
   await casey.getByText('Left out for now: 1').click(); await casey.getByText('Casey has seen it, not again before').waitFor(); await shot(casey, 'left-out'); await casey.getByRole('button', { name: 'Bring it back' }).click(); await its.getByRole('button', { name: '✓ Seen it' }).click()
   await w.getByRole('button', { name: '✓ Seen it' }).waitFor({ state: 'detached' })
   await nav(casey, 'Pick'); await casey.getByRole('tab', { name: 'Series' }).click(); const f = casey.getByRole('region', { name: 'Fancy a rewatch?' }); await f.getByText('Second Breakfast Club').waitFor(); await f.scrollIntoViewIfNeeded(); await shot(casey, 'fancy')

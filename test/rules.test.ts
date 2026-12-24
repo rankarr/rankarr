@@ -388,11 +388,11 @@ test('what somebody has seen counts by how much they liked it, next to what othe
   const o = L.groupOrder(db, 'us', 'film'); assert.deepEqual(o.slice(0, 2).sort(), [1, 5]); assert.deepEqual(o.slice(2), [3, 2])   // a 3 out of 10 recommends nothing
   // its turn in the series vote counts too, and a series voted in that somebody recommended is a win for them
   star(db, 'connie', 11); L.act(db, 'casey', 12, 'seen'); L.setCurrent(db, 'us', 'casey', 20); const c = L.choiceOf(db, 'us', 'anime')!
-  assert.deepEqual([c.turn, c.options], ['casey', [12, 11]]); L.confirm(db, 'us', 'casey', 12); assert.deepEqual(all(db, 'SELECT person FROM wins').map(w => w.person), ['casey'])
+  assert.deepEqual([c.turn, c.options.toSorted()], ['casey', [11, 12]]); L.confirm(db, 'us', 'casey', 12); assert.deepEqual(all(db, 'SELECT person FROM wins').map(w => w.person), ['casey'])
 })
 test('not for a while: seen, it leaves the votes of that person\'s groups, without penalty, and comes back by itself', () => {
   const db = world(); star(db, 'connie', 1); star(db, 'casey', 1, 2); star(db, 'alice', 1); L.act(db, 'casey', 1, 'seen')
-  assert.throws(() => L.act(db, 'casey', 1, 'rest', undefined, 2), refused(400)); L.act(db, 'casey', 1, 'rest', undefined, 3)
+  assert.throws(() => L.act(db, 'casey', 1, 'rest', undefined, 2), refused(400)); L.act(db, 'casey', 1, 'rest')
   for (const l of ['us', 'office']) assert.ok(!L.groupOrder(db, l, 'film').includes(1)); assert.ok(L.groupOrder(db, 'connie', 'film').includes(1))   // she can still watch it alone
   assert.deepEqual(L.view(db, 'us', 'connie').leftOut.map(o => [o.id, o.who, !!o.until]), [[1, 'Casey', true]]); assert.equal(L.cards(db, 'casey', 'watched', 'film').left, 0)
   assert.deepEqual([all(db, 'SELECT * FROM noes').length, L.rankingOf(db, 'connie', 'film').order], [0, [1]])
@@ -416,4 +416,24 @@ test('carry on: the next five, and the next, then the backlog, until everything 
   assert.deepEqual([seen.size, rounds], [50, 6]); assert.deepEqual(anime(db).r.order.slice(0, 5), [150, 149, 148, 147, 146]); assert.throws(() => go('backlog'), refused(409))
   // it lapses, and can be stopped
   if (anime(db).r.settled < 20) { go('next'); assert.ok(anime(db).want > 5); run(db, 'UPDATE goals SET until = 0'); assert.equal(anime(db).want, 5); go('next'); go('stop'); assert.equal(anime(db).want, 5) }
+})
+test('not now: longer each time, for new things and for rewatches; the third time a favourite is asked about', () => {
+  const db = world(); star(db, 'casey', 1, 2); star(db, 'connie', 3); L.act(db, 'casey', 3, 'seen'); const months = (at: number | null) => Math.round((at! - Date.now()) / 86_400_000 / 30.4)
+  for (const id of [1, 3]) {
+    const got = [1, 2, 3, 4, 5].map(() => { const m = months(L.act(db, 'casey', id, 'rest')); run(db, 'UPDATE rests SET until = 1'); return m }); assert.deepEqual(got, [1, 3, 6, 12, 12])
+  }
+  assert.deepEqual(L.reviewsOf(db, 'casey'), [1]); assert.equal(all(db, 'SELECT * FROM noes').length, 0); assert.equal(L.rankingOf(db, 'casey', 'film').order.length, 2)
+  L.review(db, 'casey', 1, 'want'); assert.equal(months(L.act(db, 'casey', 1, 'rest')), 1)          // wanting it again starts the count anew
+  assert.ok(!L.groupOrder(db, 'us', 'film').includes(1)); L.act(db, 'casey', 1, 'wake'); assert.ok(L.groupOrder(db, 'us', 'film').includes(1))
+  L.act(db, 'casey', 1, 'rest'); L.undo(db, 'casey'); assert.equal(months(L.act(db, 'casey', 1, 'rest')), 1)
+  const big = many(50); const id = anime(big).r.order[0]!; L.act(big, 'casey', id, 'rest'); run(big, 'UPDATE rests SET until = 1'); assert.equal(anime(big).backlog.at(-1), id)   // back, but behind the backlog
+})
+test('the vote: first what somebody still wants to see, backed by who has seen it; then what only those bring up', () => {
+  const db = world(); star(db, 'casey', 1); star(db, 'connie', 2, 3); L.pick(db, 'connie', 3, [2]); for (const id of [2, 4, 5]) L.act(db, 'casey', id, 'seen')
+  L.act(db, 'casey', 4, 'rewatch')
+  // 2: connie's second, but casey has seen it; 1 and 3: new for both; 4 and 5: nobody asked for them, however much casey liked them
+  assert.deepEqual(L.groupOrder(db, 'us', 'film').slice(3), [4, 5]); assert.equal(L.groupOrder(db, 'us', 'film')[0], 2)
+  L.act(db, 'casey', 2, 'rate', 3); assert.equal(L.groupOrder(db, 'us', 'film')[2], 2)               // he didn't like it: only her wish counts
+  L.act(db, 'connie', 2, 'rest'); assert.equal(L.groupOrder(db, 'us', 'film').includes(2), false)    // and nobody else speaks for it
+  const c = (id: number, who: string) => L.card(db, id, who).own; assert.deepEqual([c(1, 'casey'), c(1, 'connie'), c(2, 'connie'), c(4, 'casey')], [true, false, false, true])
 })

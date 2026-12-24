@@ -18,7 +18,7 @@ async function rank() {
   if (await act('rank', `${props.t.name} is up for a place`)) await navigateTo(`/pick?kind=${props.t.kind}&part=${props.t.part ?? ''}`, { replace: true })
 }
 const rate = async (n: number) => { if (await act('rate', `You gave it ${n}`, { score: n })) rating.value = false }
-const rest = (months: number) => act('rest', `${props.t.name}: not for a while`, { months })
+const rest = (months: number) => act('rest', `${props.t.name}: not now`, { months })
 const standing = computed(() => {
   const t = props.t
   if (!t.star || t.rest) return ''

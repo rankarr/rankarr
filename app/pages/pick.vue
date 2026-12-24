@@ -36,7 +36,7 @@ async function send(path: string, body: object, done?: string) {
   await Promise.all([load(), refreshMe()]).catch(e => say(e.message)); busy.value = false
 }
 const carryOn = (what: string) => send('carry-on', { kind: kind.value, part: part.value, what })
-const about = (what: string, done: string, months?: number) => send('title', { title: again.value!.card.id, do: what, months }, done)
+const about = (what: string, done: string) => send('title', { title: again.value!.card.id, do: what }, done)
 const pick = (id: number) => send('pick', { winner: id, losers: p.value!.ask!.filter(c => c.id !== id).map(c => c.id) })
 watch(kind, () => { all.value = null; part.value = ''; load().catch(e => say(e.message)) }, { immediate: true })
 </script>
@@ -110,7 +110,7 @@ watch(kind, () => { all.value = null; part.value = ''; load().catch(e => say(e.m
           <p><strong>{{ again.card.name }}</strong> <span class="muted small">{{ facts(again.card) }}</span></p>
           <p class="muted small">You've seen it. A yes recommends it to everybody who hasn't, and keeps it on the rewatch list of your groups.</p>
           <div class="row"><button class="main" :disabled="busy" @click="about('rewatch', 'On your rewatch list')">Yes, someday</button>
-            <RestPicker :busy="busy" @rest="m => about('rest', 'Not for a while then', m)" />
+            <button :disabled="busy" @click="about('rest', 'Not now, then')">Not now</button>
             <button class="plain" :disabled="busy" @click="about('done', `Done with ${again.card.name}`)">Done with it</button></div>
           <p v-if="again.left > 1" class="muted small">{{ again.left - 1 }} more after this. Swipe, Watched goes faster.</p>
         </div>
