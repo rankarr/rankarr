@@ -15,8 +15,9 @@ async function load() {
   const got = await api<ListView>(`list/${id}`)
   if (id === chosen.value && !busy.value) v.value = got
 }
+const offeredName = (id: unknown) => v.value!.queues.flatMap(q => q.round ? [...q.round.next, ...q.round.mine] : []).find(c => c.id === id)?.name ?? 'It'
 async function act(body: Record<string, unknown>) {
-  const gone: Record<string, string> = { done: 'Out of the votes', wake: 'Back in the votes', shelf: 'Back in the votes' }
+  const gone: Record<string, string> = { done: 'Out of the votes', wake: 'Back in the votes', shelf: 'Back in the votes', here: 'You can put it forward here again', 'not-here': `${offeredName(body.title)} won't come up for you in ${v.value!.name} again. Its place in your ranking stays.` }
   const offered = () => [...v.value!.queues.flatMap(q => q.round ? [...q.round.next, ...q.round.mine, ...q.round.field] : []), ...v.value!.films.flatMap(f => f.top)].find(c => c.id === body.title)
   const it = offered() ?? v.value!.queues.flatMap(q => q.top).find(c => c.id === body.title)
   if (body.do === 'seen' && it?.kind === 'series' && !confirm(`Mark every episode of ${it.name} as watched for you?`)) return
@@ -68,7 +69,7 @@ const leftOut = computed(() => v.value?.leftOut.filter(o => queue.value ? o.kind
       <h1 class="unseen">{{ v.name }}</h1>   <!-- the chosen button says it already -->
       <div class="with"><p class="muted small">{{ group ? and(v.members) : 'Just you' }}</p><NotifyPanel at="bell" /></div>
       <div v-if="sections.length > 1" class="switch sections" role="tablist" aria-label="Sections">
-        <button v-for="x in sections" :key="x.id" role="tab" :aria-selected="x.id === at" @click="show = x.id">{{ x.id === 'asian' ? 'Asian' : x.name }}<i v-if="x.dot" aria-label="your vote is missing" /></button>
+        <button v-for="x in sections" :key="x.id" role="tab" :aria-selected="x.id === at" @click="show = x.id">{{ x.name }}<i v-if="x.dot" aria-label="your vote is missing" /></button>
       </div>
       <button v-if="v.tonight && at !== 'films'" class="film-tonight" @click="show = 'films'"><span class="tag gold">Tonight's film</span> {{ v.tonight.name }}</button>
 
@@ -88,7 +89,7 @@ const leftOut = computed(() => v.value?.leftOut.filter(o => queue.value ? o.kind
             <button v-for="f in v.films" :key="f.part" role="tab" :aria-selected="f === films" @click="part = f.part">{{ PART_NAMES[f.part] }} films</button>
           </div>
           <p v-if="group && films.top.length" class="muted small">Say yes or no to each. {{ v.decides ? 'You then choose' : `${v.owner} then chooses` }} what you watch tonight.</p>
-          <p v-if="!films.top.length" class="muted">None starred yet. <NuxtLink to="/swipe">Swipe some in.</NuxtLink></p>
+          <p v-if="!films.top.length" class="muted">No favourites here yet. <NuxtLink to="/swipe">Swipe some in.</NuxtLink></p>
           <ol class="stack"><FilmRow v-for="(c, i) in films.top" :key="c.id" :c="c" :place="i + 1" :decides="v.decides" :group="group" :busy="busy" @act="act" /></ol>
           <p v-if="films.more" class="muted small">{{ films.more }} more behind these. Skip one and the next comes up.</p>
           <UndoLast :u="films.undo" :r="films.redo" :busy="busy" @act="act" />
@@ -105,8 +106,8 @@ const leftOut = computed(() => v.value?.leftOut.filter(o => queue.value ? o.kind
       </section>
       <details v-if="leftOut.length">
         <summary class="muted">Left out for now: {{ leftOut.length }}</summary>
-        <ul><li v-for="o in leftOut" :key="o.id" class="row spread"><span>{{ o.name }} <span class="muted small">{{ o.who }} has seen it, {{ o.until ? `not again before ${until(o.until)}` : 'and is done with it' }}</span></span>
-          <button v-if="o.who === me!.name" class="plain small" :disabled="busy" @click="act({ do: o.until ? 'wake' : 'shelf', title: o.id })">Bring it back</button></li></ul>
+        <ul><li v-for="o in leftOut" :key="o.id" class="row spread"><span>{{ o.name }} <span class="muted small">{{ o.why === 'airing' ? 'is still airing, it waits for the last episode' : o.why === 'not here' ? 'not for this group, you said' : `${o.who} has seen it, ${o.until ? `not again before ${until(o.until)}` : 'and is done with it'}` }}</span></span>
+          <button v-if="o.who === me!.name" class="plain small" :disabled="busy" @click="act({ do: o.why === 'not here' ? 'here' : o.until ? 'wake' : 'shelf', title: o.id })">Bring it back</button></li></ul>
       </details>
       <NotifyPanel at="bottom" />
     </template>

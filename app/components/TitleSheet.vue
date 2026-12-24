@@ -45,10 +45,11 @@ onUnmounted(() => { removeEventListener('keydown', key); document.body.style.ove
           <p class="muted small">{{ facts(t) }}<template v-if="t.part"> · {{ PART_NAMES[t.part] }}</template></p>
           <p v-if="standing" class="small gold">{{ standing }}</p>
           <p v-if="t.passed" class="muted small">You passed on this</p>
-          <p v-if="t.stars.length" class="muted small">Starred by {{ and(t.stars) }}</p>
+          <p v-if="t.stars.length" class="muted small">Favourite of {{ and(t.stars) }}</p>
           <p v-if="t.seenBy.length" class="muted small">Seen by {{ and(t.seenBy) }}</p>
           <p v-if="t.partway" class="muted small">You are partway through</p>
           <p v-if="others.length" class="muted small">{{ and(others) }} would rewatch it</p>
+          <p v-if="t.airing" class="small gold">Still airing{{ t.airNext ? `, next episode ${until(t.airNext)}` : '' }}. It joins the votes when it has finished.</p>
           <p v-if="!t.onDisk"><span class="tag">not downloaded yet</span></p>
         </div>
         <button class="plain x" aria-label="Close" @click="emit('close')">✕</button>

@@ -2,7 +2,8 @@
 import { existsSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { all, one, run, tx, type DB } from '../lib/db.ts'
-import { list, num, styleOf, text, tmdbPoster, type Jellyfin, type Json, type Seerr } from './apps.ts'
+import { finishedAiring } from '../lib/lists.ts'
+import { airingOf, list, num, styleOf, text, tmdbPoster, type Jellyfin, type Json, type Seerr } from './apps.ts'
 
 interface Found { kind: 'film' | 'series', tmdb: number | null, tvdb: number | null, anidb: number | null, name: string,
   year: number | null, overview: string | null, genres: string[], rating: number | null, minutes: number | null, added: string | null }
@@ -125,6 +126,17 @@ export async function sync(db: DB, dir: string, jf: Jellyfin, sr: Seerr) {
   // --- anime, Asian or western, once per title. One Seerr can't answer for is tried again next time.
   for (const t of all(db, 'SELECT id, kind, tmdb FROM titles WHERE style IS NULL AND tmdb IS NOT NULL')) {
     try { run(db, 'UPDATE titles SET style = ? WHERE id = ?', styleOf(await sr.details(t.kind, t.tmdb)), t.id) } catch { /* next time */ }
+  }
+
+  // --- anime series: still airing? Once a day. The first answer is only written down; from airing to finished is news.
+  for (const t of all(db, "SELECT id, tmdb, airing FROM titles WHERE kind = 'series' AND style = 'anime' AND tmdb IS NOT NULL AND COALESCE(air_at, 0) < ?", began - 23 * 3_600_000)) {
+    try {
+      const a = airingOf(await sr.details('series', t.tmdb))
+      tx(db, () => {
+        run(db, 'UPDATE titles SET airing = ?, air_next = ?, air_at = ? WHERE id = ?', a.airing ? 1 : 0, a.next, began, t.id)
+        if (t.airing === 1 && !a.airing) finishedAiring(db, t.id)
+      })
+    } catch { /* next time */ }
   }
 
   // --- posters, once per title: Jellyfin's, else TMDB's. A missing one is no reason to stop.

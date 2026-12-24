@@ -2,7 +2,7 @@
 import { createServer } from 'node:http'
 import { createDecipheriv, createECDH, createPublicKey, hkdfSync, randomBytes, verify, type ECDH } from 'node:crypto'
 
-export interface Made { type: 'Movie' | 'Series', name: string, tmdb: number, year: number, rating: number, genres: string[], episodes?: number, about?: string, lang?: string }
+export interface Made { type: 'Movie' | 'Series', name: string, tmdb: number, year: number, rating: number, genres: string[], episodes?: number, about?: string, lang?: string, airs?: { last?: string, next?: string, status?: string } }
 export function fakes(made: Made[], notOnDisk: Made[], people: string[]) {
   const played = new Map<string, { Played: boolean, PlaybackPositionTicks: number }>()   // "user/item"
   const stars = new Map<string, Made[]>(people.map(p => [p, []]))
@@ -26,7 +26,8 @@ export function fakes(made: Made[], notOnDisk: Made[], people: string[]) {
       const who = people[Number(req.headers['x-api-user']) - 2]!
       if (p === '/api/v1/watchlist') { const b = JSON.parse(raw); if (stars.get(who)!.some(t => t.tmdb === b.tmdbId)) return send({}, 409); stars.get(who)!.push(all.find(t => t.tmdb === b.tmdbId)!); return send({}, 201) }
       if ((m = p.match(/watchlist\/(\d+)$/))) { stars.set(who, stars.get(who)!.filter(t => t.tmdb !== +m![1]!)); res.writeHead(204).end(); return }
-      if ((m = p.match(/(movie|tv)\/(\d+)$/))) { const t = all.find(t => t.tmdb === +m![2]!)!; return send({ title: t.name, overview: t.about, releaseDate: `${t.year}-01-01`, genres: t.genres.map(name => ({ name })), voteAverage: t.rating, runtime: 110,
+      if ((m = p.match(/(movie|tv)\/(\d+)$/))) { const t = all.find(t => t.tmdb === +m![2]!)!; return send({ title: t.name, overview: t.about, releaseDate: `${t.year}-01-01`, firstAirDate: `${t.year}-01-01`, status: t.airs?.status ?? 'Ended', lastEpisodeToAir: { airDate: t.airs ? t.airs.last : `${t.year}-03-01` }, nextEpisodeToAir: t.airs?.next ? { airDate: t.airs.next } : null,
+        genres: t.genres.map(name => ({ name })), voteAverage: t.rating, runtime: 110,
         originalLanguage: t.lang ?? (t.genres.includes('Animation') ? 'ja' : 'en'), keywords: t.genres.includes('Animation') ? [{ id: 210024, name: 'anime' }] : [] }) }
       return send({}, 404)
     }
@@ -44,7 +45,7 @@ export function fakes(made: Made[], notOnDisk: Made[], people: string[]) {
     }
     return send({}, 404)   // posters too: the pages then draw their own
   })
-  return { server, played, stars, calls, items, setDown: (v: boolean) => { down = v }, remove: (id: string) => items.splice(items.findIndex(i => i.id === id), 1)[0]!, putBack: (i: typeof items[0]) => items.push(i),
+  return { server, played, stars, calls, items, known: notOnDisk, setDown: (v: boolean) => { down = v }, remove: (id: string) => items.splice(items.findIndex(i => i.id === id), 1)[0]!, putBack: (i: typeof items[0]) => items.push(i),
     start: (port = 0, host = '127.0.0.1') => new Promise<string>(r => server.listen(port, host, () => r(`http://127.0.0.1:${(server.address() as any).port}`))) }
 }
 

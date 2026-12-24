@@ -16,13 +16,14 @@ const SHOW: Record<string, [string, (t: Title) => boolean]> = {
   fresh: ['Never looked at', t => !t.seen && !t.star && !t.passed],
   passed: ['Passed on ✕', t => t.passed],
   backlog: ['My backlog', t => t.backlog],
-  others: ['Starred by others', t => t.stars.length > Number(t.star)],
+  others: ['Favourites of others', t => t.stars.length > Number(t.star)],
   unseen: ['Not watched', t => !t.seen],
   partway: ['Partway through', t => t.partway],
   seen: ['Watched', t => t.seen],
   fancy: ['Fancy a rewatch?', t => t.seen && !t.shelf && !t.rest],
   rewatch: ['Rewatch someday', t => t.shelf === 'rewatch'],
   rest: ['Not now', t => !!t.rest],
+  airing: ['Still airing', t => t.airing],
   missing: ['Not downloaded', t => !t.onDisk],
 }
 if (!SHOW[f.value.show]) f.value.show = 'all'   // a filter from before
@@ -46,7 +47,7 @@ onMounted(() => { eye = new IntersectionObserver((e) => { if (e[0]!.isIntersecti
 watch([end, some], () => { eye?.disconnect(); if (end.value) eye?.observe(end.value) }, { flush: 'post' })
 onUnmounted(() => eye?.disconnect())
 
-const mark = (t: Title) => [t.star && 'favourite', t.place && `place ${t.place}`, t.seen && 'watched', t.score && `you gave it ${t.score}`, t.passed && 'passed on', !t.onDisk && 'not downloaded'].filter(Boolean).join(', ')
+const mark = (t: Title) => [t.star && 'favourite', t.place && `place ${t.place}`, t.seen && 'watched', t.score && `you gave it ${t.score}`, t.passed && 'passed on', t.airing && 'still airing', !t.onDisk && 'not downloaded'].filter(Boolean).join(', ')
 </script>
 
 <template>
@@ -75,7 +76,7 @@ const mark = (t: Title) => [t.star && 'favourite', t.place && `place ${t.place}`
         <p class="muted">Nothing here with these filters.</p>
         <template v-if="elsewhere.length"><p>Found outside them:</p>
           <button v-for="t in elsewhere" :key="t.id" class="other" @click="openTitle(t.id)">{{ t.name }} <span class="muted small">{{ t.kind === 'film' ? 'Film' : 'Series' }}{{ t.year ? `, ${t.year}` : '' }}</span></button></template>
-        <p v-else-if="find.trim()" class="muted small">Not in the library, and nobody has starred it. Look for it in <a href="https://requests.example.com" target="_blank" rel="noopener">Seerr</a>; starred there, it shows up here within 15 minutes.</p>
+        <p v-else-if="find.trim()" class="muted small">Not in the library, and it is nobody's favourite. Look for it in <a href="https://requests.example.com" target="_blank" rel="noopener">Seerr</a>; put on your watchlist there, it shows up here within 15 minutes.</p>
       </div>
     </template>
   </main>

@@ -17,7 +17,7 @@ function end(how: 'finished' | 'dropped') {
 
 <template>
   <section class="stack" :data-style="q.style">
-    <h2>{{ name }}{{ q.style === 'asian' ? '' : ' series' }}</h2>
+    <h2>{{ name }} series</h2>
     <template v-if="q.queue[0]">
       <div class="queue">
         <figure v-for="(c, i) in q.queue" :key="i">
@@ -37,7 +37,7 @@ function end(how: 'finished' | 'dropped') {
       <SeriesPropose v-if="q.round.step === 'propose'" :v="v" :r="q.round" :busy="busy" :me="me" @act="b => emit('act', b)" />
       <SeriesFinal v-else :v="v" :key="q.round.at" :r="q.round" :busy="busy" :me="me" @act="b => emit('act', b)" />
     </section>
-    <p v-else-if="!q.queue[2]" class="muted">Nothing starred here to choose from. <NuxtLink to="/swipe">Swipe some in.</NuxtLink></p>
+    <p v-else-if="!q.queue[2]" class="muted">No favourites here to choose from. <NuxtLink to="/swipe">Swipe some in.</NuxtLink></p>
     <details v-if="!q.queue[0] && v.decides">
       <summary class="muted">Already partway through one?</summary>
       <form class="stack" @submit.prevent="setCurrent">

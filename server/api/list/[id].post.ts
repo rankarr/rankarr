@@ -12,6 +12,7 @@ export default route(({ db, who, event, body }) => {
     case 'vote': L.vote(db, list, who, oneOf(body.style, ...STYLES), { order: ints(body.order), no: ints(body.no) }); break
     case 'undo': L.takeBack(db, list, who, int(body.id)); break
     case 'redo': L.doAgain(db, list, who, int(body.id)); break
+    case 'not-here': case 'here': L.forGroup(db, list, who, title(), body.do === 'here'); break
     case 'skip': L.skip(db, list, who, title()); break
     case 'choose': L.choose(db, list, who, body.title === null ? null : title()); break
     case 'confirm': L.confirm(db, list, who, title()); break

@@ -1,12 +1,12 @@
 // Who gets a notification, and when (README "Notifications"). Each thing is said once, in the daytime, and never repeated.
 import { all, one, run, tx, type DB, type Style } from '../lib/db.ts'
-import { cameUp, membersOf, rankings, reviewsOf, roundOf, takesOf } from '../lib/lists.ts'
+import { cameUp, justFinished, membersOf, rankings, reviewsOf, roundOf, takesOf } from '../lib/lists.ts'
 import { type Message, type Phone } from './push.ts'
 
 const MINUTE = 60_000
 export const SETTLE = 10 * MINUTE          // a vote that has just opened may still change, or everybody is in the room
 const WEEK = 6.5 * 24 * 60 * MINUTE        // so that "once a week" stays on the same evening
-const WORDS: Record<Style, string> = { anime: 'anime', asian: 'Asian live action', western: 'western' }
+const WORDS: Record<Style, string> = { anime: 'anime', asian: 'Asian', western: 'live action' }
 const and = (n: string[]) => n.length < 2 ? n.join('') : `${n.slice(0, -1).join(', ')} and ${n.at(-1)}`
 const hour = (now: number) => Number(new Intl.DateTimeFormat('en-GB', { hour: 'numeric', hourCycle: 'h23', timeZone: 'Europe/London' }).format(now))
 
@@ -28,6 +28,8 @@ export async function notify(db: DB, send: Send, log: (m: string) => void, now =
     const theirs = phones.filter(p => p.person === who)
     const m = tx(db, () => voteMessage(db, who, votes, now))
     if (m) await tell(theirs, m)
+    const f = tx(db, () => finishedMessage(db, who, now))
+    if (f) await tell(theirs, f)
     const w = h >= 18 && h < 21 ? tx(db, () => weekly(db, who, now)) : null
     if (w) await tell(theirs, w)
   }
@@ -57,6 +59,16 @@ function voteMessage(db: DB, who: string, votes: ReturnType<typeof openVotes>, n
   if (!v.field.length) return { title: `${v.name}: what would you watch next?`, body: `Put up to five ${WORDS[v.style]} series forward.`, ...m }
   const names = v.field.map(id => one(db, 'SELECT name FROM titles WHERE id = ?', id)!.name as string)
   return { title: `${v.name}: the final is on`, body: `${and(names.length > 3 ? [...names.slice(0, 3), `${names.length - 3} more`] : names)}. Put them in order.`, ...m }
+}
+// Favourites whose last episode is out: said once, whoever has ranked it already meanwhile doesn't need it.
+function finishedMessage(db: DB, who: string, now: number): Message | null {
+  const news = justFinished(db, who).map(id => ({ id, what: `finished ${id} ${one(db, 'SELECT at FROM finished WHERE person = ? AND title = ?', who, id)!.at}` })).filter(x => !told(db, who, x.what))
+  if (!news.length) return null
+  for (const x of news) mark(db, who, x.what, now)
+  const t = news.map(x => one(db, 'SELECT name, air_next FROM titles WHERE id = ?', x.id)!); const next = t[0]!.air_next as string | null
+  const back = next && t.length === 1 ? ` The next ones start on ${new Date(next).toLocaleDateString('en-GB', { day: 'numeric', month: 'long' })}.` : ''
+  return { title: `${and(t.length > 3 ? [...t.slice(0, 3).map(x => x.name), `${t.length - 3} more`] : t.map(x => x.name))} ${t.length > 1 ? 'have' : 'has'} finished airing`,
+    body: `Where ${t.length > 1 ? 'do they' : 'does it'} belong in your ranking? From now on ${t.length > 1 ? 'they' : 'it'} can come up in the votes.${back}`, url: '/pick?kind=series&part=anime', tag: 'finished' }
 }
 // What came up from the backlog, and favourites that dropped: one message for all of it, a week apart.
 function weekly(db: DB, who: string, now: number): Message | null {

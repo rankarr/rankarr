@@ -61,7 +61,9 @@ CREATE TABLE IF NOT EXISTS titles (
   rating REAL, minutes INTEGER, episodes INTEGER,
   on_disk INTEGER NOT NULL DEFAULT 0,
   added TEXT,
-  style TEXT                      -- anime, asian, western (STYLES); empty until the worker has asked Seerr
+  style TEXT,                     -- anime, asian, western (STYLES); empty until the worker has asked Seerr
+  airing INTEGER,                 -- anime series only: 1 while episodes still come out; empty until the worker has asked Seerr
+  air_next TEXT, air_at INTEGER   -- the date of the next episode, if one is known; when Seerr was last asked
 );
 CREATE UNIQUE INDEX IF NOT EXISTS titles_tmdb ON titles(kind, tmdb) WHERE tmdb IS NOT NULL;
 CREATE TABLE IF NOT EXISTS takes (  -- what a list watches, so what it votes on; no rows for a kind: everything
@@ -106,6 +108,12 @@ CREATE TABLE IF NOT EXISTS shortlist (  -- only once someone has more favourites
 );
 CREATE TABLE IF NOT EXISTS wants (   -- "I really want to watch this": first of all, until its first pick says where it stands
   person TEXT NOT NULL, title INTEGER NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (person, title)
+);
+CREATE TABLE IF NOT EXISTS finished (   -- a favourite that has finished airing: its place is asked again, first of all, until its first pick
+  person TEXT NOT NULL, title INTEGER NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (person, title)
+);
+CREATE TABLE IF NOT EXISTS not_here (   -- "Not for this group": this person doesn't put it forward there; their own ranking stays as it is
+  person TEXT NOT NULL, list TEXT NOT NULL, title INTEGER NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (person, list, title)
 );
 CREATE TABLE IF NOT EXISTS moved (   -- when a shortlist last exchanged some titles with the backlog
   person TEXT NOT NULL, kind TEXT NOT NULL, part TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (person, kind, part)
@@ -182,6 +190,8 @@ export function open(dir: string, ownerEmail?: string): DB {
       })
     }
     if (!db.prepare("SELECT 1 FROM pragma_table_info('titles') WHERE name = 'style'").get()) db.exec('ALTER TABLE titles ADD COLUMN style TEXT')
+    if (!db.prepare("SELECT 1 FROM pragma_table_info('titles') WHERE name = 'airing'").get())
+      db.exec('ALTER TABLE titles ADD COLUMN airing INTEGER; ALTER TABLE titles ADD COLUMN air_next TEXT; ALTER TABLE titles ADD COLUMN air_at INTEGER')
     if (!db.prepare("SELECT 1 FROM pragma_table_info('rests') WHERE name = 'times'").get()) db.exec('ALTER TABLE rests ADD COLUMN times INTEGER NOT NULL DEFAULT 1')
     if (!db.prepare("SELECT 1 FROM meta WHERE key = 'takes'").get()) {
       for (const [list, styles] of TAKES) for (const s of styles) db.prepare("INSERT INTO takes VALUES (?, 'series', ?)").run(list, s)

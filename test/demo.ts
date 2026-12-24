@@ -24,14 +24,16 @@ const made = [
   S('Ironwood', 2015, 7.2, 'Animation/Drama', 40, 'A sawmill town decides what it owes the forest.'),
   S('Second Breakfast Club', 2020, 6.8, 'Comedy', 20, 'Night-shift workers meet when everybody else is asleep.'),
 ].map((m, i) => ({ ...m, tmdb: 100 + i, lang: ['The Long Corridor', 'Saltmarsh'].includes(m.name) ? 'ko' : undefined }))
-const elsewhere = [F('Hollow Sun', 2025, 7.6, 'Science Fiction', 'An expedition to find out why it is dark.'), S('Nine Tailed Notary', 2026, 7.9, 'Animation/Fantasy', 13, 'All contracts with spirits must be signed in triplicate.'),
+const day = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10)   // from today
+const elsewhere: Made[] = [F('Hollow Sun', 2025, 7.6, 'Science Fiction', 'An expedition to find out why it is dark.'), S('Nine Tailed Notary', 2026, 7.9, 'Animation/Fantasy', 13, 'All contracts with spirits must be signed in triplicate.'),
   // enough for one person to have a backlog
-  ...Array.from({ length: 24 }, (_, i) => S(`Pocket Planet ${i + 1}`, 2000 + i, 6 + i / 10, 'Animation/Comedy', 12, 'Every season a smaller planet.'))].map((m, i) => ({ ...m, tmdb: 200 + i }))
+  ...Array.from({ length: 24 }, (_, i) => S(`Pocket Planet ${i + 1}`, 2000 + i, 6 + i / 10, 'Animation/Comedy', 12, 'Every season a smaller planet.')),
+  { ...S('Weekly Umbrella', 2026, 8.2, 'Animation/Drama', 24, 'Somebody keeps leaving the same umbrella on the last train.'), airs: { last: day(-3), next: day(4), status: 'Returning Series' } }].map((m, i) => ({ ...m, tmdb: 200 + i }))
 const PEOPLE = ['casey', 'connie', 'alice', 'cooper', 'jude']
 const f = fakes(made, elsewhere, PEOPLE)
 const byName = (n: string) => [...made, ...elsewhere].find(t => t.name.includes(n))!
 const stars: Record<string, string> = {
-  casey: 'Orbit|Winter|Cartographer|Saltmarsh|Kestrel|Moon Rabbit|Corridor|Nine Tailed', connie: 'Lamplighter|Winter|Paper|Teahouse|Moon Rabbit|Bracken',
+  casey: 'Orbit|Winter|Cartographer|Saltmarsh|Kestrel|Moon Rabbit|Corridor|Nine Tailed|Umbrella', connie: 'Lamplighter|Winter|Paper|Teahouse|Moon Rabbit|Bracken',
   alice: 'Heist|Lamplighter|Cartographer|Ironwood|Teahouse', cooper: 'Cold Harbour|Orbit|Hollow|Kestrel', jude: 'Heist|Cold Harbour|Hollow|Second',
 }
 for (const [who, names] of Object.entries(stars)) f.stars.set(who, names.split('|').map(byName))

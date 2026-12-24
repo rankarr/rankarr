@@ -65,6 +65,11 @@ test('a new round and its final are announced once each, by day, to those it wai
   run(w.db, "UPDATE rounds SET at = ? WHERE list <> 'office'", at(1)); await w.go(at(14)); const got = w.took()
   assert.deepEqual(got.map(g => [g[0], g[1]]), [['casey', 'Votes are waiting'], ['connie', 'Votes are waiting']])
 })
+test('a favourite has finished airing: said once, by day, not to who has ranked it already', async (t) => {
+  const w = await world(t); w.phone('casey'); w.phone('connie'); quiet(w.db, 'us', 'office', 'students'); star(w.db, 'casey', 1, 2); star(w.db, 'connie', 1, 2)
+  L.finishedAiring(w.db, 1, at(3)); await w.go(at(3)); assert.deepEqual(w.took(), []); L.pick(w.db, 'connie', 1, [2]); run(w.db, "UPDATE titles SET air_next = '2027-04-02' WHERE id = 1")
+  await w.go(at(9)); assert.match(w.p.sent[0]!.message.body, /The next ones start on 2 April\.$/); assert.deepEqual(w.took(), [['casey', 'T1 has finished airing', '/pick?kind=series&part=anime']]); await w.go(at(10)); await w.go(at(10, 9)); assert.deepEqual(w.took(), [])
+})
 test('once a week, in the evening: what came up from the backlog, and what dropped', async (t) => {
   const w = await world(t); w.phone('casey'); quiet(w.db, 'us', 'office', 'students'); star(w.db, 'casey', ...Array.from({ length: 30 }, (_, i) => i + 1))
   for (let q; (q = L.toPick(w.db, 'casey', 'series')?.r.ask);) L.pick(w.db, 'casey', Math.min(...q), q.filter(i => i !== Math.min(...q)))

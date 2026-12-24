@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { open, all, one, run } from '../lib/db.ts'
 import * as L from '../lib/lists.ts'
-import { jellyfin, seerr, styleOf } from '../worker/apps.ts'
+import { airingOf, jellyfin, seerr, styleOf } from '../worker/apps.ts'
 import { sync } from '../worker/sync.ts'
 import { doTasks } from '../worker/tasks.ts'
 import { fakes, type Made } from './fakes.ts'
@@ -77,6 +77,23 @@ test('anime, Asian live action and western come from Seerr', async (t) => {
   assert.equal(styleOf({}), 'western')
   const { db, read } = await world(t); await read()
   assert.deepEqual(all(db, 'SELECT DISTINCT style FROM titles').map(r => r.style), ['western'])
+})
+test('still airing, a break between seasons, finished', () => {
+  const now = Date.parse('2026-12-24T18:00:00Z'); const is = (last: string | null, next: string | null, status = 'Returning Series', first = '2020-01-01') =>
+    airingOf({ firstAirDate: first, status, lastEpisodeToAir: last && { airDate: last }, nextEpisodeToAir: next && { airDate: next } }, now).airing
+  assert.equal(is('2026-12-09', '2027-01-06'), true)                 // weekly, with the holidays in between
+  assert.equal(is('2026-12-18', '2027-04-02'), false)                // the season is out, the next one is months away
+  assert.equal(is('2026-12-20', null), true); assert.equal(is('2026-12-10', null), false); assert.equal(is('2026-12-22', null, 'Ended'), false)
+  assert.equal(is(null, '2027-01-10', 'Planned', '2027-01-10'), true); assert.equal(is(null, null, 'Returning Series', '2015-01-01'), false); assert.equal(is(null, null, 'Planned', ''), true)
+})
+test('an anime that finishes airing is asked about once, and Seerr once a day', async (t) => {
+  const { f, db, id, read } = await world(t); const m: Made = { ...film('Weekly', 20), type: 'Series', genres: ['Animation'] }; const day = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10)
+  m.airs = { last: day(-3), next: day(4), status: 'Returning Series' }; f.known.push(m); f.stars.set('casey', [m]); await read()
+  const airing = () => one(db, 'SELECT airing, air_next FROM titles WHERE tmdb = 20')!; const pending = () => L.justFinished(db, 'casey').length
+  assert.deepEqual({ ...airing() }, { airing: 1, air_next: day(4) }); assert.equal(one(db, 'SELECT airing FROM titles WHERE id = ?', id(3))!.airing, null)   // only anime
+  m.airs = { last: day(0), status: 'Ended' }; await read(); assert.equal(airing().airing, 1)   // not asked again today
+  run(db, 'UPDATE titles SET air_at = 0'); await read(); assert.deepEqual([airing().airing, pending()], [0, 1])
+  run(db, 'DELETE FROM finished; '); run(db, 'UPDATE titles SET air_at = 0'); await read(); assert.equal(pending(), 0)
 })
 test('a big change needs no scratch file: the containers\' disks are read-only', async (t) => {
   const { db } = await world(t)

@@ -3,5 +3,9 @@ import { cards } from '../../lib/lists.ts'
 export default route(({ db, who, event }) => {
   const q = getQuery(event)
   const kind = oneOf(q.kind, 'film', 'series')
-  return cards(db, who, oneOf(q.deck, 'mine', 'new', 'watched'), kind, q.part ? oneOf(q.part, ...PARTS[kind].map(p => p.id)) : null)
+  const deck = oneOf(q.deck, 'mine', 'new', 'watched')
+  const got = cards(db, who, deck, kind, q.part ? oneOf(q.part, ...PARTS[kind].map(p => p.id)) : null)
+  // All done: where there is more.
+  const more = got.left ? [] : (['new', 'mine', 'watched'] as const).flatMap(d => (['film', 'series'] as const).map(k => ({ deck: d, kind: k, left: cards(db, who, d, k, null, 0).left }))).filter(m => m.left)
+  return { ...got, more }
 })

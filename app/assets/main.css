@@ -20,7 +20,7 @@ button.yes[aria-pressed="true"] { background: var(--yes); border-color: var(--ye
 button.no[aria-pressed="true"] { background: var(--no); border-color: var(--no); color: #350c05; }
 :focus-visible { outline: 3px solid var(--gold); outline-offset: 2px; }
 input, select { background: var(--ink); border: 1px solid var(--line); border-radius: 10px; padding: .6rem .75rem; min-height: 44px; width: 100%; }
-.page { max-width: 640px; margin: 0 auto; padding: calc(env(safe-area-inset-top) + 1rem) 1rem 7rem; display: grid; gap: 1.4rem; }
+.page { max-width: 640px; margin: 0 auto; padding: calc(env(safe-area-inset-top) + 1rem) 1rem 7rem; display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.4rem; }   /* no single line can make a page wider than the phone */
 .muted { color: var(--muted); }
 .small { font-size: .85rem; }
 .row { display: flex; gap: .6rem; align-items: center; flex-wrap: wrap; }

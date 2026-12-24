@@ -73,8 +73,9 @@ step('a backlog: twenty at a time, and one can be ranked at once', async () => {
   await li.scrollIntoViewIfNeeded(); await shot(jude, 'backlog')
   await li.getByRole('button', { name: 'Rank it now' }).click(); await jude.getByText(`${name} is up for a place`).waitFor()
   await jude.locator('ol li', { hasText: name }).first().waitFor(); assert.equal(await sum.innerText(), 'Your backlog: 4 more')
+  const rows = jude.locator('section ol > li'); assert.equal(await rows.count(), 10); await jude.getByRole('button', { name: 'Show all 20' }).click(); await rows.nth(19).waitFor(); await jude.getByRole('button', { name: 'Only the top 10' }).click(); assert.equal(await rows.count(), 10)
   const three = jude.locator('.three .choice'); let n = 0
-  const settle = async () => { while (await three.count()) { await three.first().click(); await jude.waitForTimeout(200); assert.ok(++n < 60) } }
+  const settle = async () => { while (await three.count()) { await three.first().click(); await jude.waitForTimeout(200); await jude.waitForFunction(() => !document.querySelector('.three .choice[disabled]')); assert.ok(++n < 60) } }
   await settle(); await jude.getByText(/^Your top \d+ is settled$/).waitFor(); await jude.evaluate(() => scrollTo(0, 0)); await shot(jude, 'carry-on'); console.log('      ', n, 'picks to a top 5 of 20')
   await jude.getByRole('button', { name: 'Rank the next 5' }).click(); await three.first().waitFor(); await jude.getByRole('button', { name: 'Stop here' }).click(); await three.first().waitFor({ state: 'detached' })
   await jude.getByRole('button', { name: /from your backlog$/ }).click(); await jude.getByText('Up from your backlog').waitFor(); await three.first().waitFor(); await jude.context().close()
@@ -140,10 +141,10 @@ await step('swiping: drag right stars, buttons work, undo brings it back', async
   const first = await h.innerText(); const box = await alice.locator('article:not(.under)').boundingBox()
   await alice.mouse.move(box.x + 100, box.y + 150); await alice.mouse.down(); await alice.mouse.move(box.x + 260, box.y + 160, { steps: 6 }); await shot(alice, 'swipe-drag'); await alice.mouse.up()
   await alice.waitForFunction(t => document.querySelector('article:not(.under) h1')?.textContent !== t, first)
-  await alice.getByRole('button', { name: 'Undo last swipe' }).click(); await alice.getByText(`Undone: ${first}`).waitFor()
+  await alice.locator('.back').getByRole('button', { name: 'Undo' }).click(); await alice.getByText(`Undone: ${first}`).waitFor()
   await alice.waitForFunction(t => document.querySelector('article:not(.under) h1')?.textContent === t, first)   // the message comes just before the card
   await alice.locator('.toast').getByRole('button', { name: 'Redo' }).click(); await alice.getByText(`Done again: ${first}`).waitFor(); await alice.waitForFunction(t => document.querySelector('article:not(.under) h1')?.textContent !== t, first)
-  await alice.getByRole('button', { name: 'Undo last swipe' }).click(); await alice.locator('.back').getByRole('button', { name: 'Redo' }).waitFor(); await alice.waitForFunction(t => document.querySelector('article:not(.under) h1')?.textContent === t, first)
+  await alice.locator('.back').getByRole('button', { name: 'Undo' }).click(); await alice.locator('.back').getByRole('button', { name: 'Redo' }).waitFor(); await alice.waitForFunction(t => document.querySelector('article:not(.under) h1')?.textContent === t, first)
   await alice.getByRole('button', { name: 'Leave' }).click(); await alice.waitForFunction(t => document.querySelector('article:not(.under) h1')?.textContent !== t, first)
   await nav(alice, 'Browse'); await alice.getByRole('tab', { name: 'Films' }).click(); await alice.getByLabel('Show').selectOption({ label: 'Passed on ✕' }); await alice.getByRole('button', { name: `${first}, passed on` }).waitFor(); await alice.getByText('1 film', { exact: true }).waitFor(); await shot(alice, 'passed')
   await alice.getByLabel('Show').selectOption({ label: 'Never looked at' }); await alice.locator('.grid button').first().waitFor(); assert.equal(await alice.getByRole('button', { name: first }).count(), 0); await nav(alice, 'Swipe'); await h.waitFor()
@@ -155,13 +156,13 @@ await step('films and series are swiped apart, and the choice is remembered', as
   await alice.reload(); await alice.locator('article:not(.under) .about', { hasText: 'episodes' }).waitFor()
 })
 await step('the style filter shows only that kind', async () => {
-  await alice.locator('.kinds select').selectOption('asian'); await alice.locator('article:not(.under) h1', { hasText: 'The Long Corridor' }).waitFor()
-  await alice.getByText('1 to go').waitFor(); await shot(alice, 'swipe-asian'); await alice.locator('.kinds select').selectOption('')
+  await alice.getByLabel('Which kind').selectOption('asian'); await alice.locator('article:not(.under) h1', { hasText: 'The Long Corridor' }).waitFor()
+  await alice.locator('.count.last', { hasText: '1 left' }).waitFor(); await shot(alice, 'swipe-asian'); await alice.getByLabel('Which kind').selectOption('')
 })
 await step('settings: what a group votes on', async () => {
-  await nav(casey, 'Settings'); const b = casey.getByRole('button', { name: 'Students, Series they vote on: Western' }); await b.waitFor()
-  assert.equal(await b.getAttribute('aria-pressed'), 'false'); await b.click(); await casey.waitForFunction(() => document.querySelector('[aria-label="Students, Series they vote on: Western"]').ariaPressed === 'true')
-  await b.click(); await casey.waitForFunction(() => document.querySelector('[aria-label="Students, Series they vote on: Western"]').ariaPressed === 'false')
+  await nav(casey, 'Settings'); const b = casey.getByRole('button', { name: 'Students, Series they vote on: Live action' }); await b.waitFor()
+  assert.equal(await b.getAttribute('aria-pressed'), 'false'); await b.click(); await casey.waitForFunction(() => document.querySelector('[aria-label="Students, Series they vote on: Live action"]').ariaPressed === 'true')
+  await b.click(); await casey.waitForFunction(() => document.querySelector('[aria-label="Students, Series they vote on: Live action"]').ariaPressed === 'false')
   await casey.evaluate(() => scrollTo(0, 0)); await shot(casey, 'settings')
 })
 await step('can\'t decide: another question, and when none is left they come back on request', async () => {
@@ -174,7 +175,7 @@ await step('can\'t decide: another question, and when none is left they come bac
 await step('pick one of three until the top 5 is settled', async () => {
   await nav(casey, 'Pick'); await casey.locator('.three').waitFor(); await shot(casey, 'pick')
   let n = 0
-  while (await casey.locator('.three .choice').count()) { await casey.locator('.three .choice').first().click(); await casey.waitForTimeout(250); assert.ok(++n < 40) }
+  while (await casey.locator('.three .choice').count()) { await casey.locator('.three .choice').first().click(); await casey.waitForTimeout(250); await casey.waitForFunction(() => !document.querySelector('.three .choice[disabled]')); assert.ok(++n < 40) }
   await casey.getByText('All 3 are ranked').waitFor(); await shot(casey, 'pick-done'); console.log('      ', n, 'picks')
 })
 await step('films: everyone votes, the others see it live, only casey decides', async () => {
@@ -252,13 +253,13 @@ await step('the series queue: everybody puts some forward, a final, skip or lock
   await c.getByRole('button', { name: 'Finished it' }).click(); await c.getByText('Finished: Ironwood').waitFor()
 })
 await step('another type has a queue of its own', async () => {
-  await casey.getByRole('tab', { name: 'Us' }).click(); await see(casey, 'Western'); const w = casey.locator('[data-style=western]'); await w.waitFor(); await w.getByText('Already partway through one?').click()
+  await casey.getByRole('tab', { name: 'Us' }).click(); await see(casey, 'Live action'); const w = casey.locator('[data-style=western]'); await w.waitFor(); await w.getByText('Already partway through one?').click()
   assert.equal(await casey.locator('[data-style=asian]').count(), 0)
   await w.locator('select').selectOption({ label: 'Second Breakfast Club (2020)' }); await w.getByRole('button', { name: 'Set as current' }).click()
   await w.getByText('Watching now').waitFor(); await see(casey, 'Anime'); await casey.locator('[data-style=anime]').getByText('What do you watch first?').waitFor(); assert.equal(await casey.locator('[data-style=western]').count(), 0)
   await see(casey, 'Films', 'Anime'); await casey.locator('[data-films=anime] li.film').waitFor(); assert.equal(await casey.locator('[data-films=anime] li.film').count(), 1)
   await casey.evaluate(() => scrollTo(0, 0)); await casey.screenshot({ path: `${shots}/tonight-us.png`, fullPage: true })
-  await nav(casey, 'Pick'); await casey.getByRole('tab', { name: 'Series' }).click(); await casey.getByRole('tab', { name: 'Asian live action' }).click(); await casey.getByText('Your order: asian live action').waitFor()
+  await nav(casey, 'Pick'); await casey.getByRole('tab', { name: 'Series' }).click(); await casey.getByRole('tab', { name: 'Asian' }).click(); await casey.getByText('Your order: Asian').waitFor()
   await casey.getByRole('tab', { name: 'Anime' }).click(); await casey.getByText('Your order: anime').waitFor(); await casey.locator('.three').waitFor(); await shot(casey, 'pick-series')
   await nav(casey, 'Vote'); await casey.getByRole('tab', { name: 'Office' }).click(); await see(casey, 'Films', 'Live action'); await casey.locator('[data-films=live] li.film').first().waitFor()
 })
@@ -276,9 +277,12 @@ await step('seen by everybody: it leaves the vote', async () => {
   await ask.getByRole('button', { name: 'Seen it' }).click(); await casey.getByText(`${what}: watched. It stays`).waitFor()
   for (let n = 0; await now.innerText() !== what; n++) { const t = await now.innerText(); await ask.getByRole('button', { name: 'Recommend' }).click(); await change(t); assert.ok(n < 5) }
   await ask.scrollIntoViewIfNeeded(); await shot(casey, 'propose-seen'); await ask.getByRole('button', { name: 'Done with it' }).click()
-  await casey.getByText('Left out for now: 1').click(); await casey.getByText('Casey has seen it, and is done with it').waitFor(); await shot(casey, 'left-out'); await casey.getByRole('button', { name: 'Bring it back' }).click(); await ask.getByText(what).waitFor()
+  await casey.getByText('Left out for now: 2').click(); await casey.getByText('Casey has seen it, and is done with it').waitFor(); await shot(casey, 'left-out'); await casey.getByRole('button', { name: 'Bring it back' }).click(); await ask.getByText(what).waitFor()
+  // not for this group: the next one comes up, only you see it among what is left out, and you can take it back
+  await casey.getByText('is still airing').waitFor(); await ask.getByRole('button', { name: 'Not for this group' }).click(); await casey.getByText(`${what} won't come up for you in Us again`).waitFor(); await casey.getByText('not for this group, you said').waitFor(); await ask.scrollIntoViewIfNeeded(); await shot(casey, 'not-here')
+  await casey.getByRole('listitem').filter({ hasText: 'you said' }).getByRole('button', { name: 'Bring it back' }).click(); await ask.getByText(what).waitFor(); await casey.locator('.ask').evaluate(e => { for (const b of e.querySelectorAll('button')) if (b.scrollWidth > b.clientWidth + 1) throw new Error(b.innerText) })
   await nav(casey, 'Pick'); await casey.getByRole('tab', { name: 'Series' }).click(); const f = casey.getByRole('region', { name: 'Fancy a rewatch?' })
-  await casey.getByRole('tab', { name: 'Anime' }).click(); await casey.getByText('Your order: anime').waitFor(); assert.equal(await f.getByText('Second Breakfast Club').count(), 0); await casey.getByRole('tab', { name: 'Western' }).click(); await f.waitFor()
+  await casey.getByRole('tab', { name: 'Anime' }).click(); await casey.getByText('Your order: anime').waitFor(); assert.equal(await f.getByText('Second Breakfast Club').count(), 0); await casey.getByRole('tab', { name: 'Live action' }).click(); await f.waitFor()
   for (let n = 0; !(await f.getByText('Second Breakfast Club').count()); n++) { await f.getByRole('button', { name: 'Not now' }).click(); await casey.waitForTimeout(500); assert.ok(n < 4) }; await f.getByRole('button', { name: /^Rate it/ }).click(); await f.getByRole('button', { name: '7', exact: true }).click(); await f.getByText('You gave it 7').waitFor(); await f.scrollIntoViewIfNeeded(); await shot(casey, 'fancy')
   await f.getByRole('button', { name: 'Yes, someday' }).click(); await f.getByText('Second Breakfast Club').waitFor({ state: 'detached' }); await nav(casey, 'Vote'); await see(casey, 'Rewatch')
   const shelf = casey.getByRole('region', { name: 'Fancy a rewatch?' }); await shelf.getByText('Second Breakfast Club').waitFor(); await shelf.getByRole('button', { name: /^You gave it 7/ }).click(); await shelf.getByRole('button', { name: '9', exact: true }).click(); await shelf.getByText('★ You gave it 9').waitFor(); assert.equal(await shelf.locator('.poster .score').first().innerText(), '★ 9'); await shelf.scrollIntoViewIfNeeded(); await shot(casey, 'shelf')
@@ -290,7 +294,7 @@ await step('choosing tonight\'s film shows on everyone\'s phone', async () => {
 await step('watched deck: rate, then done', async () => {
   await nav(connie, 'Swipe'); await connie.getByRole('tab', { name: 'Series' }).click(); await connie.getByRole('tab', { name: 'Watched' }).click(); await connie.getByText('Second Breakfast Club').first().waitFor()
   await connie.getByRole('button', { name: 'Rate' }).click(); await connie.getByRole('button', { name: '8', exact: true }).click(); await connie.getByText('You gave it 8').waitFor(); await shot(connie, 'watched')
-  await connie.getByRole('button', { name: 'Done with it' }).click(); await connie.getByText('Nothing waiting here').waitFor()
+  await connie.getByRole('button', { name: 'Done with it' }).click(); await connie.getByText('All done!').waitFor(); await connie.waitForTimeout(300); await shot(connie, 'all-done'); await connie.getByRole('button', { name: /^Everything\s*\d+ series$/ }).click(); await connie.locator('article:not(.under) .about', { hasText: 'episodes' }).waitFor()
 })
 await step('on your own: pick one of your best five and watch it', async () => {
   await nav(casey, 'Vote'); await casey.getByRole('tablist', { name: 'Lists' }).getByRole('tab', { name: 'Casey' }).click(); await see(casey, 'Anime'); const s = casey.locator('[data-style=anime]'); await s.getByRole('heading', { name: 'Pick one to watch' }).waitFor()
@@ -303,7 +307,7 @@ await step('on your own: pick one of your best five and watch it', async () => {
 await beside
 await step('a new group with an owner of its own, who runs it from Settings; then it goes', async () => {
   assert.equal(await connie.locator('nav a', { hasText: 'Settings' }).count(), 0); const fresh = adm.locator('[data-group=new]')
-  await fresh.getByLabel('New group name').fill('Film Club'); for (const n of ['Connie', 'Alice']) await fresh.getByText(n, { exact: true }).last().click(); await fresh.getByLabel('New group owner').selectOption({ label: 'Connie' }); await fresh.getByText('Western', { exact: true }).click(); await shot(adm, 'admin-new')
+  await fresh.getByLabel('New group name').fill('Film Club'); for (const n of ['Connie', 'Alice']) await fresh.getByText(n, { exact: true }).last().click(); await fresh.getByLabel('New group owner').selectOption({ label: 'Connie' }); await fresh.getByText('Live action', { exact: true }).first().click(); await shot(adm, 'admin-new')
   await fresh.getByRole('button', { name: 'Add' }).click(); await adm.getByText('Film Club made').waitFor(); await adm.locator('[data-group=film-club]').waitFor()
   await connie.reload(); await nav(connie, 'Settings'); const g = connie.getByRole('region', { name: 'film-club' }); await g.waitFor(); assert.equal(await connie.getByRole('region').count(), 1); assert.ok(!(await connie.content()).includes('alice@example.com'))
   await g.getByLabel('Circle').fill('🎬'); await g.getByRole('button', { name: 'Jude' }).click(); await connie.getByText('Saved').waitFor(); await g.locator('button[aria-pressed=true]', { hasText: 'Jude' }).waitFor(); await g.getByLabel('Name').fill('Club'); await g.getByRole('button', { name: 'Save' }).click(); await connie.getByRole('region', { name: 'film-club' }).waitFor(); await connie.waitForTimeout(400); await shot(connie, 'settings-owner')
@@ -326,6 +330,21 @@ await step('your own list first, every group a circle, the one you are on opens,
     for (const [n, e] of [['Lists', groups.locator('.groups')], ...both ? [['Sections', casey.getByRole('tablist', { name: 'Sections' })]] : []]) assert.ok(await e.evaluate(e => e.scrollWidth <= e.clientWidth + 1), `${n} at ${w}`)
   }
   await groups.getByRole('tab', { name: 'Office' }).click(); await casey.getByRole('heading', { name: 'Office' }).waitFor(); await casey.evaluate(() => scrollTo(0, 0)); await casey.waitForTimeout(300); await shot(casey, 'groups')
+})
+await step('Pick and Swipe fit one screen: the buttons are there without scrolling, the boxes are equally long', async () => {
+  await Promise.all([[360, 620], [390, 664], [412, 780], [320, 568]].map(async ([w, h]) => {
+    const p = await as('jude'); await p.setViewportSize({ width: w, height: h })
+    const above = async (what) => { const [b, n] = await Promise.all([what.last().boundingBox(), p.locator('nav').boundingBox()]); assert.ok(b.y + b.height <= n.y + 1, `${await what.last().innerText()} at ${w}x${h}: ${Math.round(b.y + b.height)} > ${Math.round(n.y)}`) }
+    const fits = async (n) => { const l = await p.locator('.bar').evaluate(e => [e.scrollWidth, e.clientWidth]); assert.ok(l[0] <= l[1] + 1 && await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${n} bar at ${w}: ${l}`) }
+    await nav(p, 'Pick'); await p.locator('.three').waitFor(); await p.waitForTimeout(300); await shot(p, `fit-pick-${w}`); await fits('Pick'); await above(p.locator('.under button'))
+    for (const s of ['.choice', '.three .plain', '.three .poster']) assert.equal(new Set(await p.locator(s).evaluateAll(l => l.map(e => [e.getBoundingClientRect().top, e.getBoundingClientRect().height].map(Math.round).join()))).size, 1, `${s} at ${w}`)
+    assert.ok(await p.locator('.asking h1').evaluate(e => e.scrollWidth <= e.clientWidth + 1 && e.offsetHeight < 45), `the question at ${w}`)
+    await nav(p, 'Swipe'); await p.locator('article:not(.under)').waitFor(); await p.waitForTimeout(200); await shot(p, `fit-swipe-${w}`); await fits('Swipe'); await above(p.locator('.back button')); assert.ok(await p.locator('.tabs').evaluate(e => e.scrollWidth <= e.clientWidth + 1), `decks at ${w}`)
+    // one that has finished airing says so, on one line, however long its name is
+    await p.route('**/api/pick?*', async r => { const a = await (await r.fetch()).json(); a.forEach(x => { x.finished = 'The Apothecary Diaries' }); await r.fulfill({ json: a }) })
+    await nav(p, 'Pick'); const line = p.locator('.asking .line.up', { hasText: 'Finished airing: The Apothecary Diaries' }); await line.waitFor(); assert.ok(await line.evaluate(e => e.offsetHeight < 30 && e.scrollWidth <= e.clientWidth + 1 && document.documentElement.scrollWidth <= innerWidth), `finished at ${w}`); await shot(p, `finished-${w}`)
+    await p.context().close()
+  }))
 })
 await step('nothing overflows a small phone or looks lost on a wide screen', async () => {
   for (const [w, h] of [[320, 568], [1280, 800]]) for (const path of ['/', '/pick', '/swipe', '/browse', '/settings']) {

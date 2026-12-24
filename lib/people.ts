@@ -23,7 +23,7 @@ function change(db: DB, l: string, c: GroupChange) {
     if (members.length < 2) throw new Refused('A group needs two people or more.')
     run(db, 'DELETE FROM members WHERE list = ?', l)
     for (const m of members) run(db, 'INSERT INTO members VALUES (?, ?)', l, m)
-    for (const t of ['votes', 'proposals', 'entered', 'ballots', 'wins']) run(db, `DELETE FROM ${t} WHERE list = ? AND person NOT IN (SELECT person FROM members WHERE list = ?)`, l, l)
+    for (const t of ['votes', 'proposals', 'entered', 'ballots', 'wins', 'not_here']) run(db, `DELETE FROM ${t} WHERE list = ? AND person NOT IN (SELECT person FROM members WHERE list = ?)`, l, l)
   }
   if (c.owner !== undefined) run(db, 'UPDATE lists SET owner = ? WHERE id = ?', known(db, String(c.owner)), l)
   for (const kind of ['series', 'film'] as Kind[]) if (c[kind] !== undefined) {
@@ -86,6 +86,6 @@ export const saveGroup = (db: DB, id: unknown, c: GroupChange) => tx(db, () => c
 export const removeGroup = (db: DB, id: unknown) => tx(db, () => drop(db, group(db, id)))
 // Its queue, votes and history go with it. Everybody's favourites, rankings and watched marks are their own and stay.
 function drop(db: DB, l: string) {
-  for (const t of ['queue', 'rounds', 'proposals', 'entered', 'finalists', 'ballots', 'wins', 'votes', 'skips', 'tonight', 'takes', 'history', 'members']) run(db, `DELETE FROM ${t} WHERE list = ?`, l)
+  for (const t of ['queue', 'rounds', 'proposals', 'entered', 'finalists', 'ballots', 'wins', 'votes', 'skips', 'tonight', 'takes', 'history', 'not_here', 'members']) run(db, `DELETE FROM ${t} WHERE list = ?`, l)
   run(db, 'DELETE FROM lists WHERE id = ?', l)
 }

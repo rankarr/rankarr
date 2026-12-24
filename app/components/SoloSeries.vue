@@ -21,7 +21,7 @@ function pickOther() { if (other.value) start(other.value); other.value = '' }
     </section>
     <UndoLast :u="q.undo" :r="q.redo" :busy="busy" @act="b => emit('act', b)" />
     <h2>{{ now ? 'After that, your best' : 'Pick one to watch' }}</h2>
-    <p v-if="!q.top.length" class="muted">Nothing starred here yet. <NuxtLink to="/swipe">Swipe some in.</NuxtLink></p>
+    <p v-if="!q.top.length" class="muted">No favourites here yet. <NuxtLink to="/swipe">Swipe some in.</NuxtLink></p>
     <ol class="stack"><li v-for="(c, i) in q.top" :key="c.id" class="panel one">
       <PosterImg :c="c" open />
       <div><h3>{{ i + 1 }}. {{ c.name }}</h3><p class="muted small">{{ facts(c) }}</p><p v-if="!c.onDisk"><span class="tag">not downloaded yet</span></p>

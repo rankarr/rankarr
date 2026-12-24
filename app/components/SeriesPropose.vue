@@ -24,7 +24,8 @@ function start() { if (!props.r.waiting.length || confirm(`${and(props.r.waiting
           <button class="main" :disabled="busy" @click="save([...mine, next.id])">Recommend</button>
           <button :disabled="busy" @click="emit('act', { do: 'rest', title: next.id })">Not now</button>
           <button v-if="!next.seen" :disabled="busy" @click="emit('act', { do: 'seen', title: next.id })">Seen it</button>
-          <button v-else class="plain" :disabled="busy" @click="emit('act', { do: 'done', title: next.id })">Done with it</button>
+          <button v-else :disabled="busy" @click="emit('act', { do: 'done', title: next.id })">Done with it</button>
+          <button :disabled="busy" @click="emit('act', { do: 'not-here', title: next.id })">Not for this group</button>
         </div>
       </div>
       <p v-if="!mine.length && !next && !r.entered" class="muted">You have no favourites here to put forward. <NuxtLink to="/swipe">Swipe some in</NuxtLink>, or wait for the final: you can vote there either way.</p>
@@ -51,7 +52,7 @@ a { color: var(--gold); } ol { list-style: none; margin: 0; padding: 0; }
 .one { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: .8rem 1rem; align-items: start; }
 .ask { background: var(--raised); border-radius: 12px; padding: .8rem; } .ask .buttons button:not(.main) { background: var(--panel); }
 .about { display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; margin-top: .4rem; }
-.wide { grid-column: 1 / -1; } .buttons { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .5rem; } .buttons button { padding: .4rem .3rem; line-height: 1.15; }
+.wide { grid-column: 1 / -1; } .buttons { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem; } .buttons button { padding: .4rem .3rem; line-height: 1.15; }
 .mine li { display: grid; grid-template-columns: 1.6rem minmax(0, 1fr) auto auto; align-items: center; border-bottom: 1px solid var(--line); min-height: 44px; } .mine b { color: var(--gold); } .mine button { min-width: 44px; font-size: 1.1rem; }
 .end { border-top: 1px solid var(--line); padding-top: .9rem; }
 </style>

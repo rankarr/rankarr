@@ -81,6 +81,18 @@ export function styleOf(d: Json): 'anime' | 'asian' | 'western' {
   if (list(d.keywords).some(k => k.name === 'anime') || (asian && list(d.genres).some(g => g.name === 'Animation'))) return 'anime'
   return asian ? 'asian' : 'western'
 }
+// Are its episodes still coming out? Nothing has aired yet, or the next one follows the last within weeks. A longer gap is a
+// break between seasons: what is out can be watched. Nothing announced right after an episode may only mean that nobody has
+// filled it in yet, so wait a little (checked on the house's own series, 2026-12-24).
+const GAP = 45; const QUIET = 10; const DAY = 86_400_000
+export function airingOf(d: Json, now = Date.now()): { airing: boolean, next: string | null } {
+  const day = (v: unknown) => { const t = Date.parse(text(v) ?? ''); return Number.isNaN(t) ? null : t }
+  const last = day(d.lastEpisodeToAir?.airDate); const next = day(d.nextEpisodeToAir?.airDate); const first = day(d.firstAirDate)
+  const when = next === null ? null : new Date(next).toISOString().slice(0, 10)
+  if (last === null) return { airing: first === null || first > now, next: when }
+  if (next !== null) return { airing: next - last <= GAP * DAY, next: when }
+  return { airing: !['Ended', 'Canceled'].includes(d.status) && now - last < QUIET * DAY, next: null }
+}
 export async function tmdbPoster(path: string) {
   if (!/^\/[\w-]+\.(jpg|png)$/.test(path)) throw new Error('odd poster path')
   return Buffer.from(await (await call('TMDB poster', `https://image.tmdb.org/t/p/w500${path}`)).arrayBuffer())

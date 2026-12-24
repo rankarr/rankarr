@@ -2,11 +2,11 @@ import type { cards, card, fancy, library, view, Kind } from '../../lib/lists'
 
 // Types only: "import type" and these lines disappear when the pages are built, nothing of lib/ reaches the browser.
 export type Card = ReturnType<typeof card>
-export type Cards = ReturnType<typeof cards>
+export type Cards = ReturnType<typeof cards> & { more: { deck: 'mine' | 'new' | 'watched', kind: Kind, left: number }[] }
 export type Fancy = ReturnType<typeof fancy>[number]
 export type Title = ReturnType<typeof library>[number]
 export type ListView = ReturnType<typeof view>
-export interface PickPart { part: PartName, lists: string[], settled: number, total: number, want: number, untried: number, placing: string | null, ask: Card[] | null, skipped: boolean, cameUp: string[], order: Named[], backlog: Named[] }
+export interface PickPart { part: PartName, lists: string[], settled: number, total: number, want: number, untried: number, placing: string | null, ask: Card[] | null, skipped: boolean, cameUp: string[], finished: string | null, order: Named[], backlog: Named[] }
 export interface Named { id: number, name: string, year: number | null }
 export type Queue = ListView['queues'][number]
 export type Round = NonNullable<Queue['round']>
@@ -17,7 +17,9 @@ export interface Me {
   failed: { id: number, kind: string, name: string }[], synced: number, pushKey: string | null
 }
 
-export const PART_NAMES = { anime: 'Anime', asian: 'Asian live action', western: 'Western', live: 'Live action' } as const
+// One set of words (owner, 2026-12-24): anime, Asian, and live action for the rest. Films have no Asian of their own.
+export const PART_NAMES = { anime: 'Anime', asian: 'Asian', western: 'Live action', live: 'Live action' } as const
+export const inText = (p: PartName) => p === 'asian' ? PART_NAMES[p] : PART_NAMES[p].toLowerCase()   // in a sentence
 export type PartName = keyof typeof PART_NAMES   // 'anime' | 'asian' | 'western' | 'live'
 export const PARTS_OF: Record<Kind, PartName[]> = { film: ['anime', 'live'], series: ['anime', 'asian', 'western'] }
 
@@ -56,8 +58,8 @@ export async function turnBack(what: 'undo' | 'redo', after: () => Promise<unkno
 // The window of one title (TitlePopup), from any poster; what is done there counts up, for the page underneath to look again.
 export const openTitle = (id: number) => { useRouter().push({ query: { t: id } }) }
 export const useTitleChanged = () => useState('title-changed', () => 0)
-export const until = (at: number) => new Date(at).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })
+export const until = (at: number | string) => new Date(at).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })
 export const and = (names: string[]) => names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`
 export const facts = (c: Pick<Card, 'year' | 'kind' | 'minutes' | 'episodes' | 'rating'>) => [c.year, c.kind === 'film' ? c.minutes && `${c.minutes}\u00a0min` : c.episodes && `${c.episodes}\u00a0episodes`, c.rating && `★\u00a0${c.rating.toFixed(1)}`].filter(Boolean).join(' · ')
 // Who wants it and who has seen it, in one line.
-export const stands = (c: Pick<Card, 'stars' | 'seenBy'>) => [c.stars.length && `Starred by ${and(c.stars)}`, c.seenBy.length && `Seen by ${and(c.seenBy)}`].filter(Boolean).join('. ')
+export const stands = (c: Pick<Card, 'stars' | 'seenBy'>) => [c.stars.length && `Favourite of ${and(c.stars)}`, c.seenBy.length && `Seen by ${and(c.seenBy)}`].filter(Boolean).join('. ')

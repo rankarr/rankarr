@@ -7,7 +7,7 @@ const LABELS: Record<Deck, Record<Way, string>> = {
   new: { left: 'Leave', right: 'Add', up: 'Seen it' },
   watched: { left: 'Done with it', right: 'Rewatch someday', up: 'Rate' },
 }
-const NAMES: Record<Deck, string> = { new: 'Everything else', mine: 'Favourites', watched: 'Watched' }
+const NAMES: Record<Deck, string> = { new: 'Everything', mine: 'Favourites', watched: 'Watched' }
 const deck = useState<Deck>('deck', () => 'new')
 const kind = useState<'film' | 'series'>('deck-kind', () => localStorage.getItem('deck-kind') === 'series' ? 'series' : 'film')
 // Films and series each remember their own filter.
@@ -15,13 +15,17 @@ const parts = useState<Record<string, PartName | ''>>('deck-parts', () => JSON.p
 const part = computed({ get: () => parts.value[kind.value]!, set: (p) => { parts.value = { ...parts.value, [kind.value]: p } } })
 const cards = ref<Card[] | null>(null)
 const left = ref(0)
+const more = ref<Cards['more']>([])
+const near = computed(() => left.value <= 3 ? 'last' : left.value <= 10 ? 'near' : '')   // the closer to zero, the brighter
+const goTo = (m: Cards['more'][number]) => { deck.value = m.deck; kind.value = m.kind; parts.value = { ...parts.value, [m.kind]: '' } }
 const rating = ref(false)
 const drag = reactive({ on: false, x: 0, y: 0, out: '' as '' | Way })
 const top = computed(() => cards.value?.[0])
 
+const what = computed(() => `${part.value ? `${inText(part.value)} ` : ''}${kind.value === 'film' ? 'film' : 'series'}`)
 async function load() {
   const d = deck.value; const k = kind.value; const s = part.value; const got = await api<Cards>(`deck?deck=${d}&kind=${k}&part=${s}`)
-  if (d === deck.value && k === kind.value && s === part.value) { cards.value = got.cards; left.value = got.left }
+  if (d === deck.value && k === kind.value && s === part.value) { cards.value = got.cards; left.value = got.left; more.value = got.more }
 }
 async function go(way: Way, score?: number) {
   const c = top.value
@@ -31,11 +35,11 @@ async function go(way: Way, score?: number) {
   rating.value = false
   const sent = api('swipe', { title: c.id, deck: deck.value, way, score })   // send while the card flies off
   if (score) { try { await sent; c.score = score; say(`${c.name}: ${score}. Now keep it for a rewatch, or done?`) } catch (e) { say((e as Error).message) } return }
-  drag.out = way
+  drag.out = way; useToast().value = ''   // what was said about the last card
   await new Promise(r => setTimeout(r, 180))
   cards.value = cards.value!.slice(1); left.value--; Object.assign(drag, { x: 0, y: 0, out: '' })
   try { await sent } catch (e) { say((e as Error).message); return load() }
-  if (!cards.value.length && left.value > 0) await load()
+  if (!cards.value.length) await load()   // the next ones, or what else there is
 }
 async function rest() {
   const c = top.value
@@ -66,13 +70,7 @@ watch([deck, kind, part], () => { localStorage.setItem('deck-kind', kind.value);
     <div class="tabs" role="tablist" aria-label="Decks">
       <button v-for="(n, d) in NAMES" :key="d" role="tab" :aria-selected="d === deck" @click="deck = d">{{ n }}</button>
     </div>
-    <div class="row spread kinds">
-      <div class="switch" role="tablist" aria-label="Films or series">
-        <button role="tab" :aria-selected="kind === 'film'" @click="kind = 'film'">Films</button><button role="tab" :aria-selected="kind === 'series'" @click="kind = 'series'">Series</button>
-      </div>
-      <select v-model="part" aria-label="Which kind"><option value="">All</option><option v-for="s in PARTS_OF[kind]" :key="s" :value="s">{{ PART_NAMES[s] }}</option></select>
-      <p class="muted small count">{{ top ? `${left} to go` : '' }}</p>
-    </div>
+    <KindSwitch v-model:kind="kind" v-model:part="part" :parts="PARTS_OF[kind].map(x => ({ part: x }))" any="All kinds" />
     <template v-if="cards">
       <template v-if="top">
         <div class="deck">
@@ -82,11 +80,13 @@ watch([deck, kind, part], () => { localStorage.setItem('deck-kind', kind.value);
             <div class="about">
               <h1>{{ c.name }}</h1>
               <p class="small">{{ facts(c) }}<template v-if="c.genres.length"> · {{ c.genres.slice(0, 3).join(', ') }}</template></p>
-              <p v-if="c.stars.length" class="small gold">Starred by {{ and(c.stars) }}</p>
+              <p v-if="c.stars.length" class="small gold">Favourite of {{ and(c.stars) }}</p>
               <p v-if="c.score" class="small gold">You gave it {{ c.score }}</p>
+              <p v-if="c.airing" class="small gold">Still airing: no votes until it has finished</p>
               <p v-if="!c.onDisk" class="small">Not downloaded yet</p>
               <p class="overview small">{{ c.overview }}</p>
             </div>
+            <span v-if="c === top" class="count" :class="near" role="status">{{ left }} left</span>
             <span v-if="c === top && (way || drag.out)" class="stamp" :class="way || drag.out">{{ LABELS[deck][(way || drag.out) as Way] }}</span>
             
           </article>
@@ -99,14 +99,16 @@ watch([deck, kind, part], () => { localStorage.setItem('deck-kind', kind.value);
         <div v-else class="row buttons">
           <button class="no" @click="go('left')">{{ LABELS[deck].left }}</button><button @click="go('up')">{{ LABELS[deck].up }}</button><button class="yes" @click="go('right')">{{ LABELS[deck].right }}</button>
         </div>
-        <div v-if="deck === 'watched' && !rating" class="row resting"><button :disabled="!!drag.out" @click="rest">Not now</button></div>
       </template>
-      <div v-else class="panel stack">
-        <h1>{{ deck === 'watched' ? 'Nothing waiting here' : `That was the last ${kind === 'film' ? 'film' : 'series'}${part ? ' of this kind' : ''}` }}</h1>
-        <p class="muted">{{ { new: 'New titles and other people\'s stars turn up here by themselves.', mine: 'Every favourite has had its turn.', watched: 'Finished titles turn up here, to rate, keep for a rewatch, or be done with.' }[deck] }}</p>
-        <button v-if="deck !== 'watched'" @click="again">Go through them again</button>
+      <div v-else class="panel stack done">
+        <p class="cheer" aria-hidden="true">🎉</p>
+        <h1>All done!</h1>
+        <p class="muted">{{ { new: `You have been through every ${what}. New ones turn up here by themselves.`, mine: `Every favourite ${what} has had its turn.`, watched: `Every ${what} you have watched is sorted. Newly finished ones turn up here.` }[deck] }}</p>
+        <button v-if="me!.pick[kind]" class="main" @click="navigateTo(`/pick?kind=${kind}&part=${part}`)">Rank your favourites</button>
+        <div v-if="more.length" class="others"><button v-for="m in more" :key="m.deck + m.kind" @click="goTo(m)">{{ NAMES[m.deck] }}<span class="small muted">{{ m.left }} {{ m.kind === 'film' ? (m.left === 1 ? 'film' : 'films') : 'series' }}</span></button></div>
+        <button v-if="deck !== 'watched'" class="plain" @click="again">Go through these again</button>
       </div>
-      <div class="row back"><button class="plain" @click="turnBack('undo', load)">Undo last swipe</button><button v-if="me?.redo" class="plain" @click="turnBack('redo', load)">Redo</button></div>
+      <div class="row back"><button v-if="top && deck === 'watched' && !rating" :disabled="!!drag.out" @click="rest">Not now</button><button class="plain" @click="turnBack('undo', load)">Undo</button><button v-if="me?.redo" class="plain" @click="turnBack('redo', load)">Redo</button></div>
     </template>
   </main>
 </template>
@@ -114,9 +116,8 @@ watch([deck, kind, part], () => { localStorage.setItem('deck-kind', kind.value);
 <style scoped>
 .back { justify-content: center; }
 .page { gap: .8rem; justify-items: stretch; }
-.kinds { flex-wrap: nowrap; gap: .5rem; } .count { white-space: nowrap; }
-.kinds select { flex: 1; min-width: 0; max-width: 12rem; border-radius: 999px; font-weight: 600; text-overflow: ellipsis; padding: .4rem .7rem; }
-.deck { position: relative; width: min(100%, calc((100dvh - 21rem) * .667)); min-width: 170px; aspect-ratio: 2 / 3; margin: 0 auto; }
+@media (max-width: 375px) { .tabs { gap: .3rem; } .tabs button { padding-inline: .75rem; font-size: .92rem; } } @media (max-width: 335px) { .tabs button { padding-inline: .6rem; font-size: .88rem; } }
+.deck { position: relative; width: min(100%, calc((100dvh - 20.5rem) * .667)); min-width: 150px; aspect-ratio: 2 / 3; margin: 0 auto; }
 article { position: absolute; inset: 0; border-radius: 18px; overflow: hidden; touch-action: none; user-select: none; cursor: grab; background: var(--panel); }
 article.under { transform: scale(.95) translateY(12px); filter: brightness(.5); }
 article :deep(img) { height: 100%; border-radius: 0; }
@@ -127,6 +128,8 @@ article :deep(img) { height: 100%; border-radius: 0; }
 .stamp { position: absolute; top: 1.2rem; left: 50%; translate: -50% 0; padding: .4rem 1rem; border-radius: 10px; background: var(--text); color: var(--ink); font-weight: 800; font-size: 1.2rem; white-space: nowrap; }
 .stamp.left { background: var(--no); } .stamp.right { background: var(--yes); }
 .buttons { justify-content: center; flex-wrap: nowrap; } .buttons button { flex: 1; max-width: 11rem; padding: .55rem .5rem; line-height: 1.15; }
-.resting { justify-content: center; }
+.count { position: absolute; top: .8rem; right: .8rem; padding: .15rem .7rem; border-radius: 999px; background: #15121bd9; color: var(--text); font-weight: 700; font-size: .9rem; } .count.near { background: var(--gold); color: #241700; } .count.last { background: var(--yes); color: #06281a; }
+.done { justify-items: center; text-align: center; padding: 1.6rem 1rem; } .others { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .6rem; width: 100%; max-width: 22rem; } .others button { display: grid; justify-items: center; border-radius: 14px; line-height: 1.3; }
+.cheer { font-size: 3rem; line-height: 1; }
 .scores { display: grid; grid-template-columns: repeat(5, 1fr); gap: .5rem; } .scores button { padding: 0; } .scores [aria-pressed="true"] { background: var(--gold); color: #241700; }
 </style>
