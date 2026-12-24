@@ -63,7 +63,7 @@ await step('pick one of three until the top 5 is settled', async () => {
   await nav(casey, 'Pick'); await casey.locator('.three').waitFor(); await shot(casey, 'pick')
   let n = 0
   while (await casey.locator('.three button').count()) { await casey.locator('.three button').first().click(); await casey.waitForTimeout(250); assert.ok(++n < 40) }
-  await casey.getByText('Everything here is settled').waitFor(); await shot(casey, 'pick-done'); console.log('      ', n, 'picks')
+  await casey.getByText('is settled').waitFor(); await shot(casey, 'pick-done'); console.log('      ', n, 'picks')
 })
 await step('films: everyone votes, the others see it live, only casey decides', async () => {
   await nav(casey, 'Tonight'); await casey.getByRole('tab', { name: 'Office' }).click()
@@ -97,7 +97,8 @@ await step('another type has a queue of its own', async () => {
   await w.getByText('Watching now').waitFor(); assert.equal(await casey.locator('[data-style=anime] select').count(), 1)
   assert.equal(await casey.locator('[data-films=anime] li.film').count(), 1)
   await casey.evaluate(() => scrollTo(0, 0)); await casey.screenshot({ path: `${shots}/tonight-us.png`, fullPage: true })
-  await nav(casey, 'Pick'); await casey.getByRole('tab', { name: 'Series' }).click(); await casey.getByText('Your order: anime').waitFor(); await shot(casey, 'pick-series')
+  await nav(casey, 'Pick'); await casey.getByRole('tab', { name: 'Series' }).click(); await casey.getByRole('tab', { name: 'Asian live action' }).click(); await casey.getByText('Your order: asian live action').waitFor()
+  await casey.getByRole('tab', { name: 'Anime' }).click(); await casey.getByText('Your order: anime').waitFor(); await casey.locator('.three').waitFor(); await shot(casey, 'pick-series')
   await nav(casey, 'Tonight'); await casey.getByRole('tab', { name: 'Office' }).click(); await casey.locator('[data-films=live] li.film').first().waitFor()
 })
 await step('choosing tonight\'s film shows on everyone\'s phone', async () => {

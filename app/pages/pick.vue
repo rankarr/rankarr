@@ -1,16 +1,24 @@
 <script setup lang="ts">
 const me = useMe()
 const kind = useState<'film' | 'series'>('pick-kind', () => me.value!.pick.film || !me.value!.pick.series ? 'film' : 'series')
-const p = ref<PickView | null>(null)
+const all = ref<PickPart[] | null>(null)
+const part = ref<PartName | ''>('')
+const p = computed(() => all.value?.find(x => x.part === part.value))
+const next = computed(() => all.value?.find(x => x.ask && x.part !== part.value))
 const busy = ref(false)
-async function load() { const k = kind.value; const got = await api<PickView>(`pick?kind=${k}`); if (k === kind.value) p.value = got }
+async function load() {
+  const k = kind.value; const got = await api<PickPart[]>(`pick?kind=${k}`)
+  if (k !== kind.value) return
+  all.value = got
+  if (!p.value) part.value = (got.find(x => x.ask) ?? got[0])?.part ?? ''   // the first with something to ask; after that, yours to choose
+}
 async function send(path: string, body: object, done?: string) {
   busy.value = true
   try { await api(path, body); if (done) say(done) } catch (e) { say((e as Error).message) }
   await Promise.all([load(), refreshMe()]).catch(e => say(e.message)); busy.value = false
 }
-const pick = (id: number) => send('pick', { winner: id, losers: p.value!.ask!.cards.filter(c => c.id !== id).map(c => c.id) })
-watch(kind, () => { p.value = null; load().catch(e => say(e.message)) }, { immediate: true })
+const pick = (id: number) => send('pick', { winner: id, losers: p.value!.ask!.filter(c => c.id !== id).map(c => c.id) })
+watch(kind, () => { all.value = null; part.value = ''; load().catch(e => say(e.message)) }, { immediate: true })
 </script>
 
 <template>
@@ -19,21 +27,28 @@ watch(kind, () => { p.value = null; load().catch(e => say(e.message)) }, { immed
       <button role="tab" :aria-selected="kind === 'film'" @click="kind = 'film'">Films</button>
       <button role="tab" :aria-selected="kind === 'series'" @click="kind = 'series'">Series</button>
     </div>
-    <template v-if="p">
-      <header v-if="p.ask"><h1>Which would you watch first?</h1>
-        <p class="muted">{{ p.ask.settled }} of your top {{ Math.min(5, p.ask.total) }} {{ PART_NAMES[p.ask.part].toLowerCase() }} settled, for {{ and(p.ask.lists) }}</p></header>
-      <header v-else-if="p.orders.length"><h1>Everything here is settled</h1><p class="muted">Star something new and it gets its turn here.</p></header>
-      <header v-else><h1>Nothing to rank yet</h1><p class="muted">Star some {{ kind === 'film' ? 'films' : 'series' }} first. <NuxtLink to="/swipe">Swipe</NuxtLink></p></header>
-      <div v-if="p.ask" class="three" :class="{ pair: p.ask.cards.length === 2 }">
-        <button v-for="c in p.ask.cards" :key="c.id" :disabled="busy" @click="pick(c.id)"><PosterImg :c="c" /><strong>{{ c.name }}</strong><span class="muted small">{{ facts(c) }}</span></button>
+    <template v-if="all">
+      <div v-if="all.length > 1" class="switch" role="tablist" aria-label="Which kind">
+        <button v-for="x in all" :key="x.part" role="tab" :aria-selected="x.part === part" @click="part = x.part">{{ PART_NAMES[x.part] }}<i v-if="x.ask" aria-label="picks waiting" /></button>
       </div>
-      <button class="undo" :disabled="busy" @click="send('undo', {}, 'Undone')">Undo</button>
-      <section v-for="o in p.orders" :key="o.part" class="stack">
-        <h2>Your order: {{ PART_NAMES[o.part].toLowerCase() }}</h2>
-        <ol><li v-for="(c, i) in o.cards" :key="c.id" class="row spread" :class="{ guess: i >= o.settled }">
-          <span><b>{{ i + 1 }}</b>{{ c.name }}</span><button class="plain small" :disabled="busy" @click="send('rank-again', { title: c.id })">Rank it again</button></li></ol>
-        <p v-if="o.settled < o.total" class="muted small">Dimmed places are a best guess.</p>
-      </section>
+      <template v-if="p">
+        <header v-if="p.ask"><h1>Which would you watch first?</h1>
+          <p v-if="p.placing" class="muted">Finding the place of {{ p.placing }} in your top 5.</p>
+          <p v-else class="muted">{{ p.settled }} of your top {{ Math.min(5, p.total) }} {{ PART_NAMES[p.part].toLowerCase() }} settled, for {{ and(p.lists) }}. Stop whenever you like: until then a best guess counts.</p></header>
+        <header v-else class="stack"><h1>Your top {{ Math.min(5, p.total) }} is settled</h1><p class="muted">Star something new and it gets its turn here.</p>
+          <button v-if="next" class="main next" @click="part = next.part">On to {{ PART_NAMES[next.part].toLowerCase() }}</button></header>
+        <div v-if="p.ask" class="three" :class="{ pair: p.ask.length === 2 }">
+          <button v-for="c in p.ask" :key="c.id" :disabled="busy" @click="pick(c.id)"><PosterImg :c="c" /><strong>{{ c.name }}</strong><span class="muted small">{{ facts(c) }}</span></button>
+        </div>
+        <button class="undo" :disabled="busy" @click="send('undo', {}, 'Undone')">Undo</button>
+        <section class="stack">
+          <h2>Your order: {{ PART_NAMES[p.part].toLowerCase() }}</h2>
+          <ol><li v-for="(c, i) in p.order" :key="c.id" class="row spread" :class="{ guess: i >= p.settled }">
+            <span><b>{{ i + 1 }}</b>{{ c.name }}</span><button class="plain small" :disabled="busy" @click="send('rank-again', { title: c.id })">Rank it again</button></li></ol>
+          <p v-if="p.settled < p.total" class="muted small">Dimmed places are a best guess.</p>
+        </section>
+      </template>
+      <header v-else><h1>Nothing to rank yet</h1><p class="muted">Star some {{ kind === 'film' ? 'films' : 'series' }} first. <NuxtLink to="/swipe">Swipe</NuxtLink></p></header>
     </template>
   </main>
 </template>
@@ -45,6 +60,7 @@ a { color: var(--gold); }
 .three button { display: grid; gap: .35rem; align-content: start; padding: .4rem .4rem .8rem; border-radius: 14px; text-align: left; background: var(--panel); min-width: 0; line-height: 1.25; }
 .three button:hover { border-color: var(--gold); }
 .undo { justify-self: center; }
+.next { justify-self: start; }
 ol { list-style: none; margin: 0; padding: 0; }
 li { border-bottom: 1px solid var(--line); flex-wrap: nowrap; }
 li b { display: inline-block; width: 1.8rem; color: var(--gold); }

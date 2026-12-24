@@ -45,6 +45,16 @@ test('facts reach through a title that has gone; ranking again keeps them', () =
   assert.deepEqual(rank([3, 1], facts, 2).order, [1, 3])
   assert.deepEqual(bridge(facts, 2), [[1, 3]])
 })
+test('one new favourite against a settled top five takes two or three picks, and a pick for another type counts too', () => {
+  for (let i = 0; i < 200; i++) {
+    const pool = shuffled(20); const facts: Fact[] = []; answer(pool.slice(1), facts, id => id)
+    const { r, picks } = answer([...pool.slice(1), pool[0]!], facts, id => id)
+    assert.ok(picks <= 3, `${picks} picks`); assert.deepEqual(r.order.slice(0, 5), [20, 19, 18, 17, 16])
+  }
+  const db = world(); run(db, "UPDATE titles SET style = 'anime' WHERE id IN (1, 2)"); star(db, 'casey', 1, 2, 3, 4)
+  L.pick(db, 'casey', 3, [4])                                        // live action, while anime has an open question as well
+  assert.deepEqual(L.rankings(db, 'casey', 'film').map(f => !!f.r.ask), [true, false])
+})
 test('scores: top 1, new 0.5, single favourite 1', () => {
   const s = scores(rank([1, 2, 3], [[1, 2]], 5))
   assert.equal(s.get(1), 1); assert.equal(s.get(2), 0.5); assert.equal(s.get(3), 0.5)
@@ -221,6 +231,18 @@ test('films in two: anime and live action, each with its own top five and rankin
   L.voteFilm(db, 'us', 'connie', 3, true); L.setTakes(db, 'us', 'film', ['anime'])
   assert.throws(() => L.voteFilm(db, 'us', 'connie', 4, true), refused(409))
   assert.deepEqual(L.cards(db, 'casey', 'mine', 'film', 'live').cards.map(c => c.id), [3, 4])
+})
+test('a series that keeps losing the vote sinks in that list, and only there', () => {
+  const db = world(); star(db, 'casey', 11, 12, 13, 14); L.setCurrent(db, 'us', 'casey', 20)
+  while (L.toPick(db, 'casey', 'series')) { const { r } = L.toPick(db, 'casey', 'series')!; const w = Math.min(...r.ask!); L.pick(db, 'casey', w, r.ask!.filter(i => i !== w)) }
+  assert.deepEqual(L.groupOrder(db, 'us', 'series'), [11, 12, 13, 14])
+  L.confirm(db, 'us', 'casey', 12)                                    // 11 lost: 1 x 0.8 is still ahead of 13
+  assert.deepEqual(L.groupOrder(db, 'us', 'series', 'anime').filter(i => i !== 12), [11, 13, 14])
+  L.confirm(db, 'us', 'casey', L.choiceOf(db, 'us', 'anime')!.options.find(o => o !== 11)!)
+  run(db, "INSERT INTO declines VALUES ('us', 11, 1) ON CONFLICT DO UPDATE SET count = 7")
+  assert.equal(L.groupOrder(db, 'us', 'series').at(-1), 11)
+  assert.equal(L.groupOrder(db, 'office', 'series')[0], 11)            // another group, and casey's own order, are untouched
+  assert.equal(L.rankingOf(db, 'casey', 'series').order[0], 11)
 })
 test('done with it leaves Up Next; rewatch stays out of the deck', () => {
   const db = world(); star(db, 'casey', 1); L.swipe(db, 'casey', 1, 'mine', 'up')

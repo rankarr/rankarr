@@ -10,6 +10,7 @@ const DAY = 86_400_000
 export const SKIP_DAYS = 3
 export const NOES = 3
 export const TOP = 5
+export const DECLINED = 0.8   // what is left of a series' score in a list after each time it is declined there
 const ids = (rows: any[]) => rows.map(r => r.id as number)
 
 // ---------------------------------------------------------------- people and lists
@@ -117,8 +118,8 @@ export const toPick = (db: DB, who: string, kind: Kind) => rankings(db, who, kin
 export function pick(db: DB, who: string, winner: number, losers: number[]) {
   tx(db, () => {
     const kind = title(db, winner).kind as Kind
-    const ask = toPick(db, who, kind)?.r.ask
     const shown = [winner, ...losers]
+    const ask = rankings(db, who, kind).find(f => f.r.ask?.includes(winner))?.r.ask
     // Only the question that was asked: a double tap or an old page can't add a contradiction.
     if (!ask || ask.length !== shown.length || new Set(shown).size !== shown.length || !shown.every(i => ask.includes(i)))
       throw new Refused('That choice is out of date.', 409)
@@ -228,6 +229,7 @@ export function groupOrder(db: DB, list: string, kind: Kind, part?: Part): numbe
   const total = new Map<number, number>()
   const takes = part ? stylesOf(kind, part) : takesOf(db, list, kind)
   for (const who of m) for (const [id, s] of scores(rankingOf(db, who, kind, takes))) total.set(id, (total.get(id) ?? 0) + s)
+  for (const d of all(db, 'SELECT title, count FROM declines WHERE list = ?', list)) if (total.has(d.title)) total.set(d.title, total.get(d.title)! * DECLINED ** d.count)
   const skipped = new Set(ids(all(db, 'SELECT title AS id FROM skips WHERE list = ? AND until > ?', list, Date.now())))
   const rows = [...total].filter(([id]) => !skipped.has(id)).filter(([id]) => {
     const by = new Set(seenBy(db, id))
@@ -273,10 +275,15 @@ function endRound(db: DB, list: string, id: number, what: string) {
   record(db, list, id, what, { votes })
   run(db, 'DELETE FROM votes WHERE list = ? AND title = ?', list, id)
 }
+// A series that keeps losing sinks in that list by itself (owner, 2026-12-24). Nobody's own ranking changes.
+function decline(db: DB, list: string, id: number) {
+  run(db, 'INSERT INTO declines VALUES (?, ?, 1) ON CONFLICT(list, title) DO UPDATE SET count = count + 1', list, id)
+}
 export function skip(db: DB, list: string, who: string, id: number) {
   tx(db, () => {
     mustDecide(db, list, who)
     if (title(db, id).kind === 'film') endRound(db, list, id, 'skipped')
+    else decline(db, list, id)
     run(db, 'INSERT OR REPLACE INTO skips VALUES (?, ?, ?)', list, id, Date.now() + SKIP_DAYS * DAY)
     // One of the two series up for the vote: the next best takes its place, votes for the other stay.
     run(db, 'DELETE FROM choice_votes WHERE list = ? AND title = ?', list, id)
@@ -376,6 +383,8 @@ export function confirm(db: DB, list: string, who: string, id: number) {
     const now = Date.now()
     run(db, 'INSERT INTO queue VALUES (?, ?, ?, ?, ?)', list, style, c.slot, id, now)
     for (const p of membersOf(db, list)) if (starred(db, p, id)) run(db, 'INSERT OR REPLACE INTO wins VALUES (?, ?, ?, ?)', list, style, p, now)
+    for (const o of c.options) if (o !== id) decline(db, list, o)
+    run(db, 'DELETE FROM declines WHERE list = ? AND title = ?', list, id)
     record(db, list, id, 'voted in', { turn: c.turn, options: c.options, votes: c.votes })
     run(db, 'DELETE FROM choices WHERE list = ? AND style = ?', list, style)
     run(db, 'DELETE FROM choice_votes WHERE list = ? AND style = ?', list, style)

@@ -111,8 +111,6 @@ watch([deck, kind, part], () => { localStorage.setItem('deck-kind', kind.value);
 .page { gap: .8rem; justify-items: stretch; }
 .kinds { flex-wrap: nowrap; gap: .5rem; } .count { white-space: nowrap; }
 .kinds select { flex: 1; min-width: 0; max-width: 12rem; border-radius: 999px; font-weight: 600; text-overflow: ellipsis; padding: .4rem .7rem; }
-.switch { display: flex; border: 1px solid var(--line); border-radius: 999px; }
-.switch button { border: 0; background: none; color: var(--muted); padding: .4rem .85rem; } .switch [aria-selected="true"] { background: var(--raised); color: var(--text); }
 .deck { position: relative; width: min(100%, calc((100dvh - 21rem) * .667)); min-width: 170px; aspect-ratio: 2 / 3; margin: 0 auto; }
 article { position: absolute; inset: 0; border-radius: 18px; overflow: hidden; touch-action: none; user-select: none; cursor: grab; background: var(--panel); }
 article.under { transform: scale(.95) translateY(12px); filter: brightness(.5); }

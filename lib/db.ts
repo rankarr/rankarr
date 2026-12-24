@@ -81,6 +81,9 @@ CREATE TABLE IF NOT EXISTS votes (  -- yes or no to a film on a list's top 5
 CREATE TABLE IF NOT EXISTS noes (
   person TEXT NOT NULL, title INTEGER NOT NULL, count INTEGER NOT NULL, PRIMARY KEY (person, title)
 );
+CREATE TABLE IF NOT EXISTS declines (  -- how often a series lost a list's vote or was swapped out of it
+  list TEXT NOT NULL, title INTEGER NOT NULL, count INTEGER NOT NULL, PRIMARY KEY (list, title)
+);
 CREATE TABLE IF NOT EXISTS skips (
   list TEXT NOT NULL, title INTEGER NOT NULL, until INTEGER NOT NULL, PRIMARY KEY (list, title)
 );

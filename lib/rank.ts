@@ -7,6 +7,7 @@ export interface Ranking {
   settled: number      // how many places from the top are certain
   unplaced: number[]   // never picked for or against yet
   ask: number[] | null // the next titles to choose from, or null when the top `want` is settled
+  placing: number | null // the new favourite that question finds a place for, once there is a full top to place it in
 }
 
 export function belowOf(facts: Fact[]): (id: number) => Set<number> {
@@ -27,6 +28,26 @@ export function belowOf(facts: Fact[]): (id: number) => Set<number> {
 
 export function rank(pool: number[], facts: Fact[], want = 5): Ranking {
   const below = belowOf(facts)
+  const r = plain(pool, facts, want, below)
+  // A new favourite against a settled top: ask about the middle place first and halve what is left, two or three
+  // picks instead of one for every place. Set aside what is least known (two at most) and see if the rest is settled.
+  let rest = pool
+  let without = r
+  for (let n = 0; n < 2 && without.ask; n++) {
+    const known = (id: number) => below(id).size + rest.filter(o => below(o).has(id)).length
+    const id = [...without.ask].sort((a, b) => known(a) - known(b) || rest.indexOf(b) - rest.indexOf(a))[0]!
+    rest = rest.filter(o => o !== id)
+    without = plain(rest, facts, want, below)
+    if (without.ask || without.settled < want) continue
+    const top = without.order.slice(0, want)
+    const from = top.findLastIndex(t => below(t).has(id)) + 1   // everything before this is known to beat it
+    const beats = top.findIndex(t => below(id).has(t))
+    const to = beats < 0 ? want : beats                          // and it is known to beat everything from here
+    if (from < to) return { ...r, ask: [top[(from + to) >> 1]!, id], placing: id }
+  }
+  return r
+}
+function plain(pool: number[], facts: Fact[], want: number, below: (id: number) => Set<number>): Ranking {
   const inPool = new Set(pool)
   const unplaced = pool.length > 1
     ? pool.filter(id => !facts.some(([w, l]) => w === id || l === id))
@@ -48,7 +69,7 @@ export function rank(pool: number[], facts: Fact[], want = 5): Ranking {
   for (const id of pool) for (const b of below(id)) if (inPool.has(b)) above.set(b, above.get(b)! + 1)
   const rest = [...left].sort((a, b) =>
     above.get(a)! - above.get(b)! || below(b).size - below(a).size || pool.indexOf(a) - pool.indexOf(b))
-  return { order: [...top, ...rest], settled: top.length, unplaced, ask }
+  return { order: [...top, ...rest], settled: top.length, unplaced, ask, placing: null }
 }
 
 // 1 for the top down towards 0 for the last; a new favourite counts as the middle until it is placed.
