@@ -76,6 +76,20 @@ await step('films: everyone votes, the others see it live, only casey decides', 
   await casey.waitForFunction(t => document.querySelector('[data-films=live] li.film h3')?.textContent !== t, name)
   assert.equal(await casey.locator('[data-films=live] li.film').count(), 5)
 })
+await step('a favourite turned down three times asks for a review', async () => {
+  const live = p => p.locator('[data-films=live] li.film')
+  await alice.reload(); await live(alice).first().waitFor()   // without the film that was just skipped
+  const name = (await alice.locator('[data-films=live] li.film', { hasText: 'Alice' }).first().locator('h3').innerText()).replace(/^\d+\. /, '')
+  for (let i = 0; i < 3; i++) {
+    await casey.getByRole('tab', { name: 'Office' }).click(); const mine = live(alice).filter({ hasText: name }); await mine.waitFor({ timeout: 9000 })
+    const no = mine.getByRole('button', { name: 'No', exact: true }); if (await no.getAttribute('aria-pressed') !== 'true') await no.click(); await mine.getByText('No: Alice').waitFor()
+    const his = live(casey).filter({ hasText: name }); await his.getByText('No: Alice').waitFor({ timeout: 9000 })
+    await his.getByRole('button', { name: 'Watch this' }).click(); await casey.getByRole('button', { name: 'Clear' }).click(); await his.getByText('No: Alice').waitFor({ state: 'detached' })
+    await mine.getByText('No: Alice').waitFor({ state: 'detached', timeout: 9000 })   // her phone has seen the round end
+  }
+  await nav(alice, 'Pick'); await alice.getByText(`Still want to watch ${name}?`).waitFor(); await alice.waitForTimeout(300); await shot(alice, 'review')
+  await alice.getByRole('button', { name: 'Leave it low' }).click(); await alice.getByText('Still want to watch').waitFor({ state: 'detached' }); await nav(alice, 'Tonight')
+})
 await step('the series queue: current by hand, vote, strong no, confirm, then the third', async () => {
   const c = casey.locator('[data-style=anime]'); const a = alice.locator('[data-style=anime]')
   await a.getByText('Casey still has to enter').waitFor()

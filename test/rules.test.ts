@@ -122,15 +122,26 @@ test('everyone votes, only the owner skips or chooses, and the next film comes u
   const after = L.view(db, 'office', 'casey').films[1]!.top.map(f => f.id)
   assert.equal(after.length, 5); assert.ok(!after.includes(top[0]!))
 })
-test('three noes to a favourite and it is ranked again', () => {
-  const db = world(); star(db, 'alice', 1, 2, 3)
-  const ask = L.rankingOf(db, 'alice', 'film').ask!
-  L.pick(db, 'alice', ask[0]!, ask.slice(1))
+const rankAll = (db: any, who: string, kind: 'film' | 'series') => {   // likes the lowest number best
+  for (let r = L.toPick(db, who, kind); r; r = L.toPick(db, who, kind)) { const w = Math.min(...r.r.ask!); L.pick(db, who, w, r.r.ask!.filter(i => i !== w)) }
+}
+test('the third no to a favourite film drops it below that person\'s top five, and nobody else\'s', () => {
+  const db = world(); star(db, 'alice', 1, 2, 3, 4, 5, 6, 7); star(db, 'connie', 1, 2); rankAll(db, 'alice', 'film'); rankAll(db, 'connie', 'film')
+  const order = (who: string) => L.rankingOf(db, who, 'film').order
   for (let i = 0; i < 3; i++) {
-    assert.ok(!L.rankingOf(db, 'alice', 'film').unplaced.includes(ask[0]!))
-    L.voteFilm(db, 'office', 'alice', ask[0]!, false); L.skip(db, 'office', 'casey', ask[0]!); run(db, 'DELETE FROM skips')
+    assert.equal(order('alice')[0], 1)                                // one and two noes change nothing
+    L.voteFilm(db, 'office', 'alice', 1, false); L.voteFilm(db, 'office', 'casey', 1, false); L.skip(db, 'office', 'casey', 1); run(db, 'DELETE FROM skips')
   }
-  assert.ok(L.rankingOf(db, 'alice', 'film').unplaced.includes(ask[0]!))
+  assert.deepEqual(order('alice').slice(0, 4), [2, 3, 4, 5]); assert.ok(order('alice').indexOf(1) >= 5)
+  rankAll(db, 'alice', 'film'); assert.ok(order('alice').indexOf(1) >= 5)   // at most place 5 is asked about, never the one that dropped
+  assert.deepEqual(order('connie'), [1, 2])
+  assert.equal(all(db, "SELECT * FROM noes").length, 0)               // casey never starred it: his no counts for nothing
+  assert.deepEqual([L.reviewsOf(db, 'alice'), L.reviewsOf(db, 'connie')], [[1], []])
+  L.review(db, 'alice', 1, 'want'); assert.ok(L.toPick(db, 'alice', 'film')!.r.ask!.includes(1)); assert.deepEqual(L.reviewsOf(db, 'alice'), [])
+  assert.throws(() => L.review(db, 'alice', 1, 'low'), refused(409))
+  run(db, "INSERT INTO reviews VALUES ('alice', 1, 0)"); L.review(db, 'alice', 1, 'remove'); assert.ok(!order('alice').includes(1))
+  assert.ok(!L.cards(db, 'alice', 'new', 'film').cards.some(c => c.id === 1))   // and it isn't offered again
+  L.undo(db, 'alice'); assert.ok(order('alice').includes(1))
 })
 test('the queue: current by hand, then a vote for next, then for the third; turns rotate', () => {
   const db = world(); star(db, 'casey', 11, 12, 13); star(db, 'connie', 14, 15); star(db, 'alice', 16)
@@ -232,17 +243,20 @@ test('films in two: anime and live action, each with its own top five and rankin
   assert.throws(() => L.voteFilm(db, 'us', 'connie', 4, true), refused(409))
   assert.deepEqual(L.cards(db, 'casey', 'mine', 'film', 'live').cards.map(c => c.id), [3, 4])
 })
-test('a series that keeps losing the vote sinks in that list, and only there', () => {
-  const db = world(); star(db, 'casey', 11, 12, 13, 14); L.setCurrent(db, 'us', 'casey', 20)
-  while (L.toPick(db, 'casey', 'series')) { const { r } = L.toPick(db, 'casey', 'series')!; const w = Math.min(...r.ask!); L.pick(db, 'casey', w, r.ask!.filter(i => i !== w)) }
-  assert.deepEqual(L.groupOrder(db, 'us', 'series'), [11, 12, 13, 14])
-  L.confirm(db, 'us', 'casey', 12)                                    // 11 lost: 1 x 0.8 is still ahead of 13
-  assert.deepEqual(L.groupOrder(db, 'us', 'series', 'anime').filter(i => i !== 12), [11, 13, 14])
-  L.confirm(db, 'us', 'casey', L.choiceOf(db, 'us', 'anime')!.options.find(o => o !== 11)!)
-  run(db, "INSERT INTO declines VALUES ('us', 11, 1) ON CONFLICT DO UPDATE SET count = 7")
-  assert.equal(L.groupOrder(db, 'us', 'series').at(-1), 11)
-  assert.equal(L.groupOrder(db, 'office', 'series')[0], 11)            // another group, and casey's own order, are untouched
-  assert.equal(L.rankingOf(db, 'casey', 'series').order[0], 11)
+test('a series: voting for the other one three times drops your favourite, only for those who starred it', () => {
+  const db = world(); star(db, 'casey', 11, 12, 13, 14); star(db, 'connie', 11); rankAll(db, 'casey', 'series')
+  const noes = () => all(db, 'SELECT person, title, count FROM noes').map(d => Object.values(d))
+  L.setCurrent(db, 'office', 'casey', 20)
+  for (let i = 0; i < 3; i++) {
+    assert.equal(L.rankingOf(db, 'casey', 'series').order[0], 11)
+    const other = L.choiceOf(db, 'office', 'anime')!.options.find(o => o !== 11)!
+    L.voteSeries(db, 'office', 'casey', other, null); L.voteSeries(db, 'office', 'alice', other, 11)
+    L.voteSeries(db, 'office', 'connie', 11, null); L.confirm(db, 'office', 'casey', other)
+    if (i < 2) assert.deepEqual(noes(), [['casey', 11, i + 1]])       // not alice (never starred it), not connie (still wants it)
+    run(db, 'DELETE FROM queue WHERE slot > 0')
+  }
+  assert.deepEqual([noes(), L.rankingOf(db, 'casey', 'series').order.at(-1), L.rankingOf(db, 'connie', 'series').order], [[], 11, [11]])
+  L.skip(db, 'office', 'casey', L.choiceOf(db, 'office', 'anime')!.options[0]!); assert.deepEqual(noes(), [])   // swapped out: nobody said no
 })
 test('done with it leaves Up Next; rewatch stays out of the deck', () => {
   const db = world(); star(db, 'casey', 1); L.swipe(db, 'casey', 1, 'mine', 'up')

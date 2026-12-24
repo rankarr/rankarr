@@ -8,7 +8,7 @@ export interface PickPart { part: PartName, lists: string[], settled: number, to
 export type Queue = ListView['queues'][number]
 export interface Me {
   id: string, name: string, admin: number, lists: { id: string, name: string }[],
-  pick: Record<Kind, boolean>,
+  reviews: number, pick: Record<Kind, boolean>,
   failed: { id: number, kind: string, name: string }[], synced: number
 }
 

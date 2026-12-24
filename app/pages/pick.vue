@@ -6,6 +6,10 @@ const part = ref<PartName | ''>('')
 const p = computed(() => all.value?.find(x => x.part === part.value))
 const next = computed(() => all.value?.find(x => x.ask && x.part !== part.value))
 const busy = ref(false)
+const reviews = ref<Card[]>([])
+const loadReviews = async () => { reviews.value = await api<Card[]>('review') }
+loadReviews().catch(e => say(e.message))
+const answer = async (c: Card, how: 'want' | 'low' | 'remove', done: string) => { await send('review', { title: c.id, answer: how }, done); await loadReviews().catch(e => say(e.message)) }
 async function load() {
   const k = kind.value; const got = await api<PickPart[]>(`pick?kind=${k}`)
   if (k !== kind.value) return
@@ -23,6 +27,18 @@ watch(kind, () => { all.value = null; part.value = ''; load().catch(e => say(e.m
 
 <template>
   <main class="page">
+    <section v-for="c in reviews" :key="c.id" class="panel review">
+      <PosterImg :c="c" />
+      <div class="stack">
+        <h2>Still want to watch {{ c.name }}?</h2>
+        <p class="muted small">It's one of your favourites, but you turned it down three times. It has dropped below your top 5.</p>
+        <div class="row">
+          <button class="main" :disabled="busy" @click="answer(c, 'want', `${c.name} gets its place again`)">Yes, rank it again</button>
+          <button :disabled="busy" @click="answer(c, 'low', `${c.name} stays low`)">Leave it low</button>
+          <button class="plain" :disabled="busy" @click="answer(c, 'remove', `${c.name} is no longer a favourite`)">Not any more</button>
+        </div>
+      </div>
+    </section>
     <div class="tabs" role="tablist" aria-label="Films or series">
       <button role="tab" :aria-selected="kind === 'film'" @click="kind = 'film'">Films</button>
       <button role="tab" :aria-selected="kind === 'series'" @click="kind = 'series'">Series</button>
@@ -59,6 +75,7 @@ a { color: var(--gold); }
 .three.pair { grid-template-columns: repeat(2, 1fr); }
 .three button { display: grid; gap: .35rem; align-content: start; padding: .4rem .4rem .8rem; border-radius: 14px; text-align: left; background: var(--panel); min-width: 0; line-height: 1.25; }
 .three button:hover { border-color: var(--gold); }
+.review { display: grid; grid-template-columns: 90px 1fr; gap: 1rem; align-items: start; border: 1px solid #6b5220; }
 .undo { justify-self: center; }
 .next { justify-self: start; }
 ol { list-style: none; margin: 0; padding: 0; }

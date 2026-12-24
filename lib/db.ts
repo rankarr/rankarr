@@ -78,11 +78,12 @@ CREATE TABLE IF NOT EXISTS votes (  -- yes or no to a film on a list's top 5
   list TEXT NOT NULL, title INTEGER NOT NULL, person TEXT NOT NULL, yes INTEGER NOT NULL, at INTEGER NOT NULL,
   PRIMARY KEY (list, title, person)
 );
-CREATE TABLE IF NOT EXISTS noes (
+CREATE TABLE IF NOT EXISTS noes (   -- how often someone turned down their own favourite; the third time it drops
   person TEXT NOT NULL, title INTEGER NOT NULL, count INTEGER NOT NULL, PRIMARY KEY (person, title)
 );
-CREATE TABLE IF NOT EXISTS declines (  -- how often a series lost a list's vote or was swapped out of it
-  list TEXT NOT NULL, title INTEGER NOT NULL, count INTEGER NOT NULL, PRIMARY KEY (list, title)
+DROP TABLE IF EXISTS declines;      -- an hour's first try, 2026-12-24
+CREATE TABLE IF NOT EXISTS reviews (  -- favourites that dropped that way: does this person still want to watch it?
+  person TEXT NOT NULL, title INTEGER NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (person, title)
 );
 CREATE TABLE IF NOT EXISTS skips (
   list TEXT NOT NULL, title INTEGER NOT NULL, until INTEGER NOT NULL, PRIMARY KEY (list, title)

@@ -10,7 +10,6 @@ const DAY = 86_400_000
 export const SKIP_DAYS = 3
 export const NOES = 3
 export const TOP = 5
-export const DECLINED = 0.8   // what is left of a series' score in a list after each time it is declined there
 const ids = (rows: any[]) => rows.map(r => r.id as number)
 
 // ---------------------------------------------------------------- people and lists
@@ -229,7 +228,6 @@ export function groupOrder(db: DB, list: string, kind: Kind, part?: Part): numbe
   const total = new Map<number, number>()
   const takes = part ? stylesOf(kind, part) : takesOf(db, list, kind)
   for (const who of m) for (const [id, s] of scores(rankingOf(db, who, kind, takes))) total.set(id, (total.get(id) ?? 0) + s)
-  for (const d of all(db, 'SELECT title, count FROM declines WHERE list = ?', list)) if (total.has(d.title)) total.set(d.title, total.get(d.title)! * DECLINED ** d.count)
   const skipped = new Set(ids(all(db, 'SELECT title AS id FROM skips WHERE list = ? AND until > ?', list, Date.now())))
   const rows = [...total].filter(([id]) => !skipped.has(id)).filter(([id]) => {
     const by = new Set(seenBy(db, id))
@@ -264,26 +262,43 @@ export function voteFilm(db: DB, list: string, who: string, id: number, yes: boo
     run(db, 'INSERT OR REPLACE INTO votes VALUES (?, ?, ?, ?, ?)', list, id, who, yes ? 1 : 0, Date.now())
   })
 }
+// Someone says no to a title when it is time to watch it. If it is a favourite of theirs, the third no drops it below their
+// top 5 and puts it up for review: do they still want to watch it? (owner, 2026-12-24). Only in their own ranking.
+function turnDown(db: DB, who: string, id: number) {
+  if (!starred(db, who, id)) return
+  const n = (one(db, 'SELECT count FROM noes WHERE person = ? AND title = ?', who, id)?.count ?? 0) + 1
+  if (n < NOES) return run(db, 'INSERT OR REPLACE INTO noes VALUES (?, ?, ?)', who, id, n)
+  run(db, 'DELETE FROM noes WHERE person = ? AND title = ?', who, id)
+  const t = title(db, id)
+  const part = PARTS[t.kind as Kind].find(p => p.styles.includes(t.style))
+  const others = rankingOf(db, who, t.kind, part?.styles).order.filter(o => o !== id).slice(0, TOP)
+  dropFacts(db, who, id)
+  if (others.length) run(db, 'INSERT INTO facts (person, winner, loser, at) VALUES (?, ?, ?, ?)', who, others.at(-1)!, id, Date.now())
+  run(db, 'INSERT OR REPLACE INTO reviews VALUES (?, ?, ?)', who, id, Date.now())
+}
+export const reviewsOf = (db: DB, who: string) => ids(all(db, `SELECT r.title AS id FROM reviews r JOIN stars s ON s.person = r.person AND s.title = r.title
+  WHERE r.person = ? ORDER BY r.at`, who))
+// want: its place is asked again; low: it stays where it dropped to; remove: no longer a favourite.
+export function review(db: DB, who: string, id: number, answer: 'want' | 'low' | 'remove') {
+  tx(db, () => {
+    if (!run(db, 'DELETE FROM reviews WHERE person = ? AND title = ?', who, id).changes) throw new Refused('That was already answered.', 409)
+    const ops: Op[] = []
+    if (answer === 'want') dropFacts(db, who, id, ops)
+    if (answer === 'remove') { setStar(db, who, id, false, ops); setDeck(db, who, id, 'leave', ops) }
+    if (ops.length) saveUndo(db, who, title(db, id).name, ops)
+  })
+}
 // A film's round of votes ends when it is skipped or chosen. A no counts then, once.
 function endRound(db: DB, list: string, id: number, what: string) {
   const votes = all(db, 'SELECT person, yes FROM votes WHERE list = ? AND title = ?', list, id)
-  for (const v of votes) if (!v.yes && starred(db, v.person, id)) {
-    const n = (one(db, 'SELECT count FROM noes WHERE person = ? AND title = ?', v.person, id)?.count ?? 0) + 1
-    if (n >= NOES) { dropFacts(db, v.person, id); run(db, 'DELETE FROM noes WHERE person = ? AND title = ?', v.person, id) }
-    else run(db, 'INSERT OR REPLACE INTO noes VALUES (?, ?, ?)', v.person, id, n)
-  }
+  for (const v of votes) if (!v.yes) turnDown(db, v.person, id)
   record(db, list, id, what, { votes })
   run(db, 'DELETE FROM votes WHERE list = ? AND title = ?', list, id)
-}
-// A series that keeps losing sinks in that list by itself (owner, 2026-12-24). Nobody's own ranking changes.
-function decline(db: DB, list: string, id: number) {
-  run(db, 'INSERT INTO declines VALUES (?, ?, 1) ON CONFLICT(list, title) DO UPDATE SET count = count + 1', list, id)
 }
 export function skip(db: DB, list: string, who: string, id: number) {
   tx(db, () => {
     mustDecide(db, list, who)
     if (title(db, id).kind === 'film') endRound(db, list, id, 'skipped')
-    else decline(db, list, id)
     run(db, 'INSERT OR REPLACE INTO skips VALUES (?, ?, ?)', list, id, Date.now() + SKIP_DAYS * DAY)
     // One of the two series up for the vote: the next best takes its place, votes for the other stay.
     run(db, 'DELETE FROM choice_votes WHERE list = ? AND title = ?', list, id)
@@ -383,8 +398,9 @@ export function confirm(db: DB, list: string, who: string, id: number) {
     const now = Date.now()
     run(db, 'INSERT INTO queue VALUES (?, ?, ?, ?, ?)', list, style, c.slot, id, now)
     for (const p of membersOf(db, list)) if (starred(db, p, id)) run(db, 'INSERT OR REPLACE INTO wins VALUES (?, ?, ?, ?)', list, style, p, now)
-    for (const o of c.options) if (o !== id) decline(db, list, o)
-    run(db, 'DELETE FROM declines WHERE list = ? AND title = ?', list, id)
+    // Voting for this one is a no to the other.
+    const chose = membersOf(db, list).length === 1 ? [who] : c.votes.filter(v => v.title === id).map(v => v.person)
+    for (const o of c.options) if (o !== id) for (const p of chose) turnDown(db, p, o)
     record(db, list, id, 'voted in', { turn: c.turn, options: c.options, votes: c.votes })
     run(db, 'DELETE FROM choices WHERE list = ? AND style = ?', list, style)
     run(db, 'DELETE FROM choice_votes WHERE list = ? AND style = ?', list, style)
