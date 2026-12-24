@@ -94,6 +94,20 @@ function markSeen(db: DB, who: string, id: number, ops?: Op[]) {
   ops?.push({ t: 'seen', title: id, watched: was?.watched ?? null, total: was?.total ?? null, ref })
 }
 
+// Takes back a "Seen it" that was given in Up Next, whenever that was. A mark from Jellyfin itself is Jellyfin's.
+const marked = (db: DB, who: string, id: number) => {
+  const t = one(db, "SELECT id, kind FROM tasks WHERE person = ? AND title = ? AND kind IN ('seen', 'unseen') ORDER BY id DESC LIMIT 1", who, id)
+  return t?.kind === 'seen' ? t.id as number : null
+}
+function unmark(db: DB, who: string, id: number) {
+  const ref = marked(db, who, id)
+  if (ref === null) throw new Refused('Jellyfin says you have watched it. Take the mark off there.', 409)
+  const was = all(db, 'SELECT ops FROM undo WHERE person = ? ORDER BY id DESC', who).flatMap(u => JSON.parse(u.ops) as Op[]).find(o => o.t === 'seen' && o.ref === ref)
+  if (was?.t === 'seen' && was.watched !== null) run(db, 'INSERT OR REPLACE INTO seen VALUES (?, ?, ?, ?, ?)', who, id, was.watched, was.total, Date.now())
+  else run(db, 'DELETE FROM seen WHERE person = ? AND title = ?', who, id)
+  task(db, 'unseen', who, id, ref)
+}
+
 // ---------------------------------------------------------------- one person's ranking
 const factsOf = (db: DB, who: string) =>
   all(db, 'SELECT winner, loser FROM facts WHERE person = ? ORDER BY id', who).map((f): Fact => [f.winner, f.loser])
@@ -132,7 +146,8 @@ function splits(db: DB, who: string, kind: Kind, only: Style[] = [...STYLES]) {
   return { pool, backlog: [...new Set(s.flatMap(x => x.backlog))].filter(id => !pool.includes(id)) }
 }
 const rankPool = (db: DB, who: string, pool: number[]): Ranking => rank(pool, factsOf(db, who), TOP,
-  new Set(all(db, 'SELECT a, b FROM laters WHERE person = ? AND until > ?', who, Date.now()).map(r => pairKey(r.a, r.b))))
+  new Set(all(db, 'SELECT a, b FROM laters WHERE person = ? AND until > ?', who, Date.now()).map(r => pairKey(r.a, r.b))),
+  Number(one(db, 'SELECT value FROM meta WHERE key = ?', `rank-first ${who}`)?.value ?? 0) || undefined)
 export function rankingOf(db: DB, who: string, kind: Kind, only?: Style[]): Ranking {
   return rankPool(db, who, splits(db, who, kind, only).pool)
 }
@@ -229,12 +244,16 @@ function dropFacts(db: DB, who: string, id: number, ops?: Op[]) {
 // For one in the backlog this is "Rank it now".
 export function rankAgain(db: DB, who: string, id: number) {
   tx(db, () => {
-    const t = title(db, id)
-    if (!favourites(db, who, t.kind, partOf(t)).includes(id)) throw new Refused('That is not one of your favourites any more.', 409)
     const ops: Op[] = []
-    bring(db, who, t.kind, partOf(t), [id], 'in', ops)
+    rankNow(db, who, id, ops)
     saveUndo(db, who, 'ranking it again', ops)
   })
+}
+function rankNow(db: DB, who: string, id: number, ops: Op[]) {
+  const t = title(db, id)
+  if (!favourites(db, who, t.kind, partOf(t)).includes(id)) throw new Refused('Everybody you watch this kind with has seen it, or none of your groups watches this kind.', 409)
+  bring(db, who, t.kind, partOf(t), [id], 'in', ops)
+  run(db, 'INSERT OR REPLACE INTO meta VALUES (?, ?)', `rank-first ${who}`, String(id))
 }
 
 // ---------------------------------------------------------------- swiping
@@ -265,10 +284,7 @@ export function swipe(db: DB, who: string, id: number, deck: Deck, way: 'left' |
     const ops: Op[] = []
     if (deck === 'watched') {
       if (way === 'up') {
-        if (!Number.isInteger(score) || score! < 1 || score! > 10) throw new Refused('A rating is 1 to 10.')
-        const was = one(db, 'SELECT score FROM ratings WHERE person = ? AND title = ?', who, id)?.score ?? null
-        run(db, 'INSERT OR REPLACE INTO ratings VALUES (?, ?, ?, ?)', who, id, score, Date.now())
-        ops.push({ t: 'rating', title: id, score: was })
+        rate(db, who, id, score, ops)
       } else setDeck(db, who, id, way === 'left' ? 'done' : 'rewatch', ops)
     } else if (way === 'up') markSeen(db, who, id, ops)
     else if (deck === 'mine') {
@@ -283,6 +299,65 @@ export function swipe(db: DB, who: string, id: number, deck: Deck, way: 'left' |
 export function startAgain(db: DB, who: string, deck: Deck, kind: Kind, part: Part | null = null) {
   run(db, `DELETE FROM deck WHERE person = ? AND choice = ? AND title IN (SELECT id FROM titles WHERE kind = ? AND ${part ? `style IN (${quoted(kind, part)})` : '1'})`,
     who, deck === 'mine' ? 'keep' : deck === 'new' ? 'leave' : '', kind)
+}
+
+// ---------------------------------------------------------------- one title by hand, from Browse or a vote
+export const ACTS = ['star', 'unstar', 'rank', 'seen', 'unseen', 'rewatch', 'done', 'shelf', 'rate'] as const
+export function act(db: DB, who: string, id: number, what: typeof ACTS[number], score?: unknown) {
+  tx(db, () => {
+    const t = title(db, id)
+    const ops: Op[] = []
+    const choice = one(db, 'SELECT choice FROM deck WHERE person = ? AND title = ?', who, id)?.choice
+    const hasSeen = seenBy(db, id).includes(who)
+    const favourite = () => { setStar(db, who, id, true, ops); if (choice !== 'rewatch') setDeck(db, who, id, 'keep', ops) }
+    if (what === 'star') favourite()
+    else if (what === 'unstar') { setStar(db, who, id, false, ops); if (!hasSeen) setDeck(db, who, id, 'leave', ops) }
+    else if (what === 'rank') { if (!starred(db, who, id) || choice === 'done') favourite(); rankNow(db, who, id, ops) }
+    else if (what === 'seen') { if (!hasSeen) markSeen(db, who, id, ops) }
+    else if (what === 'unseen') { unmark(db, who, id); if (choice === 'done' || choice === 'rewatch') setDeck(db, who, id, null); return }
+    else if (!hasSeen) throw new Refused('That is for something you have watched.', 409)
+    else if (what === 'rate') rate(db, who, id, score, ops)
+    else setDeck(db, who, id, what === 'shelf' ? null : what, ops)
+    if (ops.length) saveUndo(db, who, t.name, ops)
+  })
+}
+function rate(db: DB, who: string, id: number, score: unknown, ops: Op[]) {
+  if (!Number.isInteger(score) || (score as number) < 1 || (score as number) > 10) throw new Refused('A rating is 1 to 10.')
+  const was = one(db, 'SELECT score FROM ratings WHERE person = ? AND title = ?', who, id)?.score ?? null
+  run(db, 'INSERT OR REPLACE INTO ratings VALUES (?, ?, ?, ?)', who, id, score as number, Date.now())
+  ops.push({ t: 'rating', title: id, score: was })
+}
+// Every title Up Next knows, with where it stands for this person. The page searches and filters it by itself.
+export function library(db: DB, who: string) {
+  const names = new Map(all(db, 'SELECT id, name FROM people ORDER BY sort').map(p => [p.id as string, p.name as string]))
+  const by = (sql: string) => { const m = new Map<number, string[]>(); for (const r of all(db, sql)) m.set(r.title, [...m.get(r.title) ?? [], r.person]); return m }
+  const stars = by('SELECT title, person FROM stars'); const seen = by(`SELECT title, person FROM seen s WHERE ${SEEN}`)
+  const rewatch = by("SELECT title, person FROM deck WHERE choice = 'rewatch'")
+  const mine = <T>(sql: string) => new Map(all(db, sql, who).map(r => [r.title as number, r.v as T]))
+  const choice = mine<string>('SELECT title, choice v FROM deck WHERE person = ?'); const score = mine<number>('SELECT title, score v FROM ratings WHERE person = ?')
+  const partway = mine<number>(`SELECT title, 1 v FROM seen s WHERE person = ? AND watched > 0 AND NOT (${SEEN})`)
+  const last = mine<string>("SELECT title, kind v, MAX(id) FROM tasks WHERE person = ? AND kind IN ('seen', 'unseen') GROUP BY title")
+  const known = new Set(factsOf(db, who).flat())
+  const place = new Map<number, number>(); const backlog = new Set<number>()
+  for (const kind of ['film', 'series'] as const) for (const f of rankings(db, who, kind)) {
+    f.r.order.slice(0, f.r.settled).forEach((id, i) => place.set(id, i + 1)); f.backlog.forEach(id => backlog.add(id))
+  }
+  const lists = listsOf(db, who).map(l => ({ m: membersOf(db, l.id).filter(p => p !== who), film: takesOf(db, l.id, 'film'), series: takesOf(db, l.id, 'series') }))
+  const people = (ids: string[] | undefined) => [...names].filter(([id]) => ids?.includes(id)).map(([, n]) => n)
+  return all(db, 'SELECT id, kind, name, year, rating, minutes, episodes, on_disk, added, style, overview FROM titles ORDER BY name').map((t) => {
+    const s = seen.get(t.id) ?? []; const stars1 = stars.get(t.id) ?? []; const c = choice.get(t.id)
+    return {
+      id: t.id as number, kind: t.kind as Kind, name: t.name as string, year: t.year as number | null, rating: t.rating as number | null,
+      minutes: t.minutes as number | null, episodes: t.episodes as number | null, onDisk: !!t.on_disk, added: t.added as string | null,
+      part: (PARTS[t.kind as Kind].find(p => p.styles.includes(t.style))?.id ?? null) as Part | null, overview: t.overview as string | null,
+      star: stars1.includes(who), stars: people(stars1), seen: s.includes(who), seenBy: people(s), partway: partway.has(t.id),
+      canUnsee: last.get(t.id) === 'seen',      // marked in Up Next, so it can be taken back here
+      shelf: (c === 'rewatch' || c === 'done' ? c : null) as 'rewatch' | 'done' | null, rewatch: people(rewatch.get(t.id)), score: score.get(t.id) ?? null,
+      ranked: known.has(t.id), place: place.get(t.id) ?? null, backlog: backlog.has(t.id),
+      // who you'd watch it with that hasn't seen it: a reason to favourite something you have seen
+      unseenBy: people([...new Set(lists.filter(l => fits(t.style, l[t.kind as Kind])).flatMap(l => l.m))].filter(p => !s.includes(p))),
+    }
+  })
 }
 
 // ---------------------------------------------------------------- undo
@@ -355,6 +430,7 @@ export function card(db: DB, id: number, who?: string) {
     stars: all(db, 'SELECT p.name FROM stars s JOIN people p ON p.id = s.person WHERE s.title = ? ORDER BY p.sort', id).map(r => r.name as string),
     seenBy: all(db, `SELECT p.name FROM seen s JOIN people p ON p.id = s.person WHERE s.title = ? AND ${SEEN} ORDER BY p.sort`, id).map(r => r.name as string),
     partway: !!mine && mine.watched > 0 && mine.watched < mine.total,
+    seen: !!mine && mine.total > 0 && mine.watched >= mine.total, canUnsee: !!who && marked(db, who, id) !== null,
     score: who ? (one(db, 'SELECT score FROM ratings WHERE person = ? AND title = ?', who, id)?.score ?? null) as number | null : null,
   }
 }

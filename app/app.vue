@@ -20,10 +20,11 @@ const waiting = computed(() => me.value ? me.value.reviews + Number(me.value.pic
       <NuxtLink to="/"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5h14v10H5zM9 19h6" /></svg>Tonight</NuxtLink>
       <NuxtLink to="/pick"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 14h4v6H4zM10 4h4v16h-4zM16 10h4v10h-4z" /></svg>Pick<i v-if="waiting" aria-label="picks waiting" /></NuxtLink>
       <NuxtLink to="/swipe"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4h11v15H8zM5 7v14h10" /></svg>Swipe</NuxtLink>
+      <NuxtLink to="/browse"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6" /><path d="M15 15l5 5" /></svg>Browse</NuxtLink>
       <NuxtLink v-if="me.admin" to="/settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9M15 4v6M9 14v6" /></svg>Settings</NuxtLink>
     </nav>
   </template>
-  <Transition><p v-if="toast" class="toast" role="status">{{ toast }}</p></Transition>
+  <Transition><p v-if="toast" class="toast" :class="{ high: $route.query.t }" role="status">{{ toast }}</p></Transition>
 </template>
 
 <style scoped>
@@ -33,5 +34,6 @@ nav a.router-link-exact-active { color: var(--gold); }
 svg { width: 24px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
 i { position: absolute; top: .3rem; left: calc(50% + 12px); width: 9px; height: 9px; border-radius: 50%; background: var(--gold); }
 .toast { position: fixed; inset: auto 1rem calc(env(safe-area-inset-bottom) + 5rem); margin: 0 auto; max-width: 420px; background: var(--text); color: var(--ink); padding: .8rem 1rem; border-radius: 12px; text-align: center; font-weight: 600; z-index: 9; }
+.toast.high { inset: calc(env(safe-area-inset-top) + 1rem) 1rem auto; }   /* clear of an open title's buttons */
 .v-enter-active, .v-leave-active { transition: opacity .2s; } .v-enter-from, .v-leave-to { opacity: 0; }
 </style>

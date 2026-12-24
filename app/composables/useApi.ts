@@ -1,8 +1,9 @@
-import type { cards, card, view, Kind } from '../../lib/lists'
+import type { cards, card, library, view, Kind } from '../../lib/lists'
 
 // Types only: "import type" and these lines disappear when the pages are built, nothing of lib/ reaches the browser.
 export type Card = ReturnType<typeof card>
 export type Cards = ReturnType<typeof cards>
+export type Title = ReturnType<typeof library>[number]
 export type ListView = ReturnType<typeof view>
 export interface PickPart { part: PartName, lists: string[], settled: number, total: number, placing: string | null, ask: Card[] | null, skipped: boolean, cameUp: string[], order: Named[], backlog: Named[] }
 export interface Named { id: number, name: string, year: number | null }
@@ -39,4 +40,4 @@ export async function api<T = unknown>(path: string, body?: object): Promise<T> 
 export const useMe = () => useState<Me | null>('me', () => null)
 export async function refreshMe() { useMe().value = await api<Me>('me') }
 export const and = (names: string[]) => names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`
-export const facts = (c: Card) => [c.year, c.kind === 'film' ? c.minutes && `${c.minutes}\u00a0min` : c.episodes && `${c.episodes}\u00a0episodes`, c.rating && `★\u00a0${c.rating.toFixed(1)}`].filter(Boolean).join(' · ')
+export const facts = (c: Pick<Card, 'year' | 'kind' | 'minutes' | 'episodes' | 'rating'>) => [c.year, c.kind === 'film' ? c.minutes && `${c.minutes}\u00a0min` : c.episodes && `${c.episodes}\u00a0episodes`, c.rating && `★\u00a0${c.rating.toFixed(1)}`].filter(Boolean).join(' · ')

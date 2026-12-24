@@ -30,9 +30,11 @@ export function belowOf(facts: Fact[]): (id: number) => Set<number> {
 }
 
 // `later`: pairs set aside for now ("Can't decide"). Another useful question is asked instead; `ask` is null when none is left.
-export function rank(pool: number[], facts: Fact[], want = 5, later: ReadonlySet<string> = new Set()): Ranking {
+// `first`: the title somebody wants a place for now; it is in every question until it has one.
+export function rank(pool: number[], facts: Fact[], want = 5, later: ReadonlySet<string> = new Set(), first?: number): Ranking {
   const below = belowOf(facts)
-  const r = plain(pool, facts, want, below, later)
+  const r = plain(pool, facts, want, below, later, first)
+  const wanted = first !== undefined && !!r.ask?.includes(first)
   // A new favourite against a settled top: ask about the middle place first and halve what is left, two or three
   // picks instead of one for every place. Set aside what is least known (two at most) and see if the rest is settled.
   let rest = pool
@@ -43,6 +45,7 @@ export function rank(pool: number[], facts: Fact[], want = 5, later: ReadonlySet
     rest = rest.filter(o => o !== id)
     without = plain(rest, facts, want, below)
     if (without.ask || without.settled < want) continue
+    if (wanted && id !== first) return r
     const top = without.order.slice(0, want)
     const from = top.findLastIndex(t => below(t).has(id)) + 1   // everything before this is known to beat it
     const beats = top.findIndex(t => below(id).has(t))
@@ -53,7 +56,7 @@ export function rank(pool: number[], facts: Fact[], want = 5, later: ReadonlySet
   }
   return r
 }
-function plain(pool: number[], facts: Fact[], want: number, below: (id: number) => Set<number>, later: ReadonlySet<string> = new Set()): Ranking {
+function plain(pool: number[], facts: Fact[], want: number, below: (id: number) => Set<number>, later: ReadonlySet<string> = new Set(), first?: number): Ranking {
   const inPool = new Set(pool)
   const unplaced = pool.length > 1
     ? pool.filter(id => !facts.some(([w, l]) => w === id || l === id))
@@ -70,7 +73,7 @@ function plain(pool: number[], facts: Fact[], want: number, below: (id: number) 
     const over = (id: number) => [...left].filter(o => below(o).has(id)).length
     const aside = (id: number) => pool.filter(o => later.has(pairKey(o, id))).length
     const sorted = (ids: number[]) => ids.map(id => ({ id, n: later.size ? aside(id) : 0, o: over(id) }))
-      .sort((a, b) => a.o - b.o || a.n - b.n || below(a.id).size - below(b.id).size || pool.indexOf(a.id) - pool.indexOf(b.id)).map(x => x.id)
+      .sort((a, b) => a.o - b.o || a.n - b.n || Number(b.id === first) - Number(a.id === first) || below(a.id).size - below(b.id).size || pool.indexOf(a.id) - pool.indexOf(b.id)).map(x => x.id)
     ask = open(sorted(unbeaten), below, later)
     // All of those set aside: anything else that can still reach the top helps too.
     if (!ask) ask = open(sorted([...left].filter(id => over(id) < want - top.length)), below, later)

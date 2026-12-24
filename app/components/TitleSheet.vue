@@ -1,0 +1,81 @@
+<script setup lang="ts">
+// One title: what it is, who stands where, and everything you can do with it.
+const props = defineProps<{ t: Title }>()
+const emit = defineEmits<{ close: [], changed: [] }>()
+const busy = ref(false)
+const rating = ref(false)
+const box = ref<HTMLElement>()
+async function act(what: string, done: string, more: object = {}) {
+  busy.value = true
+  try { await api('title', { title: props.t.id, do: what, ...more }); say(done); emit('changed'); refreshMe().catch(() => {}); return true }
+  catch (e) { say((e as Error).message); return false } finally { busy.value = false }
+}
+function seen() {
+  if (props.t.kind === 'series' && !confirm(`Mark every episode of ${props.t.name} as watched for you?`)) return
+  act('seen', `${props.t.name}: watched`)
+}
+async function rank() {
+  if (await act('rank', `${props.t.name} is up for a place`)) await navigateTo(`/pick?kind=${props.t.kind}&part=${props.t.part ?? ''}`, { replace: true })
+}
+const rate = async (n: number) => { if (await act('rate', `You gave it ${n}`, { score: n })) rating.value = false }
+const standing = computed(() => {
+  const t = props.t
+  if (!t.star || t.shelf === 'done') return ''
+  return t.place ? `Number ${t.place} in your ranking` : t.backlog ? 'In your backlog' : t.ranked ? 'Ranked below your top 5' : 'A favourite, not ranked yet'
+})
+const others = computed(() => props.t.rewatch.filter(n => n !== useMe().value!.name))
+const key = (e: KeyboardEvent) => { if (e.key === 'Escape') emit('close') }
+let before: Element | null = null
+onMounted(() => { before = document.activeElement; box.value?.focus(); addEventListener('keydown', key); document.body.style.overflow = 'hidden' })
+onUnmounted(() => { removeEventListener('keydown', key); document.body.style.overflow = ''; (before as HTMLElement | null)?.focus?.({ preventScroll: true }) })
+</script>
+
+<template>
+  <div class="veil" @click.self="emit('close')">
+    <section ref="box" class="sheet stack" role="dialog" aria-modal="true" :aria-label="t.name" tabindex="-1">
+      <div class="head">
+        <PosterImg :c="t" />
+        <div class="stack">
+          <h1>{{ t.name }}</h1>
+          <p class="muted small">{{ facts(t) }}<template v-if="t.part"> · {{ PART_NAMES[t.part] }}</template></p>
+          <p v-if="standing" class="small gold">{{ standing }}</p>
+          <p v-if="t.stars.length" class="muted small">Starred by {{ and(t.stars) }}</p>
+          <p v-if="t.seenBy.length" class="muted small">Seen by {{ and(t.seenBy) }}</p>
+          <p v-if="t.partway" class="muted small">You are partway through</p>
+          <p v-if="others.length" class="muted small">{{ and(others) }} would rewatch it</p>
+          <p v-if="!t.onDisk"><span class="tag">not downloaded yet</span></p>
+        </div>
+        <button class="plain x" aria-label="Close" @click="emit('close')">✕</button>
+      </div>
+      <div class="row">
+        <button class="yes" :aria-pressed="t.star" :disabled="busy" @click="t.star ? act('unstar', 'No longer a favourite') : act('star', `${t.name} is a favourite`)">{{ t.star ? '★ Favourite' : '☆ Favourite' }}</button>
+        <button v-if="t.unseenBy.length || !t.seen" :disabled="busy" @click="rank">{{ t.ranked || t.place ? 'Rank it again' : 'Rank it now' }}</button>
+        <button v-if="!t.seen" :disabled="busy" @click="seen">Seen it</button>
+        <button v-else-if="t.canUnsee" class="yes" aria-pressed="true" :disabled="busy" @click="act('unseen', 'Not watched after all')">✓ Seen it</button>
+        <span v-else class="tag">✓ watched in Jellyfin</span>
+      </div>
+      <template v-if="t.seen">
+        <p v-if="!t.star && t.unseenBy.length && t.shelf !== 'done'" class="hint small">{{ and(t.unseenBy) }} {{ t.unseenBy.length > 1 ? "haven't" : "hasn't" }} seen it. Would you watch it with them? Favourite it, and it goes in the vote.</p>
+        <div class="row">
+          <button class="yes" :aria-pressed="t.shelf === 'rewatch'" :disabled="busy" @click="act(t.shelf === 'rewatch' ? 'shelf' : 'rewatch', t.shelf === 'rewatch' ? 'Off your rewatch list' : 'On your rewatch list')">Rewatch someday</button>
+          <button class="no" :aria-pressed="t.shelf === 'done'" :disabled="busy" @click="act(t.shelf === 'done' ? 'shelf' : 'done', t.shelf === 'done' ? 'Back again' : `Done with ${t.name}`)">Done with it</button>
+          <button :aria-expanded="rating" :disabled="busy" @click="rating = !rating">{{ t.score ? `You gave it ${t.score}` : 'Rate' }}</button>
+        </div>
+        <div v-if="rating" class="scores"><button v-for="n in 10" :key="n" :aria-pressed="t.score === n" :disabled="busy" @click="rate(n)">{{ n }}</button></div>
+      </template>
+      <p class="small">{{ t.overview || 'No description.' }}</p>
+    </section>
+  </div>
+</template>
+
+<style scoped>
+.veil { position: fixed; inset: 0; z-index: 8; background: #0009; display: grid; align-items: end; justify-items: center; }
+.sheet { width: min(100%, 640px); max-height: 88dvh; overflow-y: auto; overscroll-behavior: contain; background: var(--panel); border-radius: 20px 20px 0 0; padding: 1rem 1rem calc(env(safe-area-inset-bottom) + 1.4rem); gap: 1rem; outline: none; }
+@media (min-width: 700px) { .veil { align-items: center; } .sheet { border-radius: 20px; } }
+.head { display: grid; grid-template-columns: 110px 1fr auto; gap: 1rem; align-items: start; } .head .stack { gap: .35rem; }
+h1 { font-size: 1.3rem; line-height: 1.2; }
+.gold { color: var(--gold); }
+.hint { border-left: 3px solid var(--gold); padding-left: .7rem; }
+.x { min-width: 44px; margin: -.4rem -.4rem 0 0; }
+.scores { display: grid; grid-template-columns: repeat(5, 1fr); gap: .5rem; } .scores button { padding: 0; } .scores [aria-pressed="true"] { background: var(--gold); color: #241700; }
+</style>

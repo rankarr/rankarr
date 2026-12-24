@@ -15,8 +15,14 @@ async function load() {
   if (id === chosen.value && !busy.value) v.value = got
 }
 async function act(body: Record<string, unknown>) {
+  const offered = () => [...v.value!.queues.flatMap(q => q.choice?.options ?? []), ...v.value!.films.flatMap(f => f.top)].find(c => c.id === body.title)
+  const it = offered()
+  if (body.do === 'seen' && it?.kind === 'series' && !confirm(`Mark every episode of ${it.name} as watched for you?`)) return
   busy.value = true
-  try { v.value = await api<ListView>(`list/${chosen.value}`, body) }
+  try {
+    v.value = await api<ListView>(`list/${chosen.value}`, body)
+    if (body.do === 'seen' && it) say(offered() ? `${it.name}: watched. It stays until everybody has seen it.` : `Everybody has seen ${it.name}. It's under Watched now, in Swipe and Browse.`)
+  }
   catch (e) { say((e as Error).message); busy.value = false; await load().catch(() => {}) }
   finally { busy.value = false }
 }

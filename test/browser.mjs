@@ -44,17 +44,30 @@ await step('casey enters the others\' emails', async () => {
   await shot(casey, 'settings')
 })
 const connie = await as('connie'); const alice = await as('alice', 'iPhone 14')
-// These don't touch what the story below does, so they run beside it.
-const beside = (async () => {
-await step('a backlog: twenty at a time, and one can be ranked at once', async () => {
+// These don't touch each other or the story below, so they all run at once.
+const beside = Promise.all([
+step('a backlog: twenty at a time, and one can be ranked at once', async () => {
   const jude = await as('jude'); await nav(jude, 'Pick'); await jude.getByRole('tab', { name: 'Series' }).click()
   const sum = jude.getByText(/^Your backlog: \d+ more$/); await sum.waitFor(); assert.equal(await sum.innerText(), 'Your backlog: 4 more')
   await sum.click(); const li = jude.locator('.backlog li').last(); const name = (await li.locator('span').first().innerText()).replace(/ \d{4}$/, '')
   await li.scrollIntoViewIfNeeded(); await shot(jude, 'backlog')
   await li.getByRole('button', { name: 'Rank it now' }).click(); await jude.getByText(`${name} is up for a place`).waitFor()
   await jude.locator('ol li', { hasText: name }).first().waitFor(); assert.equal(await sum.innerText(), 'Your backlog: 4 more')
-})
-await step('notifications: turned on, encrypted, sent, shown, and a tap opens the group', async () => {
+}),
+step('browse: search, filters, favourite, seen it and back, rate, rewatch, rank it now', async () => {
+  const p = await as('connie'); await nav(p, 'Browse'); const tile = n => p.locator('.grid button', { hasText: n }); const sheet = p.getByRole('dialog')
+  await tile('Bracken').waitFor(); await shot(p, 'browse'); await p.getByLabel('Search by name').fill('tea small'); await p.getByText('1 series', { exact: true }).waitFor()
+  await p.getByLabel('Search by name').fill('lamplighter'); await p.getByText('Found outside them').waitFor(); await p.getByLabel('Search by name').fill('nothing at all'); await p.getByText('Not in the library').waitFor()
+  await p.getByLabel('Search by name').fill(''); await p.getByLabel('Show').selectOption({ label: 'Not ranked yet' }); await tile('Pocket Planet 24').waitFor(); assert.equal(await tile('Second Breakfast').count(), 0)
+  await tile('Pocket Planet 24').click(); await sheet.getByRole('button', { name: 'Favourite' }).click(); await sheet.getByText('A favourite, not ranked yet').waitFor()
+  await sheet.getByRole('button', { name: 'Favourite' }).click(); await sheet.getByText('A favourite, not ranked yet').waitFor({ state: 'detached' })
+  await sheet.getByRole('button', { name: 'Seen it' }).click(); await sheet.getByText('Would you watch it with them?').waitFor(); await sheet.getByRole('button', { name: 'Rate' }).click(); await sheet.getByRole('button', { name: '9', exact: true }).click(); await sheet.getByText('You gave it 9').waitFor()
+  await sheet.getByRole('button', { name: 'Rewatch someday' }).click(); await p.waitForTimeout(300); await shot(p, 'sheet'); await p.goBack(); await sheet.waitFor({ state: 'detached' })   // the phone's back button
+  await p.getByLabel('Show').selectOption({ label: 'Rewatch someday' }); await tile('Pocket Planet 24').click(); await sheet.getByRole('button', { name: '✓ Seen it' }).click(); await sheet.getByRole('button', { name: 'Rewatch someday' }).waitFor({ state: 'detached' })
+  await p.keyboard.press('Escape'); await sheet.waitFor({ state: 'detached' }); await p.getByLabel('Show').selectOption({ label: 'Not a favourite' })
+  await tile('Pocket Planet 23').click(); await sheet.getByRole('button', { name: 'Rank it now' }).click(); await p.locator('.three button', { hasText: 'Pocket Planet 23' }).waitFor(); await p.context().close()
+}),
+step('notifications: turned on, encrypted, sent, shown, and a tap opens the group', async () => {
   const p = await as('connie'); const on = p.getByRole('button', { name: 'Turn on' }); await on.waitFor(); await p.evaluate(() => scrollTo(0, 0)); await shot(p, 'notify')
   await on.click(); await p.getByText('Notifications are on here.').waitFor()
   for (let i = 0; !(await reached('connie')).length; i++) { assert.ok(i < 40, 'nothing arrived'); await p.waitForTimeout(500) }
@@ -68,8 +81,8 @@ await step('notifications: turned on, encrypted, sent, shown, and a tap opens th
   await p.getByText('Your order: anime').waitFor(); assert.equal(await sw.evaluate(async () => (await registration.getNotifications()).length), 0)
   await nav(p, 'Tonight'); await p.getByRole('button', { name: 'Turn off' }).click(); await p.getByText('Notifications are off here.').waitFor()
   await p.goto(`${base}/?list=office`); await p.getByRole('heading', { name: 'Office' }).waitFor()
-})
-})()
+}),
+])
 beside.catch(() => {})   // reported at the end
 await step('friends see only their own groups and no settings', async () => {
   assert.deepEqual(await alice.getByRole('tab').allInnerTexts(), ['Office'])
@@ -164,6 +177,15 @@ await step('another type has a queue of its own', async () => {
   await casey.getByRole('tab', { name: 'Anime' }).click(); await casey.getByText('Your order: anime').waitFor(); await casey.locator('.three').waitFor(); await shot(casey, 'pick-series')
   await nav(casey, 'Tonight'); await casey.getByRole('tab', { name: 'Office' }).click(); await casey.locator('[data-films=live] li.film').first().waitFor()
 })
+await step('seen by everybody: it leaves the vote', async () => {
+  await casey.getByRole('tab', { name: 'Us' }).click(); const p = await as('connie'); await p.getByRole('tab', { name: 'Us' }).click()
+  const row = q => q.locator('[data-films=anime] li.film'); const name = (await row(casey).locator('h3').innerText()).replace(/^\d+\. /, '')
+  await row(casey).getByRole('button', { name: 'Seen it' }).click(); await casey.getByText('It stays until everybody has seen it').waitFor(); await row(p).getByText('Seen by Casey').waitFor()
+  await row(p).getByRole('button', { name: 'Seen it' }).click(); await p.getByText(`Everybody has seen ${name}`).waitFor(); await row(casey).waitFor({ state: 'detached' })
+  const w = casey.locator('[data-style=anime]'); await w.locator('select').selectOption({ label: 'Ironwood (2015)' }); await w.getByRole('button', { name: 'Set as current' }).click(); await w.locator('.option').first().getByRole('button', { name: 'Seen it' }).click()
+  await w.locator('.option').first().getByRole('button', { name: '✓ Seen it' }).waitFor(); await w.locator('.panel').scrollIntoViewIfNeeded(); await shot(casey, 'vote-seen'); await w.locator('.option').first().getByRole('button', { name: '✓ Seen it' }).click()
+  await w.getByRole('button', { name: '✓ Seen it' }).waitFor({ state: 'detached' }); await p.context().close(); await casey.getByRole('tab', { name: 'Office' }).click(); await casey.locator('[data-films=live] li.film').first().waitFor()
+})
 await step('choosing tonight\'s film shows on everyone\'s phone', async () => {
   await casey.locator('[data-films=live] li.film').first().getByRole('button', { name: 'Watch this' }).click(); await alice.getByText('Tonight\'s film').waitFor({ timeout: 9000 }); await shot(alice, 'tonight-film')
 })
@@ -174,7 +196,7 @@ await step('watched deck: rate, then done', async () => {
 })
 await beside
 await step('nothing overflows a small phone or looks lost on a wide screen', async () => {
-  for (const [w, h] of [[320, 568], [1280, 800]]) for (const path of ['/', '/pick', '/swipe', '/settings']) {
+  for (const [w, h] of [[320, 568], [1280, 800]]) for (const path of ['/', '/pick', '/swipe', '/browse', '/settings']) {
     await casey.setViewportSize({ width: w, height: h }); await casey.goto(base + path); await casey.waitForLoadState('networkidle')
     assert.ok(await casey.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${path} at ${w}`)
     await shot(casey, `w${w}${path === '/' ? '-tonight' : path.replace('/', '-')}`)
