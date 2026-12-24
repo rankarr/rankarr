@@ -7,10 +7,13 @@ export default route(({ db, who, event, body }) => {
   let until: number | null = null
   switch (body.do) {
     case 'vote-film': L.voteFilm(db, list, who, title(), body.yes === null ? null : body.yes === true); break
-    case 'vote-series': L.voteSeries(db, list, who, title(), body.strongNo == null ? null : int(body.strongNo)); break
+    case 'propose': L.propose(db, list, who, oneOf(body.style, ...STYLES), ints(body.titles), body.done === true); break
+    case 'final': L.startFinal(db, list, who, oneOf(body.style, ...STYLES)); break
+    case 'vote': L.vote(db, list, who, oneOf(body.style, ...STYLES), { order: ints(body.order), no: ints(body.no) }); break
+    case 'undo': L.takeBack(db, list, who, int(body.id)); break
     case 'skip': L.skip(db, list, who, title()); break
     case 'choose': L.choose(db, list, who, body.title === null ? null : title()); break
-    case 'confirm': L.confirm(db, list, who, title()); break
+    case 'confirm': L.confirm(db, list, who, title(), body.second == null ? null : int(body.second)); break
     case 'current': L.setCurrent(db, list, who, title()); break
     case 'finished': case 'dropped': L.endCurrent(db, list, who, oneOf(body.style, ...STYLES), body.do); break
     case 'seen': case 'unseen': case 'rest': case 'wake': case 'done': case 'shelf': until = L.act(db, who, title(), body.do, undefined, body.months); break   // only ever your own

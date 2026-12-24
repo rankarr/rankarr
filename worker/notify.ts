@@ -1,12 +1,12 @@
 // Who gets a notification, and when (README "Notifications"). Each thing is said once, in the daytime, and never repeated.
 import { all, one, run, tx, type DB, type Style } from '../lib/db.ts'
-import { cameUp, choiceOf, membersOf, rankings, reviewsOf, takesOf } from '../lib/lists.ts'
+import { cameUp, membersOf, rankings, reviewsOf, roundOf, takesOf } from '../lib/lists.ts'
 import { type Message, type Phone } from './push.ts'
 
 const MINUTE = 60_000
 export const SETTLE = 10 * MINUTE          // a vote that has just opened may still change, or everybody is in the room
 const WEEK = 6.5 * 24 * 60 * MINUTE        // so that "once a week" stays on the same evening
-const WORDS: Record<Style, string> = { anime: 'anime', asian: 'Asian live action', western: 'western series' }
+const WORDS: Record<Style, string> = { anime: 'anime', asian: 'Asian live action', western: 'western' }
 const and = (n: string[]) => n.length < 2 ? n.join('') : `${n.slice(0, -1).join(', ')} and ${n.at(-1)}`
 const hour = (now: number) => Number(new Intl.DateTimeFormat('en-GB', { hour: 'numeric', hourCycle: 'h23', timeZone: 'Europe/London' }).format(now))
 
@@ -40,11 +40,10 @@ function openVotes(db: DB, now: number) {
   return all(db, 'SELECT id, name FROM lists ORDER BY sort').flatMap((l) => {
     if (membersOf(db, l.id).length < 2) return []
     return takesOf(db, l.id, 'series').flatMap((style) => {
-      const c = choiceOf(db, l.id, style)
-      const at = one(db, 'SELECT at FROM choices WHERE list = ? AND style = ?', l.id, style)?.at as number
-      if (!c || c.options.length < 2 || now - at < SETTLE) return []
-      return [{ list: l.id as string, name: l.name as string, style, what: `vote ${l.id} ${style} ${at}`, options: c.options,
-        waiting: membersOf(db, l.id).filter(p => !c.votes.some(v => v.person === p)) }]
+      const r = roundOf(db, l.id, style)
+      const at = r?.final ?? r?.at
+      if (!r || at === undefined || now - at < SETTLE || (r.final !== null && r.field.length < 2)) return []
+      return [{ list: l.id as string, name: l.name as string, style, what: `${r.final === null ? 'propose' : 'final'} ${l.id} ${style} ${at}`, field: r.field, waiting: r.waiting }]
     })
   })
 }
@@ -53,9 +52,11 @@ function voteMessage(db: DB, who: string, votes: ReturnType<typeof openVotes>, n
   for (const v of mine) mark(db, who, v.what, now)
   const v = mine[0]
   if (!v) return null
-  if (mine.length > 1) return { title: 'Votes are waiting', body: `${and(mine.map(m => `${m.name} (${WORDS[m.style]})`))}.`, url: `/?list=${v.list}`, tag: 'vote' }
-  const [a, b] = v.options.map(id => one(db, 'SELECT name FROM titles WHERE id = ?', id)!.name)
-  return { title: `${v.name}: which ${WORDS[v.style]} next?`, body: `${a} or ${b}?`, url: `/?list=${v.list}`, tag: `vote-${v.list}-${v.style}` }
+  if (mine.length > 1) return { title: 'Votes are waiting', body: `${and(mine.map(m => `${m.name} (${WORDS[m.style]})`))}.`, url: `/?list=${v.list}&show=${v.style}`, tag: 'vote' }
+  const m = { url: `/?list=${v.list}&show=${v.style}`, tag: `vote-${v.list}-${v.style}` }
+  if (!v.field.length) return { title: `${v.name}: what would you watch next?`, body: `Put up to five ${WORDS[v.style]} series forward.`, ...m }
+  const names = v.field.map(id => one(db, 'SELECT name FROM titles WHERE id = ?', id)!.name as string)
+  return { title: `${v.name}: the final is on`, body: `${and(names.length > 3 ? [...names.slice(0, 3), `${names.length - 3} more`] : names)}. Put them in order.`, ...m }
 }
 // What came up from the backlog, and favourites that dropped: one message for all of it, a week apart.
 function weekly(db: DB, who: string, now: number): Message | null {

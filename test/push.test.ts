@@ -46,18 +46,20 @@ test('a phone says hello once, whatever the hour; the key stays the same', async
   assert.throws(() => addPhone(w.db, 'connie', 'https://seerr.example.com/x', w.p.p256dh, w.p.auth), L.Refused)
   assert.throws(() => addPhone(w.db, 'connie', `${w.p.origin()}/a`, 'short', w.p.auth), L.Refused)
 })
-test('a new vote is announced once, by day, to those who have not voted', async (t) => {
-  const w = await world(t); star(w.db, 'casey', 1, 2, 3); star(w.db, 'connie', 2)
-  w.phone('casey'); w.phone('connie'); w.phone('alice')
-  L.setCurrent(w.db, 'office', 'casey', 3); L.choiceOf(w.db, 'office', 'anime')
-  run(w.db, 'UPDATE choices SET at = ?', at(12)); L.voteSeries(w.db, 'office', 'alice', 1, null)
-  await w.go(at(12) + SETTLE - 1000); assert.deepEqual(w.took(), [])
-  run(w.db, 'UPDATE choices SET at = ?', at(1)); await w.go(at(8)); await w.go(at(22)); assert.deepEqual(w.took(), [])
-  await w.go(at(9)); assert.deepEqual(w.took(), [['casey', 'Office: which anime next?', '/?list=office'], ['connie', 'Office: which anime next?', '/?list=office']])
+test('a new round and its final are announced once each, by day, to those it waits for', async (t) => {
+  const w = await world(t); star(w.db, 'casey', 1, 2, 4); star(w.db, 'connie', 2)
+  w.phone('casey'); w.phone('connie'); w.phone('alice'); const url = '/?list=office&show=anime'
+  L.setCurrent(w.db, 'office', 'casey', 3); L.roundOf(w.db, 'office', 'anime')
+  run(w.db, 'UPDATE rounds SET at = ?', at(12)); await w.go(at(12) + SETTLE - 1000); assert.deepEqual(w.took(), [])
+  run(w.db, 'UPDATE rounds SET at = ?', at(1)); await w.go(at(8)); await w.go(at(22)); assert.deepEqual(w.took(), [])
+  await w.go(at(9)); assert.deepEqual(w.took(), ['casey', 'connie'].map(p => [p, 'Office: what would you watch next?', url]))   // alice has nothing to put forward
   await w.go(at(10)); await w.go(at(10, 8)); assert.deepEqual(w.took(), [])
+  L.propose(w.db, 'office', 'casey', 'anime', [1, 2, 4], true); L.propose(w.db, 'office', 'connie', 'anime', [2], true); run(w.db, 'UPDATE rounds SET final = ?', at(11))
+  L.vote(w.db, 'office', 'connie', 'anime', { order: [2], no: [] }); await w.go(at(12)); assert.match(w.p.sent[0]!.message.body, /^T\d, T\d and T\d\. Put them in order\.$/)
+  assert.deepEqual(w.took(), ['casey', 'alice'].map(p => [p, 'Office: the final is on', url])); await w.go(at(13)); assert.deepEqual(w.took(), [])
   // two at once are one message; a list of one person never is
-  for (const l of ['us', 'students', 'casey']) { L.setCurrent(w.db, l, 'casey', 3); L.choiceOf(w.db, l, 'anime') }
-  run(w.db, "UPDATE choices SET at = ? WHERE list <> 'office'", at(1)); await w.go(at(11)); const got = w.took()
+  for (const l of ['us', 'students', 'casey']) { L.setCurrent(w.db, l, 'casey', 3); L.roundOf(w.db, l, 'anime') }
+  run(w.db, "UPDATE rounds SET at = ? WHERE list <> 'office'", at(1)); await w.go(at(14)); const got = w.took()
   assert.deepEqual(got.map(g => [g[0], g[1]]), [['casey', 'Votes are waiting'], ['connie', 'Votes are waiting']])
 })
 test('once a week, in the evening: what came up from the backlog, and what dropped', async (t) => {

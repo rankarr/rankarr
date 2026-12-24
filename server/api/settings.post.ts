@@ -25,7 +25,7 @@ export default route(({ db, who, body }) => tx(db, () => {
     run(db, 'DELETE FROM members WHERE list = ?', l.id)
     for (const m of members) run(db, 'INSERT INTO members VALUES (?, ?)', l.id, m)
     run(db, `DELETE FROM votes WHERE list = ? AND person NOT IN (SELECT person FROM members WHERE list = ?)`, l.id, l.id)
-    run(db, `DELETE FROM choice_votes WHERE list = ? AND person NOT IN (SELECT person FROM members WHERE list = ?)`, l.id, l.id)
+    for (const t of ['proposals', 'entered', 'ballots']) run(db, `DELETE FROM ${t} WHERE list = ? AND person NOT IN (SELECT person FROM members WHERE list = ?)`, l.id, l.id)
   } else throw new Refused('Nothing to change.')
   return { ok: true }
 }))

@@ -38,4 +38,5 @@ export function route<T>(fn: (c: { db: DB, who: string, event: H3Event, body: an
 }
 // What a page sends is checked before it reaches a rule: TypeScript's types don't exist at run time.
 export const int = (v: unknown): number => { if (!Number.isInteger(v)) throw new Refused('Bad number.'); return v as number }
+export const ints = (v: unknown): number[] => { if (!Array.isArray(v) || v.length > 50) throw new Refused('Bad list.'); return v.map(int) }
 export const oneOf = <T extends string>(v: unknown, ...allowed: T[]): T => { if (!allowed.includes(v as T)) throw new Refused('Bad value.'); return v as T }

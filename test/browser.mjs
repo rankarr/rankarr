@@ -28,16 +28,13 @@ async function as(who, device = 'Pixel 7') {
 }
 const shot = (p, n) => p.screenshot({ path: `${shots}/${n}.png` })
 const nav = (p, n) => p.locator('nav a', { hasText: n }).click()
-// Buttons of the two series side by side, and of every film, line up however long the texts are.
+// The buttons of every film line up however long the texts are.
 const lined = async (p) => {
-  const off = await p.evaluate(() => {
-    const at = (e, s) => [...e.querySelectorAll('.buttons button')].map(b => Math.round(b.getBoundingClientRect()[s]))
-    const pairs = [...document.querySelectorAll('.two')].map(t => [...t.querySelectorAll('.option')].map(o => at(o, 'top')[0]))
-    const films = [...document.querySelectorAll('li.film')].map(f => at(f, 'left').slice(0, 3).join())
-    return { pairs: pairs.filter(x => new Set(x).size > 1), films: new Set(films).size, n: pairs.length + films.length }
-  })
-  assert.ok(off.n > 1); assert.deepEqual([off.pairs, off.films <= 1], [[], true], 'buttons out of line')
+  const films = await p.evaluate(() => [...document.querySelectorAll('li.film')].map(f => [...f.querySelectorAll('.buttons button')].map(b => Math.round(b.getBoundingClientRect().left)).slice(0, 3).join()))
+  assert.ok(films.length > 1); assert.equal(new Set(films).size, 1, 'buttons out of line')
 }
+// Tonight shows one section at a time.
+const see = async (p, section, kind) => { await p.getByRole('tablist', { name: 'Sections' }).getByRole('tab', { name: section }).click(); if (kind) await p.getByRole('tablist', { name: 'Kind of film' }).getByRole('tab', { name: kind }).click() }
 const step = async (n, f) => { await f(); console.log('ok  ', n) }
 
 const casey = await as('casey')
@@ -100,7 +97,7 @@ step('notifications: turned on, encrypted, sent, shown, and a tap opens the grou
 ])
 beside.catch(() => {})   // reported at the end
 await step('friends see only their own groups and no settings', async () => {
-  assert.deepEqual(await alice.getByRole('tab').allInnerTexts(), ['Office'])
+  assert.deepEqual(await alice.getByRole('tablist', { name: 'Lists' }).getByRole('tab').allInnerTexts(), ['Office'])
   assert.equal(await alice.locator('nav a', { hasText: 'Settings' }).count(), 0)
 })
 await step('swiping: drag right stars, buttons work, undo brings it back', async () => {
@@ -144,7 +141,8 @@ await step('pick one of three until the top 5 is settled', async () => {
 })
 await step('films: everyone votes, the others see it live, only casey decides', async () => {
   await nav(casey, 'Tonight'); await casey.getByRole('tab', { name: 'Office' }).click()
-  await nav(alice, 'Tonight'); const film = alice.locator('[data-films=live] li.film').first(); await film.waitFor()
+  assert.equal(await casey.locator('li.film').count(), 0); await see(casey, 'Films', 'Live action')   // films only when asked for
+  await nav(alice, 'Tonight'); await see(alice, 'Films', 'Live action'); const film = alice.locator('[data-films=live] li.film').first(); await film.waitFor()
   await film.getByRole('button', { name: 'No', exact: true }).click(); await film.getByText('No: Alice').waitFor()
   await casey.locator('[data-films=live] li.film').first().getByText('No: Alice').waitFor({ timeout: 9000 })
   assert.equal(await alice.getByRole('button', { name: 'Skip' }).count(), 0)
@@ -152,10 +150,13 @@ await step('films: everyone votes, the others see it live, only casey decides', 
   await casey.locator('[data-films=live] li.film').first().getByRole('button', { name: 'Skip' }).click()
   await casey.waitForFunction(t => document.querySelector('[data-films=live] li.film h3')?.textContent !== t, name)
   assert.equal(await casey.locator('[data-films=live] li.film').count(), 5)
+  await casey.locator('.toast').getByRole('button', { name: 'Undo' }).click(); await casey.waitForFunction(t => document.querySelector('[data-films=live] li.film h3')?.textContent === t, name)
+  await casey.locator('[data-films=live] li.film').first().getByText('No: Alice').waitFor()   // with the votes it had
+  await casey.locator('[data-films=live] li.film').first().getByRole('button', { name: 'Skip' }).click(); await casey.waitForFunction(t => document.querySelector('[data-films=live] li.film h3')?.textContent !== t, name)
 })
 await step('a favourite turned down three times asks for a review', async () => {
   const live = p => p.locator('[data-films=live] li.film')
-  await alice.reload(); await live(alice).first().waitFor()   // without the film that was just skipped
+  await alice.reload(); await see(alice, 'Films'); await live(alice).first().waitFor()   // without the film that was just skipped
   const name = (await alice.locator('[data-films=live] li.film', { hasText: 'Alice' }).first().locator('h3').innerText()).replace(/^\d+\. /, '')
   for (let i = 0; i < 3; i++) {
     await casey.getByRole('tab', { name: 'Office' }).click(); const mine = live(alice).filter({ hasText: name }); await mine.waitFor({ timeout: 9000 })
@@ -167,46 +168,67 @@ await step('a favourite turned down three times asks for a review', async () => 
   await nav(alice, 'Pick'); await alice.getByText(`Still want to watch ${name}?`).waitFor(); await alice.waitForTimeout(300); await shot(alice, 'review')
   await alice.getByRole('button', { name: 'Leave it low' }).click(); await alice.getByText('Still want to watch').waitFor({ state: 'detached' }); await nav(alice, 'Tonight')
 })
-await step('the series queue: current by hand, vote, strong no, confirm, then the third', async () => {
-  const c = casey.locator('[data-style=anime]'); const a = alice.locator('[data-style=anime]')
-  await a.getByText('Casey still has to enter').waitFor()
+await step('the series queue: everybody puts some forward, a final, lock in two, and all of it back', async () => {
+  await see(casey, 'Anime'); await see(alice, 'Anime'); await nav(connie, 'Tonight'); await connie.getByRole('tab', { name: 'Office' }).click(); await see(connie, 'Anime')
+  const q = p => p.locator('[data-style=anime]'); const [c, a, l] = [casey, alice, connie].map(q); const dot = alice.getByLabel('your vote is missing')
+  await a.getByText('Casey still has to enter').waitFor(); assert.equal(await casey.locator('li.film').count(), 0)
   await c.locator('select').selectOption({ label: 'Ironwood (2015)' }); await c.getByRole('button', { name: 'Set as current' }).click()
-  await c.getByText('what comes next?').waitFor()
-  await a.getByText('what comes next?').waitFor({ timeout: 9000 })
-  await a.locator('.option .pick').nth(1).click(); await a.locator('.option').nth(0).getByRole('button', { name: 'Strong no' }).click()
-  await a.getByText('Strong no: Alice').waitFor(); await c.getByText('Strong no: Alice').waitFor({ timeout: 9000 })
-  await c.locator('.option .pick').nth(1).click(); await c.getByText('Alice').first().waitFor()
-  await c.locator('.panel', { hasText: 'what comes next?' }).scrollIntoViewIfNeeded(); await shot(casey, 'vote')
-  await c.getByRole('button', { name: /^Confirm/ }).first().click(); await c.getByText('what comes third?').waitFor()
-  await casey.evaluate(() => scrollTo(0, 0)); await casey.screenshot({ path: `${shots}/tonight.png`, fullPage: true })
-  await c.getByRole('button', { name: 'Finished it' }).click(); await c.getByText('what comes next?').waitFor()
+  await c.getByText('What comes after Ironwood?').waitFor(); await c.locator('[data-ask]').scrollIntoViewIfNeeded(); await shot(casey, 'propose')
+  // each on their own phone, all their favourites, then hand in
+  const all = async (x) => { const ask = x.locator('[data-ask] h3'); let n = 0; while (await ask.count()) { const was = await ask.innerText(); await x.getByRole('button', { name: 'Recommend' }).click(); await x.locator('.mine li', { hasText: was }).waitFor(); assert.ok(++n <= 5) } return n }
+  assert.ok(await all(c) >= 2); const two = await c.locator('.mine li span').allInnerTexts(); await c.getByRole('button', { name: `Move ${two[1]} up` }).click()
+  await casey.waitForFunction(t => document.querySelector('.mine li span')?.textContent === t, two[1]); await c.locator('.mine').scrollIntoViewIfNeeded(); await shot(casey, 'propose-list')
+  await c.getByRole('button', { name: /^Hand in my/ }).click(); await c.getByText('Yours are in.').waitFor(); await c.getByText('Still to come: Connie and Alice').waitFor(); await shot(casey, 'propose-done')
+  await dot.waitFor(); await all(a); await a.getByRole('button', { name: /^Hand in my/ }).click(); await dot.waitFor({ state: 'detached' }); assert.equal(await a.getByRole('button', { name: 'Start the final now' }).count(), 0)
+  await all(l); await l.getByRole('button', { name: /^Hand in my/ }).click(); await l.getByText('Tap them in the order').waitFor(); await c.getByText('Tap them in the order').waitFor({ timeout: 9000 }); await a.getByText('Tap them in the order').waitFor({ timeout: 9000 }); await dot.waitFor()
+  const tap = (x, n) => x.locator('.tap', { hasText: n }).click()
+  await tap(c, 'Kestrel Station'); await tap(c, 'Moon Rabbit Express'); await c.locator('.tap', { hasText: 'Moon Rabbit' }).locator('.number', { hasText: '2' }).waitFor(); await c.locator('.title').first().scrollIntoViewIfNeeded(); await shot(casey, 'final')
+  await c.getByRole('button', { name: 'Send my vote' }).click(); await c.getByText('How it stands').waitFor()
+  await tap(a, 'Teahouse'); await tap(a, 'Moon Rabbit'); await a.getByRole('button', { name: 'More choices' }).click(); await a.locator('.title', { hasText: 'Kestrel' }).getByRole('button', { name: 'Strong no' }).click(); await a.locator('.title').first().scrollIntoViewIfNeeded(); await shot(alice, 'final-more')
+  await a.getByRole('button', { name: 'Send my vote' }).click(); await dot.waitFor({ state: 'detached' }); assert.equal(await a.getByRole('button', { name: /^Lock in/ }).count(), 0)
+  await tap(l, 'Moon Rabbit'); await l.getByRole('button', { name: 'Send my vote' }).click(); await c.getByText('Everybody has voted').waitFor({ timeout: 9000 }); await c.getByText('Strong no: Alice').waitFor()
+  assert.match(await c.locator('.stand > li').first().innerText(), /Moon Rabbit Express/)   // first for one, second for the other two
+  await c.getByRole('button', { name: 'See the fight' }).click(); await c.getByText('2–1 Kestrel Station').or(c.getByText('2–1 Teahouse of Small Gods')).first().waitFor(); await c.locator('.stand').scrollIntoViewIfNeeded(); await shot(casey, 'fight')
+  const lock = c.getByRole('button', { name: /^Lock in Moon Rabbit Express, then/ }); await lock.click(); await c.locator('.round').waitFor({ state: 'detached' })
+  await casey.evaluate(() => scrollTo(0, 0)); await casey.screenshot({ path: `${shots}/tonight.png`, fullPage: true }); assert.equal(await c.locator('.queue img').count(), 3)
+  await casey.locator('.toast').getByRole('button', { name: 'Undo' }).click(); await c.getByText('Everybody has voted').waitFor(); await lock.click(); await c.locator('.round').waitFor({ state: 'detached' })
+  const undo = c.locator('.undo-last').getByRole('button', { name: 'Undo' })
+  await c.getByRole('button', { name: 'Finished it' }).click(); await c.getByText('Finished: Ironwood').waitFor(); await c.locator('.mine').waitFor()   // what didn't win is still on the list
+  await undo.click(); await c.getByText('Finished: Ironwood').waitFor({ state: 'detached' }); await undo.click(); await c.getByText('Everybody has voted').waitFor()
+  await c.getByText('The final has begun').waitFor(); await undo.click(); await c.getByText('Yours are in.').waitFor(); await c.getByRole('button', { name: 'Start the final now' }).click()
+  await c.getByRole('button', { name: 'Decide without voting' }).click(); await c.getByRole('button', { name: /^Only/ }).click(); await c.getByText('What comes after Moon Rabbit Express?').or(c.getByText('What comes after Kestrel Station?')).or(c.getByText('What comes after Teahouse of Small Gods?')).waitFor()
+  await c.getByRole('button', { name: 'Finished it' }).click(); await c.getByText('Finished: Ironwood').waitFor()
 })
 await step('another type has a queue of its own', async () => {
-  await casey.getByRole('tab', { name: 'Us' }).click(); const w = casey.locator('[data-style=western]'); await w.waitFor()
+  await casey.getByRole('tab', { name: 'Us' }).click(); await see(casey, 'Western'); const w = casey.locator('[data-style=western]'); await w.waitFor()
   assert.equal(await casey.locator('[data-style=asian]').count(), 0)
   await w.locator('select').selectOption({ label: 'Second Breakfast Club (2020)' }); await w.getByRole('button', { name: 'Set as current' }).click()
-  await w.getByText('Watching now').waitFor(); assert.equal(await casey.locator('[data-style=anime] select').count(), 1)
-  assert.equal(await casey.locator('[data-films=anime] li.film').count(), 1)
+  await w.getByText('Watching now').waitFor(); await see(casey, 'Anime'); await casey.locator('[data-style=anime] select').waitFor(); assert.equal(await casey.locator('[data-style=western]').count(), 0)
+  await see(casey, 'Films', 'Anime'); await casey.locator('[data-films=anime] li.film').waitFor(); assert.equal(await casey.locator('[data-films=anime] li.film').count(), 1)
   await casey.evaluate(() => scrollTo(0, 0)); await casey.screenshot({ path: `${shots}/tonight-us.png`, fullPage: true })
   await nav(casey, 'Pick'); await casey.getByRole('tab', { name: 'Series' }).click(); await casey.getByRole('tab', { name: 'Asian live action' }).click(); await casey.getByText('Your order: asian live action').waitFor()
   await casey.getByRole('tab', { name: 'Anime' }).click(); await casey.getByText('Your order: anime').waitFor(); await casey.locator('.three').waitFor(); await shot(casey, 'pick-series')
-  await nav(casey, 'Tonight'); await casey.getByRole('tab', { name: 'Office' }).click(); await casey.locator('[data-films=live] li.film').first().waitFor()
+  await nav(casey, 'Tonight'); await casey.getByRole('tab', { name: 'Office' }).click(); await see(casey, 'Films', 'Live action'); await casey.locator('[data-films=live] li.film').first().waitFor()
 })
 await step('seen by everybody: it leaves the vote', async () => {
-  await casey.getByRole('tab', { name: 'Us' }).click(); const p = await as('connie'); await p.getByRole('tab', { name: 'Us' }).click()
+  await casey.getByRole('tab', { name: 'Us' }).click(); await see(casey, 'Films', 'Anime'); const p = await as('connie'); await p.getByRole('tab', { name: 'Us' }).click(); await see(p, 'Films', 'Anime')
   const row = q => q.locator('[data-films=anime] li.film'); const name = (await row(casey).locator('h3').innerText()).replace(/^\d+\. /, '')
   await row(casey).getByRole('button', { name: 'Seen it' }).click(); await casey.getByText('It stays until everybody has seen it').waitFor(); await row(p).getByText('Seen by Casey').waitFor()
   await row(p).getByRole('button', { name: 'Seen it' }).click(); await p.getByText(`Everybody has seen ${name}`).waitFor(); await row(casey).waitFor({ state: 'detached' })
-  const w = casey.locator('[data-style=anime]'); await w.locator('select').selectOption({ label: 'Ironwood (2015)' }); await w.getByRole('button', { name: 'Set as current' }).click(); await w.locator('.option').first().getByRole('button', { name: 'Seen it' }).click()
-  const first = w.locator('.option').first(); await first.getByRole('button', { name: '✓ Seen it' }).waitFor(); const what = await first.locator('h3').innerText(); const its = w.locator('.option', { hasText: what })
-  await lined(casey); await w.locator('.panel').scrollIntoViewIfNeeded(); await casey.waitForTimeout(4600); await shot(casey, 'vote-seen')
-  await its.getByRole('button', { name: 'Not now' }).click(); await casey.getByText(`${what}: not before`).waitFor(); await its.waitFor({ state: 'detached' })
-  await casey.getByText('Left out for now: 1').click(); await casey.getByText('Casey has seen it, not again before').waitFor(); await shot(casey, 'left-out'); await casey.getByRole('button', { name: 'Bring it back' }).click(); await its.getByRole('button', { name: '✓ Seen it' }).click()
-  await w.getByRole('button', { name: '✓ Seen it' }).waitFor({ state: 'detached' })
-  await nav(casey, 'Pick'); await casey.getByRole('tab', { name: 'Series' }).click(); const f = casey.getByRole('region', { name: 'Fancy a rewatch?' }); await f.getByText('Second Breakfast Club').waitFor(); await f.scrollIntoViewIfNeeded(); await shot(casey, 'fancy')
-  await f.getByRole('button', { name: 'Yes, someday' }).click(); await f.waitFor({ state: 'detached' }); await nav(casey, 'Tonight')
+  await see(casey, 'Anime'); const w = casey.locator('[data-style=anime]'); await w.locator('select').selectOption({ label: 'Ironwood (2015)' }); await w.getByRole('button', { name: 'Set as current' }).click()
+  const ask = w.locator('[data-ask]'); const now = ask.locator('h3'); await now.waitFor(); const what = await now.innerText()
+  const change = t => casey.waitForFunction(x => document.querySelector('[data-ask] h3')?.textContent !== x, t)
+  await ask.getByRole('button', { name: 'Not now' }).click(); await casey.getByText(`${what}: not before`).waitFor(); await change(what)
+  await casey.locator('.toast').getByRole('button', { name: 'Undo' }).click(); await ask.getByText(what).waitFor()
+  await ask.getByRole('button', { name: 'Seen it' }).click(); await casey.getByText(`${what}: watched. It stays`).waitFor()
+  for (let n = 0; await now.innerText() !== what; n++) { const t = await now.innerText(); await ask.getByRole('button', { name: 'Recommend' }).click(); await change(t); assert.ok(n < 5) }
+  await ask.scrollIntoViewIfNeeded(); await shot(casey, 'propose-seen'); await ask.getByRole('button', { name: 'Done with it' }).click()
+  await casey.getByText('Left out for now: 1').click(); await casey.getByText('Casey has seen it, and is done with it').waitFor(); await shot(casey, 'left-out'); await casey.getByRole('button', { name: 'Bring it back' }).click(); await ask.getByText(what).waitFor()
+  await nav(casey, 'Pick'); await casey.getByRole('tab', { name: 'Series' }).click(); const f = casey.getByRole('region', { name: 'Fancy a rewatch?' }); await f.waitFor()
+  for (let n = 0; !(await f.getByText('Second Breakfast Club').count()); n++) { await f.getByRole('button', { name: 'Not now' }).click(); await casey.waitForTimeout(500); assert.ok(n < 4) }; await f.scrollIntoViewIfNeeded(); await shot(casey, 'fancy')
+  await f.getByRole('button', { name: 'Yes, someday' }).click(); await f.getByText('Second Breakfast Club').waitFor({ state: 'detached' }); await nav(casey, 'Tonight'); await see(casey, 'Rewatch')
   const shelf = casey.getByRole('region', { name: 'Fancy a rewatch?' }); await shelf.getByText('Second Breakfast Club').waitFor(); await shelf.scrollIntoViewIfNeeded(); await shot(casey, 'shelf')
-  await p.context().close(); await casey.getByRole('tab', { name: 'Office' }).click(); await casey.locator('[data-films=live] li.film').first().waitFor()
+  await p.context().close(); await casey.getByRole('tab', { name: 'Office' }).click(); await see(casey, 'Films', 'Live action'); await casey.locator('[data-films=live] li.film').first().waitFor()
 })
 await step('choosing tonight\'s film shows on everyone\'s phone', async () => {
   await casey.locator('[data-films=live] li.film').first().getByRole('button', { name: 'Watch this' }).click(); await alice.getByText('Tonight\'s film').waitFor({ timeout: 9000 }); await shot(alice, 'tonight-film')
@@ -220,6 +242,7 @@ await beside
 await step('nothing overflows a small phone or looks lost on a wide screen', async () => {
   for (const [w, h] of [[320, 568], [1280, 800]]) for (const path of ['/', '/pick', '/swipe', '/browse', '/settings']) {
     await casey.setViewportSize({ width: w, height: h }); await casey.goto(base + path); await casey.waitForLoadState('networkidle')
+    if (path === '/') { await shot(casey, `w${w}-anime`); await see(casey, 'Films', 'Live action') }
     assert.ok(await casey.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${path} at ${w}`); if (path === '/') { await casey.locator('li.film').first().waitFor(); await lined(casey) }
     await shot(casey, `w${w}${path === '/' ? '-tonight' : path.replace('/', '-')}`)
   }

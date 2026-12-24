@@ -1,6 +1,7 @@
 <script setup lang="ts">
 const me = useMe()
-const toast = useToast()
+const toast = useToast(); const undo = useToastUndo()
+function takeBack() { const f = undo.value; toast.value = ''; f?.() }
 const error = ref('')
 onMounted(async () => {
   try { await refreshMe() } catch (e) { error.value = (e as Error).message; return }
@@ -24,7 +25,7 @@ const waiting = computed(() => me.value ? me.value.reviews + Number(me.value.pic
       <NuxtLink v-if="me.admin" to="/settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9M15 4v6M9 14v6" /></svg>Settings</NuxtLink>
     </nav>
   </template>
-  <Transition><p v-if="toast" class="toast" :class="{ high: $route.query.t }" role="status">{{ toast }}</p></Transition>
+  <Transition><div v-if="toast" class="toast" :class="{ high: $route.query.t, undo }" role="status"><span>{{ toast }}</span><button v-if="undo" @click="takeBack">Undo</button></div></Transition>
 </template>
 
 <style scoped>
@@ -34,6 +35,7 @@ nav a.router-link-exact-active { color: var(--gold); }
 svg { width: 24px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
 i { position: absolute; top: .3rem; left: calc(50% + 12px); width: 9px; height: 9px; border-radius: 50%; background: var(--gold); }
 .toast { position: fixed; inset: auto 1rem calc(env(safe-area-inset-bottom) + 5rem); margin: 0 auto; max-width: 420px; background: var(--text); color: var(--ink); padding: .8rem 1rem; border-radius: 12px; text-align: center; font-weight: 600; z-index: 9; }
+.toast.undo { display: flex; align-items: center; gap: .8rem; text-align: left; } .toast span { flex: 1; } .toast button { background: var(--ink); color: var(--text); flex: none; }
 .toast.high { inset: calc(env(safe-area-inset-top) + 1rem) 1rem auto; }   /* clear of an open title's buttons */
 .v-enter-active, .v-leave-active { transition: opacity .2s; } .v-enter-from, .v-leave-to { opacity: 0; }
 </style>

@@ -11,13 +11,22 @@ CREATE TABLE IF NOT EXISTS queue (  -- 0 current, 1 next, 2 third
   list TEXT NOT NULL, style TEXT NOT NULL, slot INTEGER NOT NULL CHECK (slot IN (0, 1, 2)), title INTEGER NOT NULL,
   at INTEGER NOT NULL, PRIMARY KEY (list, style, slot)
 );
-CREATE TABLE IF NOT EXISTS choices (  -- the open vote for a queue's next free place
-  list TEXT NOT NULL, style TEXT NOT NULL, turn TEXT NOT NULL, a INTEGER NOT NULL, b INTEGER, at INTEGER NOT NULL,
-  PRIMARY KEY (list, style)
+CREATE TABLE IF NOT EXISTS rounds (  -- open while a queue has a free place: first everybody proposes, then the final (when it began)
+  list TEXT NOT NULL, style TEXT NOT NULL, at INTEGER NOT NULL, final INTEGER, PRIMARY KEY (list, style)
 );
-CREATE TABLE IF NOT EXISTS choice_votes (
-  list TEXT NOT NULL, style TEXT NOT NULL, person TEXT NOT NULL, title INTEGER NOT NULL, strong_no INTEGER, at INTEGER NOT NULL,
-  PRIMARY KEY (list, style, person)
+CREATE TABLE IF NOT EXISTS proposals (  -- what each person puts forward, their best first; what doesn't win stays for the next round
+  list TEXT NOT NULL, style TEXT NOT NULL, person TEXT NOT NULL, title INTEGER NOT NULL, place INTEGER NOT NULL,
+  PRIMARY KEY (list, style, person, title)
+);
+CREATE TABLE IF NOT EXISTS entered (  -- who has handed theirs in
+  list TEXT NOT NULL, style TEXT NOT NULL, person TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (list, style, person)
+);
+CREATE TABLE IF NOT EXISTS finalists (
+  list TEXT NOT NULL, style TEXT NOT NULL, title INTEGER NOT NULL, place INTEGER NOT NULL, PRIMARY KEY (list, style, title)
+);
+CREATE TABLE IF NOT EXISTS ballots (  -- the final: each person's order; no place is a strong no
+  list TEXT NOT NULL, style TEXT NOT NULL, person TEXT NOT NULL, title INTEGER NOT NULL, place INTEGER, at INTEGER NOT NULL,
+  PRIMARY KEY (list, style, person, title)
 );
 CREATE TABLE IF NOT EXISTS wins (
   list TEXT NOT NULL, style TEXT NOT NULL, person TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (list, style, person)
@@ -82,6 +91,7 @@ CREATE TABLE IF NOT EXISTS noes (   -- how often someone turned down their own f
   person TEXT NOT NULL, title INTEGER NOT NULL, count INTEGER NOT NULL, PRIMARY KEY (person, title)
 );
 DROP TABLE IF EXISTS declines;      -- an hour's first try, 2026-12-24
+DROP TABLE IF EXISTS choices; DROP TABLE IF EXISTS choice_votes;   -- a vote between two, the same day
 CREATE TABLE IF NOT EXISTS reviews (  -- favourites that dropped that way: does this person still want to watch it?
   person TEXT NOT NULL, title INTEGER NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (person, title)
 );
@@ -170,7 +180,7 @@ export function open(dir: string, ownerEmail?: string): DB {
       db.exec("INSERT INTO meta VALUES ('takes', '2')")
     }
     if (!db.prepare("SELECT 1 FROM pragma_table_info('queue') WHERE name = 'style'").get()) {   // before 2026-12-24: one queue for everything
-      db.exec('ALTER TABLE queue RENAME TO old_queue; DROP TABLE choices; DROP TABLE choice_votes; DROP TABLE wins;' + QUEUES + `
+      db.exec('ALTER TABLE queue RENAME TO old_queue; DROP TABLE IF EXISTS wins;' + QUEUES + `
         INSERT INTO queue SELECT q.list, t.style, ROW_NUMBER() OVER (PARTITION BY q.list, t.style ORDER BY q.slot) - 1, q.title, q.at
           FROM old_queue q JOIN titles t ON t.id = q.title WHERE t.style IS NOT NULL;
         DROP TABLE old_queue`)

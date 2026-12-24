@@ -1,0 +1,81 @@
+<script setup lang="ts">
+// Step 2: everybody taps the titles in the order they'd want them, once. Then every title meets every other one (lib/fight.ts).
+const props = defineProps<{ v: ListView, r: Round, busy: boolean, me: string }>()
+const emit = defineEmits<{ act: [body: Record<string, unknown>] }>()
+const order = ref<number[]>([...props.r.ballot?.order ?? []]); const no = ref<number[]>([...props.r.ballot?.no ?? []])
+const voting = ref(!props.r.ballot)
+const more = ref(false); const peek = ref(false)
+watch(() => props.r.field.map(c => c.id).join(), () => { const inIt = (id: number) => props.r.field.some(c => c.id === id); order.value = order.value.filter(inIt); no.value = no.value.filter(inIt) })
+watch(() => props.r.ballot, (b, was) => { if (!was && b) voting.value = false })
+function tap(id: number) { no.value = no.value.filter(x => x !== id); order.value = order.value.includes(id) ? order.value.filter(x => x !== id) : [...order.value, id] }
+function strong(id: number) { order.value = order.value.filter(x => x !== id); no.value = no.value.includes(id) ? no.value.filter(x => x !== id) : [...no.value, id] }
+const send = () => { emit('act', { do: 'vote', style: props.r.style, order: order.value, no: no.value }); voting.value = false }
+const rank = (id: number) => order.value.indexOf(id) + 1
+const nth = (n: number) => ['1st', '2nd', '3rd'][n - 1] ?? `${n}th`
+const placed = computed(() => [...props.r.field].sort((a, b) => a.place - b.place))
+const name = (id: number) => props.r.field.find(c => c.id === id)?.name ?? ''
+const best = computed(() => placed.value[0]); const second = computed(() => props.r.free.length > 1 ? placed.value[1] : undefined)
+const others = computed(() => props.r.waiting.filter(n => n !== props.me))
+function lockIn(a: Finalist, b?: Finalist) {
+  if (props.r.waiting.length && !confirm(`${and(props.r.waiting)} ${props.r.waiting.length > 1 ? "haven't" : "hasn't"} voted yet. Lock in ${a.name}${b ? `, then ${b.name},` : ''} for everybody anyway?`)) return
+  emit('act', { do: 'confirm', title: a.id, second: b?.id ?? null })
+}
+</script>
+
+<template>
+  <div class="stack">
+    <template v-if="voting">
+      <p class="small">Tap them in the order you'd want them. One is enough, the rest then share last place.</p>
+      <ul class="stack">
+        <li v-for="c in r.field" :key="c.id" class="title" :class="{ in: rank(c.id), out: no.includes(c.id) }">
+          <button class="tap" :aria-pressed="!!rank(c.id)" :aria-label="`${c.name}${rank(c.id) ? `, your ${nth(rank(c.id))}` : ''}`" @click="tap(c.id)">
+            <PosterImg :c="c" /><span class="text"><strong>{{ c.name }}</strong><span class="muted small">{{ facts(c) }}</span>
+              <span class="muted small">From {{ and(c.from.map(f => `${f.who} (${nth(f.place)})`)) }}<template v-if="c.seenBy.length">. Seen by {{ and(c.seenBy) }}</template></span></span>
+            <span class="number">{{ rank(c.id) || '' }}</span></button>
+          <div v-if="more" class="buttons">
+            <button class="no" :aria-pressed="no.includes(c.id)" @click="strong(c.id)">Strong no</button>
+            <button v-if="!c.seen" :disabled="busy" @click="emit('act', { do: 'seen', title: c.id })">Seen it</button>
+            <button v-else class="yes" aria-pressed="true" :disabled="busy || !c.canUnsee" @click="emit('act', { do: 'unseen', title: c.id })">✓ Seen it</button>
+            <button v-if="v.decides" :disabled="busy" @click="emit('act', { do: 'skip', title: c.id })">Swap it out</button>
+          </div>
+          <p v-else-if="no.includes(c.id)" class="names no">Your strong no</p>
+        </li>
+      </ul>
+      <button class="main" :disabled="busy || !(order.length + no.length)" @click="send">Send my vote</button>
+      <div class="row spread"><button class="plain small" :aria-expanded="more" @click="more = !more">{{ more ? 'Fewer choices' : 'More choices' }}</button>
+        <button v-if="order.length || no.length" class="plain small" @click="order = []; no = []">Start over</button>
+        <button v-if="v.decides && !r.ballot && !peek" class="plain small" @click="peek = true">Decide without voting</button></div>
+    </template>
+    <template v-if="!voting || peek">
+      <h3>{{ r.waiting.length ? 'How it stands' : 'Everybody has voted' }}</h3>
+      <ol class="stand">
+        <li v-for="(c, i) in placed" :key="c.id"><b>{{ i + 1 }}</b><div><strong>{{ c.name }}</strong>
+          <p class="muted small">Beats {{ c.wins }} of {{ placed.length - 1 }}</p><p v-if="c.no.length" class="names no">Strong no: {{ and(c.no) }}</p>
+          <ul v-if="more" class="small duels"><li v-for="d in c.duels" :key="d.id" :class="{ won: d.for > d.against }">{{ d.for }}–{{ d.against }} {{ name(d.id) }}</li></ul></div>
+          <button v-if="more && v.decides && i" class="small" :disabled="busy" @click="lockIn(c)">Take this instead</button></li>
+      </ol>
+      <div class="row spread"><button class="plain small" :aria-expanded="more" @click="more = !more">{{ more ? 'Hide the fight' : 'See the fight' }}</button>
+        <button v-if="!voting" class="plain small" @click="voting = true">Change my vote</button></div>
+    </template>
+    <div class="end stack">
+      <p class="muted small"><template v-if="r.done.length">Voted: {{ and(r.done) }}. </template><template v-if="others.length">Still to vote: {{ and(others) }}.</template>
+        <template v-if="!v.decides && !voting"> Then Casey locks it in.</template></p>
+      <template v-if="v.decides && best && (!voting || peek)">
+        <button :class="{ main: !r.waiting.length }" :disabled="busy" @click="lockIn(best, second)">Lock in {{ best.name }}{{ second ? `, then ${second.name}` : '' }}</button>
+        <button v-if="second" class="plain" :disabled="busy" @click="lockIn(best)">Only {{ best.name }}</button>
+      </template>
+    </div>
+  </div>
+</template>
+
+<style scoped>
+ul, ol { list-style: none; margin: 0; padding: 0; }
+.title { background: var(--raised); border: 2px solid transparent; border-radius: 12px; } .title.in { border-color: var(--yes); } .title.out .tap { opacity: .5; }
+.tap { width: 100%; display: grid; grid-template-columns: 52px minmax(0, 1fr) 2.2rem; gap: .8rem; align-items: center; text-align: left; border: 0; background: none; border-radius: 12px; padding: .5rem; font-weight: 400; }
+.text { display: grid; gap: .1rem; line-height: 1.3; overflow-wrap: anywhere; }
+.number { width: 2.2rem; height: 2.2rem; border-radius: 50%; border: 2px dashed var(--line); display: grid; place-items: center; font-weight: 700; } .in .number { background: var(--yes); border: 0; color: #06281a; }
+.title .names { padding: 0 .6rem .5rem; } .buttons { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .5rem; padding: 0 .5rem .5rem; } .buttons button { padding: .4rem .3rem; line-height: 1.15; background: var(--panel); }
+.stand > li { display: grid; grid-template-columns: 1.6rem minmax(0, 1fr) auto; align-items: start; padding: .5rem 0; border-bottom: 1px solid var(--line); } .stand b { color: var(--gold); }
+.duels { color: var(--muted); margin-top: .3rem; } .duels .won { color: var(--yes); }
+.end { border-top: 1px solid var(--line); padding-top: .9rem; }
+</style>

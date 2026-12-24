@@ -2,7 +2,8 @@
 const me = useMe()
 const chosen = useState('list', () => localStorage.getItem('list') ?? '')
 const route = useRoute()   // a notification opens its own group: /?list=office
-watch(() => route.query.list, (l) => { if (me.value!.lists.some(x => x.id === l)) { chosen.value = String(l); navigateTo('/', { replace: true }) } }, { immediate: true })
+const show = useState('show', () => '')   // the section on screen; every start of the app begins with the first
+watch(() => route.query, (q) => { if (me.value!.lists.some(x => x.id === q.list)) { chosen.value = String(q.list); show.value = String(q.show ?? ''); navigateTo('/', { replace: true }) } }, { immediate: true })
 if (!me.value!.lists.some(l => l.id === chosen.value)) chosen.value = me.value!.lists[0]?.id ?? ''
 const v = ref<ListView | null>(null)
 const busy = ref(false)
@@ -16,24 +17,45 @@ async function load() {
 }
 async function act(body: Record<string, unknown>) {
   const gone: Record<string, string> = { done: 'Out of the votes', wake: 'Back in the votes', shelf: 'Back in the votes' }
-  const offered = () => [...v.value!.queues.flatMap(q => q.choice?.options ?? []), ...v.value!.films.flatMap(f => f.top)].find(c => c.id === body.title)
+  const offered = () => [...v.value!.queues.flatMap(q => q.round ? [...q.round.next, ...q.round.mine, ...q.round.field] : []), ...v.value!.films.flatMap(f => f.top)].find(c => c.id === body.title)
   const it = offered()
   if (body.do === 'seen' && it?.kind === 'series' && !confirm(`Mark every episode of ${it.name} as watched for you?`)) return
   busy.value = true
   try {
     const got = await api<ListView & { until: number | null }>(`list/${chosen.value}`, body); v.value = got
-    if (body.do === 'rest' && it && got.until) say(`${it.name}: not before ${until(got.until)}.${offered() ? ` Still in the vote: ${stands(offered()!)}.` : ''}`)
-    if (gone[String(body.do)]) say(gone[String(body.do)]!)
-    if (body.do === 'seen' && it) say(offered() ? `${it.name}: watched. It stays until everybody has seen it.` : `Everybody has seen ${it.name}. It's under Watched now, in Swipe and Browse.`)
+    if (body.do === 'rest' && it && got.until) say(`${it.name}: not before ${until(got.until)}.${offered() ? ` Still in the vote: ${stands(offered()!)}.` : ''}`, mine)
+    if (gone[String(body.do)]) say(gone[String(body.do)]!, mine)
+    if (body.do === 'seen' && it) say(v.value!.members.some(m => m !== me.value!.name && !it.seenBy.some(s => s === m || s.startsWith(`${m} (`))) ? `${it.name}: watched. It stays until everybody has seen it.` : `Everybody has seen ${it.name}. It's under Watched now, in Swipe and Browse.`, mine)
+    if (body.do === 'undo') say('Taken back. It is as it was before.')
+    // A decision for the group: what it did, and the way back.
+    const last = [...got.queues, ...got.films].map(x => x.undo).find(u => u && ({ confirm: 'voted in', skip: it?.kind === 'film' ? 'skipped' : 'swapped', choose: 'chosen' } as Record<string, string>)[String(body.do)] === u.what && u.name === it?.name)
+    if (last) say(body.do === 'confirm' ? `${last.name} is locked in.${got.queues.some(q => q.undo?.id === last.id && q.round) ? ' Next up: what comes after it.' : ''}` : body.do === 'choose' ? `Tonight: ${last.name}.` : `${last.name} is out for three days.`, () => act({ do: 'undo', id: last.id }))
   }
   catch (e) { say((e as Error).message); busy.value = false; await load().catch(() => {}) }
   finally { busy.value = false }
+}
+// The last thing you did yourself, the same undo as in Swipe.
+async function mine() {
+  try { const { undone } = await api<{ undone: string | null }>('undo', {}); await load(); say(undone ? `Undone: ${undone}` : 'Nothing to undo.') } catch (e) { say((e as Error).message) }
 }
 watch(chosen, (id) => { localStorage.setItem('list', id); v.value = null; load().catch(e => say(e.message)) }, { immediate: true })
 let timer: ReturnType<typeof setInterval>
 onMounted(() => { timer = setInterval(() => { if (!document.hidden) load().catch(() => {}) }, 4000) })
 onUnmounted(() => clearInterval(timer))
 const group = computed(() => (v.value?.members.length ?? 0) > 1)
+
+// One thing at a time (owner, 2026-12-24): each type of series, the films, the rewatches. The dot: your vote is still missing.
+const sections = computed(() => v.value ? [
+  ...v.value.queues.map(q => ({ id: q.style as string, name: PART_NAMES[q.style], dot: group.value && !!q.round?.waiting.includes(me.value!.name) })),
+  ...(v.value.films.length ? [{ id: 'films', name: 'Films', dot: false }] : []),
+  ...(v.value.rewatch.length ? [{ id: 'rewatch', name: 'Rewatch', dot: false }] : []),
+] : [])
+const at = computed(() => sections.value.some(s => s.id === show.value) ? show.value : sections.value[0]?.id)
+const queue = computed(() => v.value?.queues.find(q => q.style === at.value))
+const part = useState('film-part', () => localStorage.getItem('film-part') ?? 'live')
+watch(part, p => localStorage.setItem('film-part', p))
+const films = computed(() => at.value === 'films' ? v.value!.films.find(f => f.part === part.value) ?? v.value!.films[0] : undefined)
+const leftOut = computed(() => v.value?.leftOut.filter(o => queue.value ? o.kind === 'series' && o.part === at.value : films.value ? o.kind === 'film' && o.part === films.value.part : false) ?? [])
 </script>
 
 <template>
@@ -45,32 +67,42 @@ const group = computed(() => (v.value?.members.length ?? 0) > 1)
     <template v-if="v">
       <header><h1>{{ v.name }}</h1><p v-if="group" class="muted">{{ and(v.members) }}</p></header>
 
-      <section v-if="v.tonight" class="panel tonight">
-        <PosterImg :c="v.tonight" />
-        <div class="stack">
-          <p class="tag gold">Tonight's film</p><h2>{{ v.tonight.name }}</h2><p class="muted small">{{ facts(v.tonight) }}</p>
-          <button v-if="v.decides" :disabled="busy" @click="act({ do: 'choose', title: null })">Clear</button>
-        </div>
-      </section>
+      <div v-if="sections.length > 1" class="switch sections" role="tablist" aria-label="Sections">
+        <button v-for="x in sections" :key="x.id" role="tab" :aria-selected="x.id === at" @click="show = x.id">{{ x.name }}<i v-if="x.dot" aria-label="your vote is missing" /></button>
+      </div>
+      <button v-if="v.tonight && at !== 'films'" class="film-tonight" @click="show = 'films'"><span class="tag gold">Tonight's film</span> {{ v.tonight.name }}</button>
 
-      <SeriesQueue v-for="q in v.queues" :key="`${v.id} ${q.style}`" :v="v" :q="q" :busy="busy" :me="me!.name" @act="act" />
+      <SeriesQueue v-if="queue" :key="`${v.id} ${queue.style}`" :v="v" :q="queue" :busy="busy" :me="me!.name" @act="act" />
 
-      <section v-for="f in v.films" :key="f.part" class="stack" :data-films="f.part">
-        <h2>Top {{ PART_NAMES[f.part].toLowerCase() }} films</h2>
-        <p v-if="!f.top.length" class="muted">None starred yet. <NuxtLink to="/swipe">Swipe some in.</NuxtLink></p>
-        <ol class="stack"><FilmRow v-for="(c, i) in f.top" :key="c.id" :c="c" :place="i + 1" :decides="v.decides" :group="group" :busy="busy" @act="act" /></ol>
-        <p v-if="f.more" class="muted small">{{ f.more }} more behind these. Skip one and the next comes up.</p>
-      </section>
+      <template v-if="films">
+        <section v-if="v.tonight" class="panel tonight">
+          <PosterImg :c="v.tonight" />
+          <div class="stack">
+            <p class="tag gold">Tonight's film</p><h2>{{ v.tonight.name }}</h2><p class="muted small">{{ facts(v.tonight) }}</p>
+            <button v-if="v.decides" :disabled="busy" @click="act({ do: 'choose', title: null })">Clear</button>
+          </div>
+        </section>
+        <section class="stack" :data-films="films.part">
+          <div v-if="v.films.length > 1" class="switch" role="tablist" aria-label="Kind of film">
+            <button v-for="f in v.films" :key="f.part" role="tab" :aria-selected="f === films" @click="part = f.part">{{ PART_NAMES[f.part] }} films</button>
+          </div>
+          <p v-if="group && films.top.length" class="muted small">Say yes or no to each. {{ v.decides ? 'You then choose' : 'Casey then chooses' }} what you watch tonight.</p>
+          <p v-if="!films.top.length" class="muted">None starred yet. <NuxtLink to="/swipe">Swipe some in.</NuxtLink></p>
+          <ol class="stack"><FilmRow v-for="(c, i) in films.top" :key="c.id" :c="c" :place="i + 1" :decides="v.decides" :group="group" :busy="busy" @act="act" /></ol>
+          <p v-if="films.more" class="muted small">{{ films.more }} more behind these. Skip one and the next comes up.</p>
+          <UndoLast :u="films.undo" :busy="busy" @act="act" />
+        </section>
+      </template>
 
-      <section v-if="v.rewatch.length" class="stack" aria-label="Fancy a rewatch?">
+      <section v-if="at === 'rewatch'" class="stack" aria-label="Fancy a rewatch?">
         <h2>{{ group ? 'Fancy a rewatch?' : 'Your rewatch list' }}</h2>
         <p v-if="group" class="muted small">You have all seen these, and somebody would like to see them again.</p>
         <ul class="shelf"><li v-for="c in v.rewatch" :key="c.id"><PosterImg :c="c" /><strong>{{ c.name }}</strong><span v-if="group" class="muted small">{{ and(c.by) }}</span>
           <button v-if="v.decides && c.kind === 'film'" class="small" :disabled="busy" @click="act({ do: 'choose', title: c.id })">Watch this</button></li></ul>
       </section>
-      <details v-if="v.leftOut.length">
-        <summary class="muted">Left out for now: {{ v.leftOut.length }}</summary>
-        <ul><li v-for="o in v.leftOut" :key="o.id" class="row spread"><span>{{ o.name }} <span class="muted small">{{ o.who }} has seen it, {{ o.until ? `not again before ${until(o.until)}` : 'and is done with it' }}</span></span>
+      <details v-if="leftOut.length">
+        <summary class="muted">Left out for now: {{ leftOut.length }}</summary>
+        <ul><li v-for="o in leftOut" :key="o.id" class="row spread"><span>{{ o.name }} <span class="muted small">{{ o.who }} has seen it, {{ o.until ? `not again before ${until(o.until)}` : 'and is done with it' }}</span></span>
           <button v-if="o.who === me!.name" class="plain small" :disabled="busy" @click="act({ do: o.until ? 'wake' : 'shelf', title: o.id })">Bring it back</button></li></ul>
       </details>
       <NotifyPanel at="bottom" />
@@ -82,7 +114,9 @@ const group = computed(() => (v.value?.members.length ?? 0) > 1)
 ol, ul { list-style: none; margin: 0; padding: 0; }
 a { color: var(--gold); }
 summary { cursor: pointer; padding: .5rem 0; } details li { flex-wrap: nowrap; padding: .4rem 0; border-bottom: 1px solid var(--line); } details button { flex: none; }
-.shelf { display: grid; grid-auto-flow: column; grid-auto-columns: 110px; gap: .8rem; overflow-x: auto; padding-bottom: .4rem; } .shelf li { display: grid; gap: .3rem; align-content: start; font-size: .85rem; line-height: 1.25; } .shelf button { padding: .3rem .5rem; }
+.shelf { display: grid; grid-template-columns: repeat(auto-fill, minmax(100px, 1fr)); gap: 1rem .8rem; } .shelf li { display: grid; gap: .3rem; align-content: start; font-size: .85rem; line-height: 1.25; } .shelf button { padding: .3rem .5rem; }
+.sections { overflow-x: auto; scrollbar-width: none; } .sections button { white-space: nowrap; } .sections i { top: .3rem; right: .3rem; }
+.film-tonight { justify-self: start; text-align: left; }
 .tonight { display: grid; grid-template-columns: 110px 1fr; gap: 1rem; border: 1px solid #6b5220; }
 .tonight .tag { justify-self: start; }
 </style>

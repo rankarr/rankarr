@@ -9,6 +9,8 @@ export type ListView = ReturnType<typeof view>
 export interface PickPart { part: PartName, lists: string[], settled: number, total: number, want: number, untried: number, placing: string | null, ask: Card[] | null, skipped: boolean, cameUp: string[], order: Named[], backlog: Named[] }
 export interface Named { id: number, name: string, year: number | null }
 export type Queue = ListView['queues'][number]
+export type Round = NonNullable<Queue['round']>
+export type Finalist = Round['field'][number]
 export interface Me {
   id: string, name: string, admin: number, lists: { id: string, name: string }[],
   reviews: number, pick: Record<Kind, boolean>,
@@ -20,10 +22,12 @@ export type PartName = keyof typeof PART_NAMES   // 'anime' | 'asian' | 'western
 export const PARTS_OF: Record<Kind, PartName[]> = { film: ['anime', 'live'], series: ['anime', 'asian', 'western'] }
 
 export const useToast = () => useState<string>('toast', () => '')
+export const useToastUndo = () => useState<(() => void) | null>('toast-undo', () => null)
 let timer: ReturnType<typeof setTimeout> | undefined
-export function say(message: string) {
-  const t = useToast(); t.value = message
-  clearTimeout(timer); timer = setTimeout(() => { t.value = '' }, 4500)
+// With an undo the message stays longer and has a button for it.
+export function say(message: string, undo?: () => void) {
+  const t = useToast(); t.value = message; useToastUndo().value = undo ?? null
+  clearTimeout(timer); timer = setTimeout(() => { t.value = '' }, undo ? 9000 : 4500)
 }
 
 export async function api<T = unknown>(path: string, body?: object): Promise<T> {
