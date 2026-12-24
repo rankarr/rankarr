@@ -32,6 +32,16 @@ input, select { background: var(--ink); border: 1px solid var(--line); border-ra
 .tabs { display: flex; gap: .4rem; overflow-x: auto; scrollbar-width: none; margin: 0 -1rem; padding: 3px 1rem; }
 .tabs button { white-space: nowrap; background: none; color: var(--muted); }
 .tabs button[aria-selected="true"] { background: var(--text); border-color: var(--text); color: var(--ink); }
+/* The switch over a page (KindSwitch, SeasonSwitch). */
+/* On one row; only Vote on a narrow phone, with a rewatch list and every kind, needs a second. */
+.bar { display: flex; flex-wrap: wrap; gap: .5rem; max-width: 100%; }
+.bar .kind, .bar .part { display: flex; border: 1px solid #6d6382; } .bar .kind { border-radius: 13px; padding: 2px; } .bar .part { border-color: var(--line); border-radius: 999px; }
+.bar button { position: relative; border: 0; background: none; color: var(--muted); padding: .2rem .85rem; min-width: 3.6rem; min-height: 44px; white-space: nowrap; }   /* wide enough for a finger, "All" too */
+.bar .kind button { border-radius: 10px; min-height: 38px; } .bar .kind [aria-selected="true"] { background: var(--text); color: var(--ink); } .bar .part [aria-selected="true"] { background: var(--gold); color: #241700; }
+.bar i { position: absolute; top: .3rem; right: .2rem; width: 7px; height: 7px; border-radius: 50%; background: var(--gold); } .bar [aria-selected="true"] i { background: #8a4b00; }
+@media (max-width: 460px) { .bar { gap: .4rem; } .bar button { font-size: .86rem; padding-inline: .5rem; min-width: 3.1rem; } }
+@media (max-width: 400px) { .bar button { font-size: .84rem; padding-inline: .34rem; min-width: 2.8rem; } }
+@media (max-width: 335px) { .bar { gap: .3rem; } .bar button { font-size: .78rem; padding-inline: .2rem; min-width: 2.5rem; } }
 .tag { display: inline-block; border: 1px solid var(--line); border-radius: 6px; padding: 0 .4rem; font-size: .78rem; color: var(--muted); }
 .tag.gold { color: var(--gold); border-color: #6b5220; }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }

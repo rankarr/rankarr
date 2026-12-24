@@ -1,7 +1,7 @@
 import { all, one, run } from '../../lib/db.ts'
 import { ownedBy } from '../../lib/people.ts'
 import { pushKey } from '../../lib/phones.ts'
-import { canRedo, isSettled, listsOf, person, rankings, reviewsOf } from '../../lib/lists.ts'
+import { canRedo, isSettled, lateOnes, listsOf, mayRequest, person, rankings, reviewsOf } from '../../lib/lists.ts'
 export default route(({ db, who, event }) => {
   if (getQuery(event).look) run(db, "INSERT OR REPLACE INTO meta VALUES ('look', ?)", String(Date.now()))   // just come to the app: the worker looks at Seerr's stars now
   // Only the top 5 asks for attention; carrying on past it is up to you.
@@ -11,6 +11,7 @@ export default route(({ db, who, event }) => {
     reviews: reviewsOf(db, who).length, redo: canRedo(db, who),
     pick: { film: waiting('film'), series: waiting('series') },
     failed: all(db, `SELECT k.id, k.kind, t.name FROM tasks k JOIN titles t ON t.id = k.title WHERE k.person = ? AND k.state = 'failed' AND k.finished > ?`, who, Date.now() - 86_400_000),
+    late: lateOnes(db, who).length > 0, mayRequest: mayRequest(db, who),
     pushKey: pushKey(db),
     synced: Number(one(db, "SELECT value FROM meta WHERE key = 'synced'")?.value ?? 0),
   }

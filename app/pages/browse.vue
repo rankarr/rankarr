@@ -4,8 +4,7 @@ const KEEP = { kind: 'series' as 'film' | 'series', part: '' as PartName | '', s
 const f = useState('browse', () => ({ ...KEEP, ...JSON.parse(localStorage.getItem('browse') ?? '{}') as Partial<typeof KEEP> }))
 const find = useState('browse-find', () => '')
 const all = useState<Title[] | null>('library', () => null)
-const load = async () => { all.value = await api<Title[]>('library') }
-load().catch(e => say(e.message))
+loadLibrary().catch(e => say(e.message))
 watch(f, v => localStorage.setItem('browse', JSON.stringify(v)), { deep: true })
 watch(() => f.value.kind, () => { f.value.part = '' })
 
@@ -33,11 +32,44 @@ const SORT: Record<string, [string, (a: Title, b: Title) => number]> = {
   year: ['Newest made', (a, b) => (b.year ?? 0) - (a.year ?? 0)], score: ['My ratings', (a, b) => (b.score ?? 0) - (a.score ?? 0)],
 }
 const plain = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
-const matching = computed(() => { const w = plain(find.value).split(/\s+/).filter(Boolean); return (all.value ?? []).filter(t => w.every(x => plain(t.name).includes(x))) })
+// The rest of the world, from Seerr, once somebody stops typing. What is here under another name joins the ones here.
+const far = ref<{ q: string, page: number, more: boolean, titles: Title[] }>(); const busy = ref(false); const trouble = ref('')
+const outside = ref(new Set<number>())   // what wasn't here when it was found: it stays in its place when it becomes a favourite
+let typing: ReturnType<typeof setTimeout> | undefined
+const wanted = () => find.value.trim().replace(/\s+/g, ' ')
+async function look(page = 1) {
+  const q = wanted(); busy.value = true; trouble.value = ''
+  try {
+    const got = await api<{ titles: Title[], more: boolean }>(`search?q=${encodeURIComponent(q)}&page=${page}`)
+    if (q !== wanted()) return
+    const before = page > 1 && far.value ? far.value.titles.filter(t => !got.titles.some(x => x.id === t.id)) : []
+    if (page === 1) outside.value = new Set()
+    for (const t of got.titles) if (!t.known) outside.value.add(t.id)
+    far.value = { q, page, more: got.more, titles: [...before, ...got.titles] }
+  } catch (e) { if (q === wanted()) trouble.value = (e as Error).message } finally { if (q === wanted()) busy.value = false }
+}
+watch(find, () => { clearTimeout(typing); far.value = undefined; trouble.value = ''; busy.value = wanted().length > 1; if (busy.value) typing = setTimeout(look, 450) }, { immediate: true })
+onUnmounted(() => clearTimeout(typing))
+const others = computed(() => (far.value?.titles ?? []).filter(t => outside.value.has(t.id)).map(t => all.value?.find(x => x.id === t.id) ?? t))
+const adding = ref(0)
+async function heart(t: Title) {
+  if (adding.value) return
+  adding.value = t.id
+  const on = !t.star; const put = (v: boolean) => { t.star = v; const x = far.value?.titles.find(x => x.id === t.id); if (x) x.star = v }
+  put(on)   // at once; back if it fails
+  try { await api('title', { title: t.id, do: on ? 'star' : 'unstar' }); say(on ? `${t.name} is a favourite` : `${t.name}: no longer a favourite`); refreshMe().catch(() => {}); loadLibrary().catch(() => {}) }
+  catch (e) { put(!on); say((e as Error).message) } finally { adding.value = 0 }
+}
+const matching = computed(() => {
+  const w = plain(find.value).split(/\s+/).filter(Boolean); const same = new Set(far.value?.titles.map(t => t.id))
+  return (all.value ?? []).filter(t => t.known && !outside.value.has(t.id) && (w.every(x => plain(t.name).includes(x)) || same.has(t.id)))
+})
 const inKind = computed(() => matching.value.filter(t => t.kind === f.value.kind && (!f.value.part || t.part === f.value.part)))
 const found = computed(() => inKind.value.filter((SHOW[f.value.show] ?? SHOW.all!)[1]).sort((SORT[f.value.sort] ?? SORT.name!)[1]))
 // Nothing with these filters, but the name does exist: say where.
 const elsewhere = computed(() => find.value.trim() && !found.value.length ? matching.value.slice(0, 12) : [])
+
+const only = computed(() => wanted().length > 1 && !elsewhere.value.length)   // nothing of ours by that name: just what Seerr has
 
 const some = ref(60)
 watch([f, find], () => { some.value = 60 }, { deep: true })
@@ -59,7 +91,7 @@ const mark = (t: Title) => [t.star && 'favourite', t.place && `place ${t.place}`
       <select v-model="f.sort" aria-label="Order"><option v-for="(s, k) in SORT" :key="k" :value="k">{{ s[0] }}</option></select>
     </div>
     <template v-if="all">
-      <p class="muted small" role="status">{{ found.length }} {{ f.kind === 'film' ? (found.length === 1 ? 'film' : 'films') : 'series' }}</p>
+      <p v-if="found.length || !only" class="muted small" role="status">{{ found.length }} {{ f.kind === 'film' ? (found.length === 1 ? 'film' : 'films') : 'series' }}</p>
       <ul class="grid">
         <li v-for="t in found.slice(0, some)" :key="t.id">
           <button :aria-label="[t.name, mark(t)].filter(Boolean).join(', ')" @click="openTitle(t.id)">
@@ -69,25 +101,42 @@ const mark = (t: Title) => [t.star && 'favourite', t.place && `place ${t.place}`
         </li>
       </ul>
       <div v-if="found.length > some" ref="end" />
-      <div v-if="!found.length" class="stack">
+      <div v-if="!found.length && !only" class="stack">
         <p class="muted">Nothing here with these filters.</p>
         <template v-if="elsewhere.length"><p>Found outside them:</p>
           <button v-for="t in elsewhere" :key="t.id" class="other" @click="openTitle(t.id)">{{ t.name }} <span class="muted small">{{ t.kind === 'film' ? 'Film' : 'Series' }}{{ t.year ? `, ${t.year}` : '' }}</span></button></template>
-        <p v-else-if="find.trim()" class="muted small">Not in the library, and it is nobody's favourite. Look for it in <a href="https://requests.example.com" target="_blank" rel="noopener">Seerr</a>; put on your watchlist there, it shows up here within 15 minutes.</p>
       </div>
+      <section v-if="wanted().length > 1" class="stack far" aria-label="Everywhere else">
+        <h2>Everywhere else</h2>
+        <ul v-if="others.length" class="grid">
+          <li v-for="t in others" :key="t.id">
+            <button :aria-label="[t.name, mark(t)].filter(Boolean).join(', ')" @click="openTitle(t.id)">
+              <PosterImg :c="{ ...t, star: false }" />
+              <span class="name">{{ t.name }}</span><span class="muted small">{{ t.kind === 'film' ? 'Film' : 'Series' }}{{ t.year ? `, ${t.year}` : '' }}</span>
+            </button>
+            <button v-if="!t.seen" class="heart" :aria-pressed="t.star" :aria-label="`${t.name}: favourite`" :disabled="adding === t.id" @click="heart(t)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.5S3.5 15.4 3.5 9.3A4.7 4.7 0 0 1 12 6.6a4.7 4.7 0 0 1 8.5 2.7c0 6.1-8.5 11.2-8.5 11.2z" /></svg></button>
+          </li>
+        </ul>
+        <p v-if="busy" class="muted small" role="status">Searching Seerr…</p>
+        <p v-else-if="trouble" class="row small"><span>{{ trouble }}</span><button @click="look()">Try again</button></p>
+        <p v-else-if="far && !others.length" class="muted small">Seerr knows nothing else by that name.</p>
+        <button v-if="far?.more && !busy" @click="look(far!.page + 1)">More</button>
+      </section>
     </template>
   </main>
 </template>
 
 <style scoped>
 .page { gap: .9rem; }
-a { color: var(--gold); }
 .filters { display: grid; grid-template-columns: 1fr 1fr; } .filters .bar { grid-column: 1 / -1; }
 .filters select { border-radius: 999px; font-weight: 600; text-overflow: ellipsis; padding: .4rem .8rem; }
 .grid { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(98px, 1fr)); gap: 1rem .7rem; }
 .grid li { min-width: 0; }
-.grid button { display: grid; gap: .35rem; width: 100%; padding: 0; border: 0; background: none; border-radius: 10px; text-align: left; align-content: start; }
+.grid li { position: relative; } .grid li > button:first-child { display: grid; gap: .35rem; width: 100%; padding: 0; border: 0; background: none; border-radius: 10px; text-align: left; align-content: start; }
 .away :deep(img) { opacity: .5; }
 .name { font-size: .85rem; font-weight: 600; line-height: 1.25; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.far { margin-top: .6rem; }
+.heart { position: absolute; right: .35rem; top: calc((100cqw) * 1.5 - 44px - .35rem); width: 44px; padding: 0; display: grid; place-items: center; border: 0; background: #15121be6; } .grid li { container-type: inline-size; }
+.heart svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2; } .heart[aria-pressed="true"] { background: var(--gold); color: #241700; } .heart[aria-pressed="true"] svg { fill: currentColor; }
 .other { justify-self: stretch; text-align: left; border-radius: 12px; }
 </style>

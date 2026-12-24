@@ -1,0 +1,129 @@
+// Titles from outside: a search in Seerr, and whole anime seasons. They are only written down as found; they become part of Up Next
+// when somebody wants one (LIVE in lib/db.ts). Changes nothing in Seerr.
+import { existsSync, renameSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { all, one, run, tx, SEASONS, type DB, type Season } from '../lib/db.ts'
+import { FIRST_YEAR, seasonRead } from '../lib/lists.ts'
+import { airingOf, list, num, styleOf, text, tmdbPoster, type AniList, type Json, type Listed, type Seerr } from './apps.ts'
+import { fromSeerr, saveTitle } from './sync.ts'
+
+const DAY = 86_400_000
+async function each<T, R>(items: T[], many: number, fn: (x: T) => Promise<R>): Promise<R[]> {
+  const out: R[] = []; let next = 0
+  await Promise.all(Array.from({ length: many }, async () => { while (next < items.length) { const i = next++; out[i] = await fn(items[i]!) } }))
+  return out
+}
+const known = (db: DB, kind: string, tmdb: number) => one(db, 'SELECT id FROM titles WHERE kind = ? AND tmdb = ?', kind, tmdb)?.id as number | undefined
+const poster = (dir: string, id: number) => join(dir, 'posters', `${id}.jpg`)
+async function keepPoster(dir: string, id: number, path: string | null) {
+  const file = poster(dir, id)
+  if (!path || existsSync(file)) return
+  try { const img = await tmdbPoster(path); writeFileSync(file + '.tmp', img); renameSync(file + '.tmp', file) } catch { /* the pages draw one */ }
+}
+function add(db: DB, kind: 'film' | 'series', tmdb: number, d: Json): number {
+  return tx(db, () => {
+    const last = one(db, 'SELECT COALESCE(MAX(id), 0) n FROM titles')!.n as number
+    const id = saveTitle(db, fromSeerr(kind, tmdb, d))
+    if (id > last) run(db, 'UPDATE titles SET found = ? WHERE id = ?', Date.now(), id)   // else it was here, under another number
+    return id
+  })
+}
+// Everything Seerr says about one title: its type if nobody chose one, and whether it is still airing. For one that was only found, as
+// soon as somebody wants it: an anime that is still airing must not come up in a vote meanwhile.
+export async function learn(db: DB, sr: Seerr, id: number, d?: Json) {
+  const t = one(db, 'SELECT kind, tmdb, style FROM titles WHERE id = ?', id)
+  if (!t?.tmdb) return
+  d ??= await sr.details(t.kind, t.tmdb)
+  const style = t.style ?? styleOf(d); const a = airingOf(d)
+  tx(db, () => {
+    saveTitle(db, fromSeerr(t.kind, t.tmdb, d))
+    run(db, 'UPDATE titles SET style = COALESCE(style, ?) WHERE id = ?', style, id)
+    if (t.kind === 'series') run(db, 'UPDATE titles SET airing = ?, air_next = ?, air_at = ?, season = COALESCE(?, season), aired = COALESCE(?, aired) WHERE id = ?', style === 'anime' ? Number(a.airing) : null, a.next, Date.now(), a.season, a.last, id)
+  })
+}
+
+// ---------------------------------------------------------------- a search
+export async function search(db: DB, dir: string, sr: Seerr, q: string, page: number) {
+  const got = await sr.search(q, page)
+  const ids = await each(got.results, 8, async (r) => {
+    const id = known(db, r.kind, r.tmdb) ?? add(db, r.kind, r.tmdb, r.d)
+    await keepPoster(dir, id, text(r.d.posterPath)); return id
+  })
+  return { ids: [...new Set(ids)], pages: got.pages }
+}
+
+// ---------------------------------------------------------------- a season
+// AniList says what is in it. Its number in Seerr (TMDB's) comes from the community list; a new one that isn't there yet from the season
+// before it, or by its name in Seerr. What can't be found at all comes in later, on top of the deck.
+const plain = (s: string | null) => (s ?? '').normalize('NFKD').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '')
+async function byName(sr: Seerr, m: Listed): Promise<number | null> {
+  const names = [m.english, m.romaji].filter(n => n !== null)
+  for (const n of names) {
+    const got = (await sr.search(n, 1)).results.filter(r => r.kind === 'series' && r.d.originalLanguage === 'ja' && Array.isArray(r.d.genreIds) && r.d.genreIds.includes(16))
+    for (const r of got) {
+      const day = Date.parse(text(r.d.firstAirDate) ?? ''); const same = [r.d.name, r.d.originalName].some(x => names.map(plain).includes(plain(text(x))))
+      if (Number.isNaN(day) ? same : m.starts ? Math.abs(day - Date.parse(m.starts)) < 100 * DAY : same && Math.abs(new Date(day).getFullYear() - m.year) <= 1) return r.tmdb
+    }
+  }
+  return null
+}
+export async function readSeason(db: DB, dir: string, sr: Seerr, al: AniList, year: number, season: Season) {
+  const listed = await al.season(year, season); const ids = await al.ids(); const now = Date.now()
+  const linked = await each(listed, 4, async (m) => {
+    const before = m.before.map(i => ids.get(i)).filter(i => i !== undefined)
+    return { m, tmdb: ids.get(m.id) ?? before[0] ?? await byName(sr, m), before }
+  })
+  const rows = new Map<number, { m: Listed, tmdb: number, before: number[] }>()   // the most popular first; two parts of one show are one title
+  for (const x of linked) if (x.tmdb && !rows.has(x.tmdb)) rows.set(x.tmdb, { ...x, tmdb: x.tmdb })
+  const titles = await each([...rows.values()], 6, async (x) => {
+    try {
+      let id = known(db, 'series', x.tmdb)
+      if (!id || (!existsSync(poster(dir, id)) && !one(db, 'SELECT 1 FROM titles WHERE id = ? AND on_disk = 1', id))) {
+        const d = await sr.details('series', x.tmdb)
+        if (!id) { id = add(db, 'series', x.tmdb, d); run(db, "UPDATE titles SET style = COALESCE(style, 'anime') WHERE id = ?", id); await learn(db, sr, id, d) }
+        await keepPoster(dir, id, text(d.posterPath))
+      }
+      return { ...x, id }
+    } catch { return null }   // gone from TMDB, or for next time
+  })
+  const found = titles.filter(x => x !== null)
+  if (rows.size && !found.length) throw new Error('Seerr knows none of them')
+  tx(db, () => {
+    const was = new Map(all(db, 'SELECT title, late FROM season_titles WHERE year = ? AND season = ?', year, season).map(r => [r.title as number, r.late as number | null]))
+    const again = seasonRead(db, year, season) !== null
+    run(db, 'DELETE FROM season_titles WHERE year = ? AND season = ?', year, season)
+    found.forEach((x, i) => {
+      const before = x.before.filter(t => t !== x.tmdb).map(t => known(db, 'series', t)).filter(t => t !== undefined)
+      run(db, 'INSERT OR IGNORE INTO season_titles VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', year, season, x.id, i, x.m.english ?? x.m.romaji ?? '', Number(x.m.before.length > 0), x.m.starts, x.m.episodes,
+        JSON.stringify(before), was.has(x.id) ? was.get(x.id)! : again ? now : null)
+    })
+    run(db, 'INSERT OR REPLACE INTO season_reads VALUES (?, ?, ?)', year, season, now)
+  })
+  return { listed: listed.length, found: found.length }
+}
+
+// ---------------------------------------------------------------- what the web app asks
+// It faces the internet, so what it asks is checked here once more. An answer is only numbers of titles, never anything Seerr said.
+export async function answer(db: DB, dir: string, sr: Seerr, al: AniList, log: (m: string) => void, busy: Set<number>) {
+  run(db, 'DELETE FROM asks WHERE at < ?', Date.now() - DAY)
+  await Promise.all(all(db, 'SELECT * FROM asks WHERE answer IS NULL AND at > ? ORDER BY id LIMIT 20', Date.now() - 60_000).filter(a => !busy.has(a.id)).map(async (a) => {
+    busy.add(a.id)
+    let said: object
+    try {
+      const v = JSON.parse(a.q)
+      if (a.kind === 'search' && typeof v.q === 'string' && v.q.trim() && v.q.length <= 100 && Number.isInteger(v.page) && v.page >= 1 && v.page <= 50) said = await search(db, dir, sr, v.q.trim(), v.page)
+      else if (a.kind === 'season' && SEASONS.includes(v.season) && Number.isInteger(v.year) && v.year >= FIRST_YEAR && v.year <= new Date().getFullYear() + 1) {
+        const r = await readSeason(db, dir, sr, al, v.year, v.season); log(`season ${v.season} ${v.year}: ${r.found} of ${r.listed}`); said = { ok: true }
+      } else throw new Error('odd question')
+    } catch (e) { log(`${a.kind}: ${e instanceof Error ? e.message : e}`); said = { error: true } }
+    run(db, 'UPDATE asks SET answer = ? WHERE id = ?', JSON.stringify(said), a.id); busy.delete(a.id)
+  }))
+}
+// This season and everything after it, once a day: new shows are announced and linked all the time.
+export function dueSeasons(db: DB, now = new Date()): { year: number, season: Season }[] {
+  const y = now.getFullYear(); const q = Math.floor(now.getMonth() / 3); const h = now.getHours()
+  return [y, y + 1].flatMap(year => SEASONS.map(season => ({ year, season }))).filter((s, i) => {
+    const at = seasonRead(db, s.year, s.season); const age = at === null ? Infinity : now.getTime() - at
+    return i >= q && (age > 2 * DAY || (age > DAY / 2 && h >= 3 && h < 6))
+  })
+}

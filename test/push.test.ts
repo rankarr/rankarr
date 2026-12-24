@@ -93,3 +93,12 @@ test('a phone that is gone is forgotten; a refusal is kept for the health page; 
   w.p.setAnswer(400); await hello(); assert.equal(w.p.calls(), 4); assert.ok(one(w.db, 'SELECT failed FROM phones')!.failed)
   w.p.setAnswer(410); await hello(); assert.equal(all(w.db, 'SELECT * FROM phones').length, 0)
 })
+test('new anime in a season somebody has swiped in: said once, together, at most every three days', async (t) => {
+  const w = await world(t); w.phone('casey'); w.phone('connie'); quiet(w.db, 'us', 'students', 'office')
+  const joins = (id: number, late: number | null) => run(w.db, "INSERT INTO season_titles VALUES (2027, 'winter', ?, ?, 'x', 0, NULL, 12, '[]', ?)", id, id, late)
+  const about = async (h: number, day = 6) => { await w.go(at(h, day)); return w.took().filter(x => x[2]!.startsWith('/swipe')) }
+  joins(20, null); joins(21, null); run(w.db, "INSERT INTO season_swipes VALUES ('casey', 2027, 'winter', ?)", at(1)); L.swipe(w.db, 'casey', 20, 'new', 'left')
+  assert.deepEqual(await about(10), []); joins(22, at(2)); joins(23, at(2))
+  assert.deepEqual(await about(8), []); assert.deepEqual(await about(11), [['casey', '2 new anime in Winter 2027', '/swipe?year=2027&season=winter']]); assert.deepEqual(await about(12), [])
+  joins(24, at(13)); assert.deepEqual(await about(14, 7), []); assert.deepEqual(await about(14, 10), [['casey', '1 new anime in Winter 2027', '/swipe?year=2027&season=winter']])
+})

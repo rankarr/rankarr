@@ -3,9 +3,10 @@ import assert from 'node:assert/strict'
 import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { open, all, one, run } from '../lib/db.ts'
+import { open, all, one, run, type Season } from '../lib/db.ts'
 import * as L from '../lib/lists.ts'
-import { airingOf, isNewSeason, jellyfin, seerr, styleOf } from '../worker/apps.ts'
+import { anilist, airingOf, isNewSeason, jellyfin, seerr, styleOf } from '../worker/apps.ts'
+import { answer, dueSeasons, readSeason } from '../worker/find.ts'
 import { starNews, sync } from '../worker/sync.ts'
 import { doTasks } from '../worker/tasks.ts'
 import { fakes, type Made } from './fakes.ts'
@@ -16,8 +17,9 @@ async function world(t: any) {
   const base = await f.start(); t.after(() => f.server.close())
   const dir = mkdtempSync(join(tmpdir(), 'upnext-')); const db = open(dir)
   const jf = jellyfin(base, 'jk'); const sr = seerr(`${base}/api/v1`, 'sk')
+  const al = anilist(`${base}/anilist`, `${base}/animelist`)
   const id = (tmdb: number) => one(db, 'SELECT id FROM titles WHERE tmdb = ?', tmdb)!.id as number
-  return { f, db, jf, sr, id, read: () => sync(db, dir, jf, sr), work: (w = 'stars,seen') => doTasks(db, jf, sr, new Set(w.split(',')), () => {}) }
+  return { f, db, dir, jf, sr, al, id, season: (y = 2026, s: Season = 'autumn') => readSeason(db, dir, sr, al, y, s), read: () => sync(db, dir, jf, sr), work: (w = 'stars,seen,requests') => doTasks(db, jf, sr, new Set(w.split(',')), () => {}) }
 }
 
 test('reads titles, stars and watched marks; a star not on disk brings its title', async (t) => {
@@ -142,4 +144,72 @@ test('tasks for strangers or unknown kinds are refused', async (t) => {
   const { f, db, id, read, work } = await world(t); await read()
   for (const [k, p] of [['star', 'seerr-admin'], ['delete', 'casey']]) run(db, 'INSERT INTO tasks (kind, person, title, at) VALUES (?, ?, ?, 0)', k, p, id(1))
   await work(); assert.deepEqual(all(db, 'SELECT state FROM tasks').map(t => t.state), ['failed', 'failed']); assert.deepEqual(f.calls, [])
+})
+
+// ---------------------------------------------------------------- search, seasons, requests
+const show = (name: string, tmdb: number, more: Partial<Made> = {}): Made => ({ type: 'Series', name, tmdb, year: 2026, rating: 8, genres: ['Animation'], ...more })
+const names = (db: any, who: string, y = 2026, s: Season = 'autumn') => L.seasonCards(db, who, y, s).cards.map(c => c.name)
+async function autumn(t: any) {
+  const w = await world(t)
+  w.f.known.push(show('New A', 30, { airs: { last: '2026-12-20', next: '2026-12-27', status: 'Returning Series' } }), show('Old B', 31, { year: 2020 }), show('New C', 32), show('Late D', 33, { airs: { last: '2026-10-10' } }))
+  w.f.seasons.set('2020 FALL', [{ id: 500, name: 'Old B', tmdb: 31 }])
+  w.f.seasons.set('2026 FALL', [{ id: 501, name: 'Old B Season 2', day: '2026-10-02', after: [500] }, { id: 502, name: 'New A', tmdb: 30, day: '2026-10-03' }, { id: 503, name: 'New C', tmdb: 32, day: '2026-10-04' }, { id: 505, name: 'Nowhere', day: '2026-10-05' }])
+  await w.read(); await w.season(); return w
+}
+test('a season: new shows first, then returning ones, linked through the season before; nothing of it is in Up Next yet', async (t) => {
+  const { db, f } = await autumn(t)
+  assert.deepEqual(names(db, 'casey'), ['New A', 'New C', 'Old B']); assert.deepEqual(L.seasonCards(db, 'casey', 2026, 'autumn').cards.map(c => c.airs.returning), [false, false, true])
+  assert.equal(L.library(db, 'casey').length, 3); assert.equal(L.cards(db, 'connie', 'new', 'series').left, 1); assert.ok(!f.calls.some(c => !c.startsWith('GET')))
+  assert.equal(one(db, 'SELECT airing FROM titles WHERE tmdb = 30')!.airing, 1)
+})
+test('a season: a yes is a favourite and reaches the others once; a no is only yours, and stays', async (t) => {
+  const { db, f, id, read, work, season } = await autumn(t)
+  L.swipeSeason(db, 'casey', id(30), 2026, 'autumn', 'right'); L.swipeSeason(db, 'casey', id(31), 2026, 'autumn', 'left'); L.swipeSeason(db, 'connie', id(30), 2026, 'autumn', 'left'); await work(); await read()
+  assert.deepEqual(f.stars.get('casey')!.map(s => s.name), ['New A']); assert.deepEqual(names(db, 'casey'), ['New C']); assert.deepEqual(names(db, 'connie'), ['New C', 'Old B'])
+  const deck = (who: string) => L.cards(db, who, 'new', 'series').cards.map(c => c.name)
+  assert.deepEqual(deck('connie'), ['Show']); assert.ok(deck('alice').includes('New A')); assert.ok(!deck('alice').includes('Old B'))   // connie said no already
+  assert.ok(!L.library(db, 'connie').some(x => x.name === 'Old B')); assert.ok(L.library(db, 'connie').some(x => x.name === 'New A'))
+  f.seasons.set('2027 WINTER', [{ id: 600, name: 'Old B Season 3', day: '2027-01-05', after: [501] }]); f.seasons.get('2026 FALL')![0]!.tmdb = 31
+  const al2 = anilist(`${await base(f)}/anilist`, `${await base(f)}/animelist`); await readSeason(db, mkdtempSync(join(tmpdir(), 'upnext-')), seerr(`${await base(f)}/api/v1`, 'sk'), al2, 2027, 'winter')
+  assert.deepEqual(names(db, 'casey', 2027, 'winter'), []); assert.deepEqual(names(db, 'connie', 2027, 'winter'), ['Old B'])
+  L.startAgain(db, 'casey', 'new', 'series'); await season(); assert.deepEqual(names(db, 'casey'), ['New C'])
+  L.seasonAgain(db, 'casey', 2026, 'autumn'); assert.deepEqual(names(db, 'casey'), ['New C', 'Old B'])
+  L.swipeSeason(db, 'casey', id(32), 2026, 'autumn', 'right'); L.undo(db, 'casey'); assert.ok(!L.library(db, 'alice').some(x => x.name === 'New C'))
+  assert.throws(() => L.swipeSeason(db, 'casey', id(1), 2026, 'autumn', 'left'), /not in this season/)
+})
+const base = async (f: any) => `http://127.0.0.1:${f.server.address().port}`
+test('a season: what Seerr only knows later comes on top, for who had begun on it', async (t) => {
+  const { db, f, id, season } = await autumn(t); assert.deepEqual(L.lateOnes(db, 'casey'), [])
+  L.swipeSeason(db, 'casey', id(30), 2026, 'autumn', 'left'); await new Promise(r => setTimeout(r, 5))
+  f.seasons.get('2026 FALL')!.push({ id: 504, name: 'Late D', day: '2026-10-09' }); await season()   // not in the community list: found by its name
+  assert.deepEqual(names(db, 'casey'), ['Late D', 'New C', 'Old B']); assert.deepEqual(L.lateOnes(db, 'casey').map(x => x.name), ['Late D']); assert.equal(names(db, 'connie').at(0), 'New A'); assert.deepEqual(L.lateOnes(db, 'connie'), [])
+  await season(); assert.equal(L.lateOnes(db, 'casey').length, 1); L.swipeSeason(db, 'casey', id(33), 2026, 'autumn', 'left'); assert.deepEqual(L.lateOnes(db, 'casey'), [])
+})
+test('seasons to choose from: not the empty ones, and those to come only once something is known', async (t) => {
+  const { db, f, season } = await autumn(t); const now = new Date(2026, 11, 24)
+  const of = (y: number) => L.seasonsOf(db, now).find(x => x.year === y)?.seasons
+  assert.equal(of(2027), undefined); assert.deepEqual(of(2026), ['winter', 'spring', 'summer', 'autumn']); assert.equal(of(1989), undefined); assert.ok(of(1990))
+  await season(2026, 'spring'); assert.deepEqual(of(2026), ['winter', 'summer', 'autumn'])
+  f.seasons.set('2027 WINTER', [{ id: 700, name: 'New C', tmdb: 32 }]); await season(2027, 'winter'); await season(2027, 'spring'); assert.deepEqual(of(2027), ['winter'])
+  assert.deepEqual(dueSeasons(db, now).map(s => `${s.year} ${s.season}`), ['2027 summer', '2027 autumn'])
+})
+test('a search: films and series, no people; found is not yet in Up Next, wanted is; odd questions get no answer', async (t) => {
+  const { db, dir, f, sr, al, id, read, work } = await world(t); await read(); f.known.push(show('Else B', 40))
+  const ask = async (kind: string, q: object) => { run(db, 'INSERT INTO asks (kind, q, at) VALUES (?, ?, ?)', kind, JSON.stringify(q), Date.now()); await answer(db, dir, sr, al, () => {}, new Set()); return JSON.parse(one(db, 'SELECT answer FROM asks ORDER BY id DESC LIMIT 1')!.answer) }
+  const got = await ask('search', { q: 'else', page: 1 }); assert.deepEqual(got, { ids: [id(9), id(40)], pages: 1 })
+  assert.equal(L.library(db, 'casey').length, 3); assert.deepEqual(L.library(db, 'casey', got.ids).filter(x => !x.known).map(x => x.name).sort(), ['Else B', 'Elsewhere'])
+  L.act(db, 'casey', id(40), 'star'); await work(); assert.equal(one(db, 'SELECT style FROM titles WHERE tmdb = 40')!.style, 'anime'); assert.equal(L.library(db, 'connie').length, 4)
+  assert.deepEqual((await ask('search', { q: 'one', page: 1 })).ids, [id(1)])
+  for (const [k, q] of [['search', { q: '', page: 1 }], ['search', { q: 'x', page: 1.5 }], ['season', { year: 1900, season: 'autumn' }], ['season', { year: 2026, season: 'x' }], ['request', {}]] as const) assert.deepEqual(await ask(k, q), { error: true })
+})
+test('get it now: as that person, the first season, once; who may not is told, and too new is no fault', async (t) => {
+  const { db, f, id, work } = await autumn(t); f.known.push(show('Too new', 50, { tvdb: null }))
+  L.getIt(db, 'connie', id(32)); await work(); assert.deepEqual(f.requests, [{ by: 'connie', tmdb: 32, seasons: [1] }]); assert.deepEqual(f.stars.get('connie')!.map(s => s.name), ['New C'])
+  const at = (tmdb: number) => L.library(db, 'casey', [id(tmdb)]).find(x => x.id === id(tmdb))!.asked
+  assert.deepEqual(at(32), { state: 'done', by: 'Connie', why: null }); assert.throws(() => L.getIt(db, 'casey', id(32)), /already/); assert.throws(() => L.getIt(db, 'jude', id(30)), /request/); assert.throws(() => L.getIt(db, 'casey', id(1)), /here already/)
+  f.known.find(x => x.tmdb === 30)!.tvdb = null; L.getIt(db, 'casey', id(30)); await work(); assert.equal(at(30)!.state, 'refused'); assert.match(at(30)!.why!, /too new/); assert.ok(!one(db, "SELECT 1 FROM tasks WHERE state = 'failed'"))
+  f.known.find(x => x.tmdb === 30)!.tvdb = 1; f.setMay([]); L.getIt(db, 'casey', id(30)); await work(); assert.equal(at(30)!.state, 'refused'); assert.equal(f.requests.length, 1)
+  for (let i = 0; i < 20; i++) run(db, "INSERT INTO tasks (kind, person, title, state, at, finished) VALUES ('request', 'casey', 1, 'done', ?, ?)", Date.now(), Date.now())
+  f.setMay(['casey']); L.getIt(db, 'casey', id(30)); await work(); assert.match(at(30)!.why!, /20 today/); assert.equal(f.requests.length, 1); run(db, 'DELETE FROM tasks WHERE title = 1')
+  L.getIt(db, 'casey', id(30)); await work('stars'); assert.equal(at(30)!.state, 'dry'); assert.equal(f.requests.length, 1)
 })

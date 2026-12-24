@@ -1,25 +1,35 @@
 <script setup lang="ts">
-type Deck = 'mine' | 'new' | 'watched'
+type Deck = 'mine' | 'new' | 'watched' | 'season'
+type Shown = Card & { airs?: SeasonDeck['cards'][number]['airs'] }
 type Way = 'left' | 'right' | 'up'
 const me = useMe()
 const LABELS: Record<Deck, Record<Way, string>> = {
   mine: { left: 'Remove', right: 'Keep', up: 'Seen it' },
   new: { left: 'Leave', right: 'Add', up: 'Seen it' },
+  season: { left: 'Leave', right: 'Add', up: 'Seen it' },
   watched: { left: 'Done with it', right: 'Rewatch someday', up: 'Rate' },
 }
-const NAMES: Record<Deck, string> = { new: 'Everything', mine: 'Favourites', watched: 'Watched' }
+const NAMES: Record<Deck, string> = { new: 'Everything', mine: 'Favourites', watched: 'Watched', season: 'Seasons' }
 const deck = useState<Deck>('deck', () => 'new')
 const kind = useState<'film' | 'series'>('deck-kind', () => localStorage.getItem('deck-kind') === 'series' ? 'series' : 'film')
 // Films and series each remember their own filter.
 const parts = useState<Record<string, PartName | ''>>('deck-parts', () => JSON.parse(localStorage.getItem('deck-parts') ?? '{"film":"","series":""}'))
 const part = computed({ get: () => parts.value[kind.value]!, set: (p) => { parts.value = { ...parts.value, [kind.value]: p } } })
-const cards = ref<Card[] | null>(null)
+// The season somebody was on, or that a notification is about; without one, the server says which season it is now.
+const asked = useRoute().query
+const season = useState<SeasonAt | null>('deck-season', () => null)
+const years = useState<SeasonDeck['years']>('deck-years', () => [])
+const toSeason = (q: typeof asked) => { if (q.season) { deck.value = 'season'; season.value = { year: Number(q.year), season: q.season as SeasonAt['season'] } } }
+toSeason(asked); watch(() => useRouter().currentRoute.value.query, q => { if (useRouter().currentRoute.value.path === '/swipe') toSeason(q) })
+const where = computed(() => season.value ? `${SEASON_NAMES[season.value.season]} ${season.value.year}` : 'this season')
+const trouble = ref('')
+const cards = ref<Shown[] | null>(null)
 const left = ref(0)
 const more = ref<Cards['more']>([])
 // Ten at a time (owner, 2026-12-24: "136 films left to swipe is VERY daunting"), then a pat on the back, and ten more for who wants them. Each deck counts for itself.
 const ROUND = 10
 const rounds = useState<Record<string, number>>('deck-rounds', () => ({}))
-const place = computed(() => `${deck.value} ${kind.value} ${part.value}`)
+const place = computed(() => deck.value === 'season' ? `season ${season.value?.year} ${season.value?.season}` : `${deck.value} ${kind.value} ${part.value}`)
 const done = computed({ get: () => rounds.value[place.value] ?? 0, set: (n) => { rounds.value = { ...rounds.value, [place.value]: Math.min(ROUND, Math.max(0, n)) } } })
 const togo = computed(() => Math.min(left.value, ROUND - done.value))
 const near = computed(() => togo.value <= 2 ? 'last' : togo.value <= 5 ? 'near' : '')   // the closer to zero, the brighter
@@ -30,8 +40,20 @@ const rating = ref(false)
 const drag = reactive({ on: false, x: 0, y: 0, out: '' as '' | Way })
 const top = computed(() => done.value < ROUND ? cards.value?.[0] : undefined)
 
+const slow = ref(false); let soon: ReturnType<typeof setTimeout> | undefined
+watch(cards, (c) => { clearTimeout(soon); slow.value = false; if (!c) soon = setTimeout(() => { slow.value = true }, 600) }, { immediate: true })
+onUnmounted(() => clearTimeout(soon))
+const airs = (a: NonNullable<Shown['airs']>) => [a.late ? 'Just added' : '', a.returning ? `Returning: ${a.label}` : 'New', a.episodes ? `${a.episodes}\u00a0episodes` : '',
+  a.starts ? `${Date.parse(a.starts) > Date.now() ? 'from' : 'since'} ${new Date(a.starts).toLocaleDateString('en-GB', { day: 'numeric', month: 'long' })}` : ''].filter(Boolean).join(' · ')
 const what = computed(() => `${part.value ? `${inText(part.value)} ` : ''}${kind.value === 'film' ? 'film' : 'series'}`)
 async function load() {
+  trouble.value = ''
+  if (deck.value === 'season') {
+    const s = season.value; const got = await api<SeasonDeck>(s ? `season?year=${s.year}&season=${s.season}` : 'season').catch((e) => { if (deck.value === 'season' && s === season.value) trouble.value = e.message; throw e })
+    if (deck.value !== 'season' || s !== season.value) return
+    if (!s) quiet = true
+    season.value = s ?? { year: got.year, season: got.season }; years.value = got.years; cards.value = got.cards; left.value = got.left; more.value = []; return
+  }
   const d = deck.value; const k = kind.value; const s = part.value; const got = await api<Cards>(`deck?deck=${d}&kind=${k}&part=${s}`)
   if (d === deck.value && k === kind.value && s === part.value) { cards.value = got.cards; left.value = got.left; more.value = got.more }
 }
@@ -41,7 +63,7 @@ async function go(way: Way, score?: number) {
   if (deck.value === 'watched' && way === 'up' && !score) { rating.value = true; Object.assign(drag, { x: 0, y: 0 }); return }
   if (way === 'up' && deck.value !== 'watched' && c.partway && !confirm(`You are partway through ${c.name}. Mark every episode as watched?`)) { Object.assign(drag, { x: 0, y: 0 }); return }
   rating.value = false
-  const sent = api('swipe', { title: c.id, deck: deck.value, way, score })   // send while the card flies off
+  const sent = deck.value === 'season' ? api('season', { title: c.id, ...season.value, way }) : api('swipe', { title: c.id, deck: deck.value, way, score })   // send while the card flies off
   if (score) { try { await sent; c.score = score; say(`${c.name}: ${score}. Now keep it for a rewatch, or done?`) } catch (e) { say((e as Error).message) } return }
   drag.out = way; useToast().value = ''   // what was said about the last card
   await new Promise(r => setTimeout(r, 180))
@@ -55,7 +77,7 @@ async function rest() {
   try { const r = await api<{ until: number }>('title', { title: c.id, do: 'rest' }); say(`${c.name}: not before ${until(r.until)}`) } catch (e) { say((e as Error).message) }
   await reload().catch(e => say(e.message))
 }
-async function again() { try { await api('again', { deck: deck.value, kind: kind.value, part: part.value }); done.value = 0; await load() } catch (e) { say((e as Error).message) } }
+async function again() { try { await (deck.value === 'season' ? api('season', { ...season.value, again: true }) : api('again', { deck: deck.value, kind: kind.value, part: part.value })); done.value = 0; await load() } catch (e) { say((e as Error).message) } }
 
 let from = { x: 0, y: 0 }
 function down(e: PointerEvent) { if (rating.value || drag.out) return; from = { x: e.clientX, y: e.clientY }; drag.on = true; (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId) }
@@ -70,15 +92,17 @@ const moved = computed(() => {
 function key(e: KeyboardEvent) { const w = ({ ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up' } as const)[e.key as 'ArrowUp']; if (w && !rating.value) { e.preventDefault(); go(w) } }
 onMounted(() => addEventListener('keydown', key))
 onUnmounted(() => { removeEventListener('keydown', key); refreshMe().catch(() => {}) })
-watch([deck, kind, part], () => { localStorage.setItem('deck-kind', kind.value); localStorage.setItem('deck-parts', JSON.stringify(parts.value)); cards.value = null; rating.value = false; load().catch(e => say(e.message)) }, { immediate: true })
+let quiet = false   // the server has just said which season it is: the cards are there already
+watch([deck, kind, part, season], () => { if (quiet) { quiet = false; return } localStorage.setItem('deck-kind', kind.value); localStorage.setItem('deck-parts', JSON.stringify(parts.value)); cards.value = null; rating.value = false; load().catch(e => say(e.message)) }, { immediate: true })
 </script>
 
 <template>
   <main class="page">
     <div class="tabs" role="tablist" aria-label="Decks">
-      <button v-for="(n, d) in NAMES" :key="d" role="tab" :aria-selected="d === deck" @click="deck = d">{{ n }}</button>
+      <button v-for="(n, d) in NAMES" :key="d" role="tab" :aria-selected="d === deck" @click="deck = d">{{ n }}<i v-if="d === 'season' && me?.late" aria-label="something new in it" /></button>
     </div>
-    <KindSwitch v-model:kind="kind" v-model:part="part" :parts="PARTS_OF[kind].map(x => ({ part: x }))" any />
+    <SeasonSwitch v-if="deck === 'season'" :at="season ?? { year: new Date().getFullYear(), season: 'winter' }" :years="years" @update:at="season = $event" />
+    <KindSwitch v-else v-model:kind="kind" v-model:part="part" :parts="PARTS_OF[kind].map(x => ({ part: x }))" any />
     <template v-if="cards">
       <template v-if="top">
         <div class="deck">
@@ -87,11 +111,12 @@ watch([deck, kind, part], () => { localStorage.setItem('deck-kind', kind.value);
             <PosterImg :c="c" bare />
             <div class="about">
               <h1>{{ c.name }}</h1>
+              <p v-if="c.airs" class="small gold">{{ airs(c.airs) }}</p>
               <p class="small">{{ facts(c) }}<template v-if="c.genres.length"> · {{ c.genres.slice(0, 3).join(', ') }}</template></p>
               <p v-if="c.stars.length" class="small gold">Favourite of {{ and(c.stars) }}</p>
               <p v-if="c.score" class="small gold">You gave it {{ c.score }}</p>
-              <p v-if="c.airing" class="small gold">Still airing: no votes until it has finished</p>
-              <p v-if="!c.onDisk" class="small">Not downloaded yet</p>
+              <p v-if="c.airing && !c.airs" class="small gold">Still airing: no votes until it has finished</p>
+              <p v-if="!c.onDisk && !c.airs" class="small">Not downloaded yet</p>
               <p class="overview small">{{ c.overview }}</p>
             </div>
             <span v-if="c === top" class="count" :class="near" role="status">{{ togo }} left</span>
@@ -112,21 +137,23 @@ watch([deck, kind, part], () => { localStorage.setItem('deck-kind', kind.value);
         <p class="cheer" aria-hidden="true">🎉</p>
         <h1>{{ left ? `${ROUND} done!` : 'All done!' }}</h1>
         <p v-if="left" class="muted">That's plenty for now. The rest keeps, so stop here or carry on.</p>
-        <p v-else class="muted">{{ { new: `You have been through every ${what}. New ones turn up here by themselves.`, mine: `Every favourite ${what} has had its turn.`, watched: `Every ${what} you have watched is sorted. Newly finished ones turn up here.` }[deck] }}</p>
+        <p v-else class="muted">{{ { season: `You have been through ${where}.${(season?.year ?? 0) >= new Date().getFullYear() ? ' What is announced later turns up here by itself.' : ''}`, new: `You have been through every ${what}. New ones turn up here by themselves.`, mine: `Every favourite ${what} has had its turn.`, watched: `Every ${what} you have watched is sorted. Newly finished ones turn up here.` }[deck] }}</p>
         <button v-if="left" class="main" @click="done = 0">{{ Math.min(left, ROUND) }} more</button>
-        <button v-if="me!.pick[kind]" :class="{ main: !left }" @click="navigateTo(`/pick?kind=${kind}&part=${part}`)">Rank your favourites</button>
+        <button v-if="deck !== 'season' && me!.pick[kind]" :class="{ main: !left }" @click="navigateTo(`/pick?kind=${kind}&part=${part}`)">Rank your favourites</button>
         <div v-if="more.length" class="others"><button v-for="m in more" :key="m.deck + m.kind" @click="goTo(m)">{{ NAMES[m.deck] }}<span class="small muted">{{ m.left <= ROUND ? `${m.left} ` : '' }}{{ m.kind === 'film' ? (m.left === 1 ? 'film' : 'films') : 'series' }}</span></button></div>
         <button v-if="!left && deck !== 'watched'" class="plain" @click="again">Go through these again</button>
       </div>
       <div class="row back"><button v-if="top && deck === 'watched' && !rating" :disabled="!!drag.out" @click="rest">Not now</button><button class="plain" @click="turnBack('undo', reload)">Undo</button><button v-if="me?.redo" class="plain" @click="turnBack('redo', reload)">Redo</button></div>
     </template>
+    <div v-else-if="trouble" class="panel stack done"><p>{{ trouble }}</p><button class="main" @click="load().catch(() => {})">Try again</button></div>
+    <p v-else-if="deck === 'season' && slow" class="muted" role="status">Fetching {{ where }}, this takes a few seconds the first time.</p>
   </main>
 </template>
 
 <style scoped>
 .back { justify-content: center; }
+.tabs { display: grid; grid-template-columns: repeat(4, auto); margin: 0; padding: 3px 0; } .tabs button { position: relative; padding-inline: .3rem; font-size: clamp(.78rem, 3.75vw, 1rem); } .tabs i { position: absolute; top: .35rem; right: .45rem; width: 7px; height: 7px; border-radius: 50%; background: var(--gold); }
 .page { gap: .8rem; justify-items: stretch; }
-@media (max-width: 375px) { .tabs { gap: .3rem; } .tabs button { padding-inline: .75rem; font-size: .92rem; } } @media (max-width: 335px) { .tabs button { padding-inline: .6rem; font-size: .88rem; } }
 .deck { position: relative; width: min(100%, calc((100dvh - 20.5rem) * .667)); min-width: 150px; aspect-ratio: 2 / 3; margin: 0 auto; }
 article { position: absolute; inset: 0; border-radius: 18px; overflow: hidden; touch-action: none; user-select: none; cursor: grab; background: var(--panel); }
 article.under { transform: scale(.95) translateY(12px); filter: brightness(.5); }

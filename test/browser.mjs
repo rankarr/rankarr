@@ -67,6 +67,32 @@ await step('the emails go in there', async () => {
   await shot(adm, 'admin')
 })
 const connie = await as('connie'); const alice = await as('alice', 'iPhone 14')
+await Promise.all([
+step('search: everything in Seerr, a favourite in one tap, and "Get it now" only for who may', async () => {
+  const p = await as('casey'); await nav(p, 'Browse'); const far = p.getByRole('region', { name: 'Everywhere else' }); const box = p.getByLabel('Search by name'); const sheet = p.getByRole('dialog')
+  await box.fill('kite'); await far.getByRole('button', { name: /^Kite School,/ }).waitFor(); const heart = far.getByRole('button', { name: 'Kite School: favourite' }); await heart.click(); await p.getByText('Kite School is a favourite').waitFor()
+  assert.equal(await heart.getAttribute('aria-pressed'), 'true'); await shot(p, 'search'); const b = await heart.boundingBox(); assert.ok(b.width >= 44 && b.height >= 44); await heart.click(); await p.getByText('Kite School: no longer a favourite').waitFor()
+  await box.fill('moss'); await far.getByRole('button', { name: /^Moss Kingdom,/ }).click(); await sheet.getByRole('button', { name: 'Get it now' }).waitFor(); assert.equal(await sheet.getByRole('button', { name: 'Rank it now' }).count(), 0); await p.waitForTimeout(300); await shot(p, 'get-it')
+  await sheet.getByRole('button', { name: 'Get it now' }).click(); await sheet.getByText('Asked for by Casey').waitFor(); await sheet.getByText('A favourite, not ranked yet').waitFor(); assert.equal(await sheet.getByRole('button', { name: 'Get it now' }).count(), 0); await p.waitForTimeout(300); await shot(p, 'asked'); await sheet.getByRole('button', { name: 'Favourite' }).click(); await sheet.getByText('A favourite, not ranked yet').waitFor({ state: 'detached' }); await p.goBack(); await sheet.waitFor({ state: 'detached' })
+  await box.fill('planet'); await far.getByRole('button', { name: 'More' }).waitFor(); await far.getByRole('button', { name: 'More' }).click(); await far.getByRole('button', { name: 'More' }).waitFor({ state: 'detached' }); await p.context().close()
+  const j = await as('jude'); await nav(j, 'Browse'); await j.getByLabel('Search by name').fill('tram'); await j.getByRole('button', { name: /^Tram Line Nine,/ }).click(); await j.getByRole('dialog').getByRole('button', { name: 'Favourite' }).waitFor(); assert.equal(await j.getByRole('dialog').getByRole('button', { name: 'Get it now' }).count(), 0); await j.context().close()
+}),
+step('seasons: a deck for each, no empty ones, a no that nobody else notices', async () => {
+  const p = await as('cooper'); await nav(p, 'Swipe'); const tabs = p.getByRole('tablist', { name: 'Decks' }); await tabs.getByRole('tab', { name: 'Seasons' }).click(); const now = new Date(); const names = ['Winter', 'Spring', 'Summer', 'Autumn']; const q = Math.floor(now.getMonth() / 3)
+  const top = p.locator('article:not(.under) h1'); await top.getByText('Lantern Alley').waitFor(); await p.waitForTimeout(200); await shot(p, 'seasons'); assert.equal(await p.getByRole('tab', { name: names[q] }).getAttribute('aria-selected'), 'true')
+  await p.getByRole('button', { name: 'Leave' }).click(); await top.getByText('Princess of Paperwork').waitFor(); await p.getByRole('button', { name: 'Add', exact: true }).click(); await top.getByText('Harbour of Foxes').waitFor()
+  await p.locator('.back').getByRole('button', { name: 'Undo' }).click(); await top.getByText('Princess of Paperwork').waitFor(); await p.locator('.back').getByRole('button', { name: 'Redo' }).click(); await top.getByText('Harbour of Foxes').waitFor()
+  for (let i = 0; i < 8; i++) { const was = await top.innerText(); await p.getByRole('button', { name: 'Leave' }).click(); await p.waitForFunction(w => document.querySelector('article:not(.under) h1')?.textContent !== w, was) }
+  await p.getByRole('heading', { name: '10 done!' }).waitFor(); await p.getByRole('button', { name: '2 more' }).click(); await top.getByText('Tram Line Nine').waitFor(); await p.getByRole('button', { name: 'Leave' }).click(); await p.locator('article:not(.under)', { hasText: 'Returning: Pocket Planet 3 Season 2' }).waitFor(); await p.getByRole('button', { name: 'Leave' }).click()
+  await p.getByText(`You have been through ${names[q]} ${now.getFullYear()}.`).waitFor(); await shot(p, 'season-done')
+  const nextYear = await p.getByLabel('Year').locator('option').allInnerTexts(); assert.equal(nextYear.includes(String(now.getFullYear() + 1)), q === 3); assert.ok(nextYear.includes('1990'))
+  await p.getByLabel('Year').selectOption('1999'); await p.getByRole('tab', { name: 'Spring' }).click(); await p.getByText('All done!').waitFor()   // its only one is the show just left
+  await nav(p, 'Browse'); await p.getByRole('tab', { name: 'Series' }).click(); await p.getByRole('button', { name: /^Princess of Paperwork, favourite/ }).waitFor(); assert.equal(await p.getByRole('button', { name: /^Harbour of Foxes/ }).count(), 0)
+  await p.getByRole('button', { name: /^Princess of Paperwork/ }).click(); await p.getByRole('dialog').getByRole('button', { name: 'Favourite' }).click(); await p.getByText('No longer a favourite').waitFor(); await p.keyboard.press('Escape'); await p.getByRole('button', { name: /^Princess of Paperwork/ }).waitFor({ state: 'detached' })   // the only one who wanted it: gone from Up Next again
+  await nav(p, 'Swipe'); await p.getByRole('tab', { name: 'Seasons' }).click(); for (const w of [320, 360, 412]) { await p.setViewportSize({ width: w, height: 700 }); await p.waitForTimeout(150); await shot(p, `seasons-${w}`); assert.ok(await p.locator('.bar').evaluate(e => e.offsetHeight < 60), `seasons: one row at ${w}`); assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth)); assert.ok(await p.locator('.tabs').evaluate(e => e.scrollWidth <= e.clientWidth), `tabs fit at ${w}`) }
+  await p.context().close()
+}),
+])
 // These don't touch each other or the story below, so they all run at once.
 const beside = Promise.all([
 step('a backlog: twenty at a time, and one can be ranked at once', async () => {
@@ -92,7 +118,7 @@ step('a backlog: twenty at a time, and one can be ranked at once', async () => {
 step('browse: search, filters, favourite, seen it and back, rate, rewatch, rank it now', async () => {
   const p = await as('connie'); await nav(p, 'Browse'); const tile = n => p.locator('.grid button', { hasText: n }); const sheet = p.getByRole('dialog')
   await tile('Bracken').waitFor(); assert.match(await p.locator('.poster .ribbon').allInnerTexts().then(l => l.join()), /^(#\d+|,)*#\d+(#\d+|,)*$/); assert.ok(!(await p.locator('.poster').allInnerTexts()).join().includes('★')); await shot(p, 'browse'); await p.getByLabel('Search by name').fill('tea small'); await p.getByText('1 series', { exact: true }).waitFor()
-  await p.getByLabel('Search by name').fill('lamplighter'); await p.getByText('Found outside them').waitFor(); await p.getByLabel('Search by name').fill('nothing at all'); await p.getByText('Not in the library').waitFor()
+  await p.getByLabel('Search by name').fill('lamplighter'); await p.getByText('Found outside them').waitFor(); await p.getByLabel('Search by name').fill('nothing at all'); await p.getByText('Seerr knows nothing else by that name.').waitFor()
   await p.getByLabel('Search by name').fill(''); await p.getByLabel('Show').selectOption({ label: 'Not ranked yet' }); await tile('Pocket Planet 24').waitFor(); assert.equal(await tile('Second Breakfast').count(), 0)
   await tile('Pocket Planet 24').click(); await sheet.getByRole('button', { name: 'Favourite' }).click(); await sheet.getByText('A favourite, not ranked yet').waitFor()
   await sheet.getByRole('button', { name: 'Favourite' }).click(); await sheet.getByText('A favourite, not ranked yet').waitFor({ state: 'detached' })

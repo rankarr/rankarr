@@ -29,9 +29,17 @@ const elsewhere: Made[] = [F('Hollow Sun', 2025, 7.6, 'Science Fiction', 'An exp
   // enough for one person to have a backlog
   ...Array.from({ length: 24 }, (_, i) => S(`Pocket Planet ${i + 1}`, 2000 + i, 6 + i / 10, 'Animation/Comedy', 12, 'Every season a smaller planet.')),
   { ...S('Weekly Umbrella', 2026, 8.2, 'Animation/Drama', 24, 'Somebody keeps leaving the same umbrella on the last train.'), airs: { last: day(-3), next: day(4), status: 'Returning Series' } }].map((m, i) => ({ ...m, tmdb: 200 + i }))
+// This season and the next in AniList: new shows, a returning one, and one Seerr doesn't know yet.
+const now = new Date(); const quarter = (n: number) => { const q = Math.floor(now.getMonth() / 3) + n; return `${now.getFullYear() + Math.floor(q / 4)} ${['WINTER', 'SPRING', 'SUMMER', 'FALL'][q % 4]}` }
+const season: Made[] = ['Lantern Alley', 'Princess of Paperwork', 'Harbour of Foxes', 'Nap Club', 'The Eleventh Umpire', 'Snow on the Signal', 'Clockwork Apricot', 'A Dragon for Tuesday', 'Kite School', 'The Quiet Exorcist', 'Tram Line Nine', 'Moss Kingdom']
+  .map((n, i) => ({ ...S(n, now.getFullYear(), 7 + i / 10, 'Animation/Comedy', 12, `${n}: a new anime about exactly that.`), tmdb: 300 + i, airs: { last: day(-3), next: day(4), status: 'Returning Series' } }))
+elsewhere.push(...season)
 const PEOPLE = ['casey', 'connie', 'alice', 'cooper', 'jude']
 const f = fakes(made, elsewhere, PEOPLE)
 const byName = (n: string) => [...made, ...elsewhere].find(t => t.name.includes(n))!
+f.seasons.set(quarter(0), [...season.slice(0, 11).map((t, i) => ({ id: 1000 + i, name: t.name, tmdb: t.tmdb, day: day(-40 + i) })), { id: 1100, name: 'Pocket Planet 3 Season 2', day: day(-20), after: [1101] }, { id: 1199, name: 'Nobody Has Linked This', day: day(-10) }])
+f.seasons.set('1999 SPRING', [{ id: 1101, name: 'Pocket Planet 3', tmdb: byName('Pocket Planet 3').tmdb, day: '1999-04-01' }])
+f.seasons.set(quarter(1), [{ id: 1200, name: 'Moss Kingdom', tmdb: season[11]!.tmdb, day: day(20) }])
 const stars: Record<string, string> = {
   casey: 'Orbit|Winter|Cartographer|Saltmarsh|Kestrel|Moon Rabbit|Corridor|Nine Tailed|Umbrella', connie: 'Lamplighter|Winter|Paper|Teahouse|Moon Rabbit|Bracken',
   alice: 'Heist|Lamplighter|Cartographer|Ironwood|Teahouse', cooper: 'Cold Harbour|Orbit|Hollow|Kestrel', jude: 'Heist|Cold Harbour|Hollow|Second',

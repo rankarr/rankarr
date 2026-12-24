@@ -10,6 +10,14 @@ async function setType(part: PartName) {
   try { await api('type', { title: props.t.id, part }); types.value = false; say(`${props.t.name} is ${inText(part)} now, for everybody`, () => turnBack('undo', async () => { emit('changed') })); emit('changed'); refreshMe().catch(() => {}) }
   catch (e) { say((e as Error).message) } finally { busy.value = false }
 }
+// "Get it now": only for who may request in Seerr, and only what isn't here or on its way.
+const me = useMe()
+const canGet = computed(() => me.value?.mayRequest && !props.t.onDisk && !['waiting', 'done'].includes(props.t.asked?.state ?? ''))
+async function getIt() {
+  busy.value = true
+  try { await api('get', { title: props.t.id }); say(`Asked for ${props.t.name}${props.t.kind === 'series' ? ', the first season' : ''}`); emit('changed'); setTimeout(() => emit('changed'), 5000) }   // by then Seerr has answered
+  catch (e) { say((e as Error).message) } finally { busy.value = false }
+}
 const box = ref<HTMLElement>()
 async function act(what: string, done: string, more: object = {}) {
   busy.value = true
@@ -57,14 +65,17 @@ onUnmounted(() => { removeEventListener('keydown', key); document.body.style.ove
           <p v-else-if="t.partway" class="muted small">You are partway through</p>
           <p v-if="others.length" class="muted small">{{ and(others) }} would rewatch it</p>
           <p v-if="t.airing" class="small gold">Still airing{{ t.airNext ? `, next episode ${until(t.airNext)}` : '' }}. It joins the votes when it has finished.</p>
+          <p v-if="t.asked && ['waiting', 'done'].includes(t.asked.state)" class="small gold">Asked for by {{ t.asked.by }}. It turns up here once it has been downloaded.</p>
+          <p v-else-if="t.asked?.state === 'refused'" class="small">Not asked for: {{ t.asked.why }}</p>
           <p v-if="!t.onDisk"><span class="tag">not downloaded yet</span></p>
         </div>
         <button class="plain x" aria-label="Close" @click="emit('close')">✕</button>
       </div>
-      <button v-if="!t.seen && t.place !== 1" class="want" :aria-pressed="t.want" :disabled="busy" @click="want">{{ t.want ? '✓ I really want to watch this' : 'I really want to watch this' }}</button>
+      <button v-if="t.known && !t.seen && t.place !== 1" class="want" :aria-pressed="t.want" :disabled="busy" @click="want">{{ t.want ? '✓ I really want to watch this' : 'I really want to watch this' }}</button>
       <div class="row">
         <button v-if="!t.seen" class="yes" :aria-pressed="t.star" :disabled="busy" @click="t.star ? act('unstar', 'No longer a favourite') : act('star', `${t.name} is a favourite`)">{{ t.star ? '♥' : '♡' }}︎ Favourite</button>
-        <button v-if="!t.seen" :disabled="busy" @click="rank">{{ t.ranked || t.place ? 'Rank it again' : 'Rank it now' }}</button>
+        <button v-if="canGet" :disabled="busy" @click="getIt">Get it now</button>
+        <button v-if="t.known && !t.seen" :disabled="busy" @click="rank">{{ t.ranked || t.place ? 'Rank it again' : 'Rank it now' }}</button>
         <button v-if="!t.seen" :disabled="busy" @click="seen">Seen it</button>
         <button v-else-if="t.canUnsee" class="yes" aria-pressed="true" :disabled="busy" @click="act('unseen', 'Not watched after all')">✓ Seen it</button>
         <span v-else class="tag">✓ watched in Jellyfin</span>

@@ -1,6 +1,6 @@
 // Who gets a notification, and when (README "Notifications"). Each thing is said once, in the daytime, and never repeated.
 import { all, one, run, tx, PARTS, type DB, type Style } from '../lib/db.ts'
-import { cameUp, isSequel, justFinished, membersOf, rankings, reviewsOf, roundOf, takesOf } from '../lib/lists.ts'
+import { cameUp, isSequel, justFinished, lateOnes, membersOf, rankings, reviewsOf, roundOf, takesOf } from '../lib/lists.ts'
 import { type Message, type Phone } from './push.ts'
 
 const MINUTE = 60_000
@@ -30,6 +30,8 @@ export async function notify(db: DB, send: Send, log: (m: string) => void, now =
     if (m) await tell(theirs, m)
     const f = tx(db, () => finishedMessage(db, who, now))
     if (f) await tell(theirs, f)
+    const s = tx(db, () => seasonMessage(db, who, now))
+    if (s) await tell(theirs, s)
     const w = h >= 18 && h < 21 ? tx(db, () => weekly(db, who, now)) : null
     if (w) await tell(theirs, w)
   }
@@ -74,6 +76,18 @@ function finishedMessage(db: DB, who: string, now: number): Message | null {
   const back = next && t.length === 1 ? ` The next ones start on ${new Date(next).toLocaleDateString('en-GB', { day: 'numeric', month: 'long' })}.` : ''
   return { title: `${names} ${t.length > 1 ? 'have' : 'has'} finished airing`,
     body: `Where ${t.length > 1 ? 'do they' : 'does it'} belong in your ranking? From now on ${t.length > 1 ? 'they' : 'it'} can come up in the votes.${back}`, url, tag: 'finished' }
+}
+// New in a season they have already swiped in (owner, 2026-12-24). A coming season grows by a few every day, so at most every three days.
+export const SEASON_WAIT = 3 * 24 * 60 * MINUTE
+function seasonMessage(db: DB, who: string, now: number): Message | null {
+  const news = lateOnes(db, who).map(x => ({ ...x, what: `late ${x.id} ${x.year} ${x.season}` })).filter(x => !told(db, who, x.what))
+  const first = news[0]
+  if (!first || now - (told(db, who, `late ${first.year} ${first.season}`) ?? 0) < SEASON_WAIT) return null
+  const these = news.filter(x => x.year === first.year && x.season === first.season)
+  for (const x of these) mark(db, who, x.what, now)
+  mark(db, who, `late ${first.year} ${first.season}`, now)
+  const some = these.slice(0, 3).map(x => x.name)
+  return { title: `${these.length} new anime in ${first.season[0]!.toUpperCase()}${first.season.slice(1)} ${first.year}`, body: `${and(these.length > 3 ? [...some, `${these.length - 3} more`] : some)}. On top of that season's deck.`, url: `/swipe?year=${first.year}&season=${first.season}`, tag: `season-${first.year}-${first.season}` }
 }
 // What came up from the backlog, and favourites that dropped: one message for all of it, a week apart.
 function weekly(db: DB, who: string, now: number): Message | null {

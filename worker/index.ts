@@ -1,7 +1,10 @@
 // upnext-worker: holds the keys, does the calls. Nothing outside the server can reach it.
 import { createServer } from 'node:http'
+import { watch } from 'node:fs'
+import { join } from 'node:path'
 import { all, one, open } from '../lib/db.ts'
-import { jellyfin, seerr } from './apps.ts'
+import { anilist, jellyfin, seerr } from './apps.ts'
+import { answer, dueSeasons, readSeason } from './find.ts'
 import { starNews, sync } from './sync.ts'
 import { doTasks } from './tasks.ts'
 import { moveOn } from '../lib/lists.ts'
@@ -13,6 +16,7 @@ const dir = E.DATA_DIR ?? '/data'
 const db = open(dir, E.OWNER_EMAIL)
 const jf = jellyfin(E.JELLYFIN_URL ?? 'http://172.28.0.20:8096', E.JELLYFIN_KEY ?? '')
 const sr = seerr(E.SEERR_URL ?? 'http://172.28.0.23:5055/api/v1', E.SEERR_KEY ?? '')
+const al = anilist(E.ANILIST_URL ?? 'https://graphql.anilist.co', E.ANIME_LIST_URL ?? 'https://raw.githubusercontent.com/Fribb/anime-lists/master/anime-list-full.json')
 const write = new Set((E.WRITE ?? '').split(',').map(s => s.trim()).filter(Boolean))   // e.g. "stars,seen"; empty: only reads
 const every = Number(E.SYNC_SECONDS ?? 900) * 1000
 const starsEvery = Number(E.STARS_SECONDS ?? 15) * 1000
@@ -44,8 +48,24 @@ async function starLoop() {
     try { const news = await starNews(db, sr); if (!news) last = null; else if (news !== last && !reading) { last = news; readNow() } } catch { /* the read itself says what is wrong */ }
   }
 }
+// Somebody is searching and waits for the answer. The web app touches a file, which wakes the worker at once without looking all the
+// time; the task loop asks too, should a touch get lost.
+const answering = new Set<number>()
+const answers = () => answer(db, dir, sr, al, log, answering).catch(e => log(`questions: ${e instanceof Error ? e.message : e}`))
+watch(join(dir, 'bell'), () => { answers() }).on('error', e => log(`bell: ${e.message}`))
+async function seasonLoop() {
+  while (!stop) {
+    await sleep(60_000 / (E.SYNC_SECONDS ? 20 : 1))
+    if (!one(db, "SELECT 1 FROM meta WHERE key = 'synced'")) continue   // first what is in the house
+    for (const s of dueSeasons(db)) {
+      try { const r = await readSeason(db, dir, sr, al, s.year, s.season); log(`season ${s.season} ${s.year}: ${r.found} of ${r.listed}`) }
+      catch (e) { log(`season ${s.season} ${s.year}: ${e instanceof Error ? e.message : e}`); await sleep(15 * 60_000); break }
+    }
+  }
+}
 async function taskLoop() {
   while (!stop) {
+    answers()
     try { await doTasks(db, jf, sr, write, log) } catch (e) { log(`tasks: ${e instanceof Error ? e.message : e}`) }
     await sleep(2000)
   }
@@ -74,4 +94,4 @@ createServer((req, res) => {
 }).listen(Number(E.PORT ?? 8080))
 for (const s of ['SIGTERM', 'SIGINT'] as const) process.on(s, () => { stop = true; db.close(); process.exit(0) })
 log(`started; writes: ${[...write].join(', ') || 'none (dry run)'}`)
-syncLoop(); starLoop(); taskLoop(); notifyLoop()
+syncLoop(); starLoop(); taskLoop(); notifyLoop(); seasonLoop()

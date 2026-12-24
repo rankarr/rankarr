@@ -1,4 +1,4 @@
-import type { cards, card, fancy, library, view, Kind } from '../../lib/lists'
+import type { cards, card, fancy, library, seasonCards, view, Kind } from '../../lib/lists'
 
 // Types only: "import type" and these lines disappear when the pages are built, nothing of lib/ reaches the browser.
 export type Card = ReturnType<typeof card>
@@ -7,6 +7,9 @@ export type Fancy = ReturnType<typeof fancy>[number]
 export type Title = ReturnType<typeof library>[number]
 export type ListView = ReturnType<typeof view>
 export interface PickPart { part: PartName, settled: number, total: number, want: number, untried: number, placing: string | null, ask: Card[] | null, skipped: boolean, cameUp: string[], finished: string | null, season: string | null, order: Named[], backlog: Named[] }
+export interface SeasonAt { year: number, season: 'winter' | 'spring' | 'summer' | 'autumn' }
+export type SeasonDeck = ReturnType<typeof seasonCards> & SeasonAt & { years: { year: number, seasons: SeasonAt['season'][] }[] }
+export const SEASON_NAMES = { winter: 'Winter', spring: 'Spring', summer: 'Summer', autumn: 'Autumn' } as const
 export interface Named { id: number, name: string, year: number | null }
 export type Queue = ListView['queues'][number]
 export type Round = NonNullable<Queue['round']>
@@ -14,6 +17,7 @@ export type Finalist = Round['field'][number]
 export interface Me {
   id: string, name: string, owns: boolean, lists: { id: string, name: string, icon: string, own: boolean }[], redo: boolean,
   reviews: number, pick: Record<Kind, boolean>,
+  late: boolean, mayRequest: boolean,
   failed: { id: number, kind: string, name: string }[], synced: number, pushKey: string | null
 }
 
@@ -59,6 +63,8 @@ export async function turnBack(what: 'undo' | 'redo', after: () => Promise<unkno
 }
 // The window of one title (TitlePopup), from any poster; what is done there counts up, for the page underneath to look again.
 export const openTitle = (id: number) => { useRouter().push({ query: { t: id } }) }
+// Everything Up Next knows, and the title whose window is open: that can be one that was only found.
+export async function loadLibrary() { const t = Number(useRouter().currentRoute.value.query.t) || 0; const all = useState<Title[] | null>('library', () => null); all.value = await api<Title[]>(t ? `library?also=${t}` : 'library') }
 export const useTitleChanged = () => useState('title-changed', () => 0)
 export const until = (at: number | string) => new Date(at).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })
 export const and = (names: string[]) => names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`

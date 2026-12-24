@@ -1,7 +1,7 @@
 // Reads Jellyfin and Seerr into the database. Changes nothing in either.
 import { existsSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { all, one, run, tx, type DB } from '../lib/db.ts'
+import { all, one, run, tx, LIVE, type DB } from '../lib/db.ts'
 import { caughtUp, finishedAiring, isSequel, newSeason } from '../lib/lists.ts'
 import { airingOf, isNewSeason, list, num, styleOf, text, tmdbPoster, type Jellyfin, type Json, type Seerr } from './apps.ts'
 
@@ -15,7 +15,7 @@ function findTitle(db: DB, f: Found): number | undefined {
   }
   if (!f.tmdb && !f.tvdb && !f.anidb) return one(db, 'SELECT id FROM titles WHERE kind = ? AND name = ? AND year IS ?', f.kind, f.name, f.year)?.id
 }
-function saveTitle(db: DB, f: Found): number {
+export function saveTitle(db: DB, f: Found): number {
   const id = findTitle(db, f)
   const v = [f.tmdb, f.tvdb, f.anidb, f.name, f.year, f.overview, JSON.stringify(f.genres), f.rating, f.minutes, f.added]
   if (id) { run(db, `UPDATE titles SET tmdb = COALESCE(?, tmdb), tvdb = COALESCE(?, tvdb), anidb = COALESCE(?, anidb), name = ?, year = ?,
@@ -32,7 +32,7 @@ function fromJellyfin(i: Json): Found | null {
     year: num(i.ProductionYear), overview: text(i.Overview), genres: Array.isArray(i.Genres) ? i.Genres.filter(g => typeof g === 'string') : [],
     rating: num(i.CommunityRating), minutes: ticks ? Math.round(ticks / 600_000_000) : null, added: text(i.DateCreated) }
 }
-function fromSeerr(kind: 'film' | 'series', tmdb: number, d: Json): Found {
+export function fromSeerr(kind: 'film' | 'series', tmdb: number, d: Json): Found {
   return { kind, tmdb, tvdb: num(d.externalIds?.tvdbId), anidb: null, name: text(d.title) ?? text(d.name) ?? `TMDB ${tmdb}`,
     year: num((text(d.releaseDate) ?? text(d.firstAirDate))?.slice(0, 4)), overview: text(d.overview),
     genres: list(d.genres).map(g => text(g.name)).filter(g => g !== null), rating: num(d.voteAverage) || null,
@@ -127,7 +127,9 @@ export async function sync(db: DB, dir: string, jf: Jellyfin, sr: Seerr) {
 
   // --- Seerr: everyone's stars
   const posters = new Map<number, string>()
-  for (const u of await sr.users()) {
+  const inSeerr = await sr.users()
+  run(db, "INSERT OR REPLACE INTO meta VALUES ('requesters', ?)", JSON.stringify(inSeerr.filter(u => u.mayRequest).map(u => u.name.toLowerCase())))   // who sees "Get it now"
+  for (const u of inSeerr) {
     const who = u.name.toLowerCase()
     if (!people.includes(who)) continue
     const theirs = new Set<number>()
@@ -150,13 +152,13 @@ export async function sync(db: DB, dir: string, jf: Jellyfin, sr: Seerr) {
   }
 
   // --- anime, Asian or western, once per title. One Seerr can't answer for is tried again next time.
-  for (const t of all(db, 'SELECT id, kind, tmdb FROM titles WHERE style IS NULL AND tmdb IS NOT NULL')) {
+  for (const t of all(db, `SELECT id, kind, tmdb FROM titles t WHERE style IS NULL AND tmdb IS NOT NULL AND ${LIVE}`)) {
     try { run(db, 'UPDATE titles SET style = ? WHERE id = ?', styleOf(await sr.details(t.kind, t.tmdb)), t.id) } catch { /* next time */ }
   }
 
   // --- series: a new season? Anime: still airing? Once a day. The first answer is only written down; a season more, and from
   // airing to finished, is news.
-  for (const t of all(db, "SELECT id, tmdb, style, airing, season, aired FROM titles WHERE kind = 'series' AND style IS NOT NULL AND tmdb IS NOT NULL AND COALESCE(air_at, 0) < ?", began - 23 * 3_600_000)) {
+  for (const t of all(db, `SELECT id, tmdb, style, airing, season, aired FROM titles t WHERE kind = 'series' AND style IS NOT NULL AND tmdb IS NOT NULL AND COALESCE(air_at, 0) < ? AND ${LIVE}`, began - 23 * 3_600_000)) {
     try {
       const a = airingOf(await sr.details('series', t.tmdb))
       tx(db, () => {

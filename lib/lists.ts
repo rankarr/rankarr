@@ -1,5 +1,5 @@
 // The rules of Up Next (README "Decisions"), on the database: decks, picks, film votes, the series queue.
-import { all, one, run, tx, PARTS, STYLES, type DB, type Part, type Style } from './db.ts'
+import { all, one, run, tx, LIVE, PARTS, SEASONS, STYLES, type DB, type Part, type Season, type Style } from './db.ts'
 import { fight, type Ballot } from './fight.ts'
 import { bridge, pairKey, rank, scores, type Fact, type Ranking } from './rank.ts'
 
@@ -437,8 +437,69 @@ export function swipe(db: DB, who: string, id: number, deck: Deck, way: 'left' |
 }
 // Shuffles the cards you kept or left back into their deck; decisions about watched titles stay.
 export function startAgain(db: DB, who: string, deck: Deck, kind: Kind, part: Part | null = null) {
-  run(db, `DELETE FROM deck WHERE person = ? AND choice = ? AND title IN (SELECT id FROM titles WHERE kind = ? AND ${part ? `style IN (${quoted(kind, part)})` : '1'})`,
+  // A no to something that was only in a season's list stays a no.
+  run(db, `DELETE FROM deck WHERE person = ? AND choice = ? AND title IN (SELECT t.id FROM titles t WHERE ${LIVE} AND kind = ? AND ${part ? `style IN (${quoted(kind, part)})` : '1'})`,
     who, deck === 'mine' ? 'keep' : deck === 'new' ? 'leave' : '', kind)
+}
+
+// ---------------------------------------------------------------- anime seasons
+// A season as a deck (owner, 2026-12-24): new shows first, then returning ones, the most popular first; what joined the list later is on
+// top. A yes is a favourite like any other. A no is only this person's, and stays a no when the next season of the same show comes round.
+// What they have watched isn't in it: that comes back by itself (newSeason).
+const OPEN = `d.choice IS NULL AND f.person IS NULL AND (s.person IS NULL OR NOT ${SEEN})
+  AND NOT EXISTS (SELECT 1 FROM deck b WHERE b.person = :p AND b.choice IN ('leave', 'done') AND b.title IN (SELECT value FROM json_each(x.before)))`
+const FROM_SEASON = `FROM season_titles x JOIN titles t ON t.id = x.title LEFT JOIN deck d ON d.person = :p AND d.title = t.id
+  LEFT JOIN seen s ON s.person = :p AND s.title = t.id LEFT JOIN stars f ON f.person = :p AND f.title = t.id
+  LEFT JOIN season_swipes w ON w.person = :p AND w.year = x.year AND w.season = x.season`
+export function seasonCards(db: DB, who: string, year: number, season: Season, limit = 40) {
+  const found = db.prepare(`SELECT t.id, x.label, x.sequel, x.starts, x.episodes, COALESCE(x.late > w.at, 0) late ${FROM_SEASON} WHERE x.year = :y AND x.season = :s AND ${OPEN}
+    ORDER BY late DESC, x.sequel, x.place`).all({ p: who, y: year, s: season }) as any[]
+  return { left: found.length, cards: found.slice(0, limit).map(x => ({ ...card(db, x.id, who),
+    airs: { label: x.label as string, returning: !!x.sequel, starts: x.starts as string | null, episodes: x.episodes as number | null, late: !!x.late } })) }
+}
+export const seasonRead = (db: DB, year: number, season: Season) => (one(db, 'SELECT at FROM season_reads WHERE year = ? AND season = ?', year, season)?.at ?? null) as number | null
+export function swipeSeason(db: DB, who: string, id: number, year: number, season: Season, way: 'left' | 'right' | 'up') {
+  tx(db, () => {
+    if (!one(db, 'SELECT 1 FROM season_titles WHERE year = ? AND season = ? AND title = ?', year, season, id)) throw new Refused('That is not in this season.', 409)
+    run(db, 'INSERT OR IGNORE INTO season_swipes VALUES (?, ?, ?, ?)', who, year, season, Date.now()); swipe(db, who, id, 'new', way)
+  })
+}
+// What joined a season after this person had begun on it, not answered yet: a dot in Swipe, and a notification.
+export const lateOnes = (db: DB, who: string) => db.prepare(`SELECT t.id, t.name, x.year, x.season, x.late ${FROM_SEASON} WHERE x.late > w.at AND ${OPEN} ORDER BY x.year, x.season, x.place`)
+  .all({ p: who }) as { id: number, name: string, year: number, season: Season, late: number }[]
+// The seasons to choose from, the newest year first. An empty one isn't offered (owner, 2026-12-24): one still to come only once something
+// is known about it, an older one until it turns out to have nothing.
+export const FIRST_YEAR = 1990
+export const seasonNow = (now = new Date()): { year: number, season: Season } => ({ year: now.getFullYear(), season: SEASONS[Math.floor(now.getMonth() / 3)]! })
+export function seasonsOf(db: DB, now = new Date()): { year: number, seasons: Season[] }[] {
+  const n = new Map(all(db, 'SELECT r.year, r.season, COUNT(x.title) n FROM season_reads r LEFT JOIN season_titles x ON x.year = r.year AND x.season = r.season GROUP BY r.year, r.season').map(r => [`${r.year} ${r.season}`, r.n as number]))
+  const cur = now.getFullYear(); const q = Math.floor(now.getMonth() / 3)
+  return Array.from({ length: cur + 2 - FIRST_YEAR }, (_, i) => cur + 1 - i)
+    .map(year => ({ year, seasons: SEASONS.filter((s, i) => n.has(`${year} ${s}`) ? n.get(`${year} ${s}`)! > 0 : year < cur || (year === cur && i <= q)) })).filter(y => y.seasons.length)
+}
+export function seasonAgain(db: DB, who: string, year: number, season: Season) {
+  run(db, "DELETE FROM deck WHERE person = ? AND choice = 'leave' AND title IN (SELECT title FROM season_titles WHERE year = ? AND season = ?)", who, year, season)
+}
+
+// ---------------------------------------------------------------- asking for a title
+// "Get it now": a request in Seerr by this person, for a series its first season (owner, 2026-12-24). Seerr decides who may; the button is
+// only shown to them. It is a favourite from then on too.
+export const mayRequest = (db: DB, who: string): boolean => (JSON.parse(one(db, "SELECT value FROM meta WHERE key = 'requesters'")?.value ?? '[]') as string[]).includes(who)
+const ASKED_DAYS = 30
+export function getIt(db: DB, who: string, id: number) {
+  tx(db, () => {
+    const t = title(db, id)
+    if (!mayRequest(db, who)) throw new Refused('Only some people can request. Make it a favourite instead.', 403)
+    if (t.on_disk) throw new Refused(`${t.name} is here already.`, 409)
+    if (!t.tmdb) throw new Refused('Seerr does not know this one.', 409)
+    if (['waiting', 'done'].includes(asked(db, id)?.state ?? '')) throw new Refused(`${t.name} has been asked for already.`, 409)
+    if (!starred(db, who, id) && !seenBy(db, id).includes(who)) act(db, who, id, 'star')
+    task(db, 'request', who, id)
+  })
+}
+function asked(db: DB, id: number) {
+  const k = one(db, "SELECT k.state, k.result, p.name FROM tasks k JOIN people p ON p.id = k.person WHERE k.title = ? AND k.kind = 'request' AND k.at > ? ORDER BY k.id DESC LIMIT 1", id, Date.now() - ASKED_DAYS * DAY)
+  return k ? { state: k.state as 'waiting' | 'done' | 'dry' | 'refused' | 'failed', by: k.name as string, why: (JSON.parse(k.result ?? '{}')?.error ?? null) as string | null } : null
 }
 
 // ---------------------------------------------------------------- one title by hand, from Browse or a vote
@@ -509,8 +570,10 @@ function rate(db: DB, who: string, id: number, score: unknown, ops: Op[]) {
   run(db, 'INSERT OR REPLACE INTO ratings VALUES (?, ?, ?, ?)', who, id, score as number, Date.now())
   ops.push({ t: 'rating', title: id, score: was })
 }
-// Every title Up Next knows, with where it stands for this person. The page searches and filters it by itself.
-export function library(db: DB, who: string) {
+// Every title Up Next knows, with where it stands for this person. The page searches and filters it by itself. also: titles that were
+// only found, for a search or a title's own window.
+export function library(db: DB, who: string, also: number[] = []) {
+  const more = new Set(also); const requests = new Set(all(db, "SELECT DISTINCT title FROM tasks WHERE kind = 'request'").map(r => r.title as number))
   const names = new Map(all(db, 'SELECT id, name FROM people ORDER BY sort').map(p => [p.id as string, p.name as string]))
   const by = (sql: string) => { const m = new Map<number, string[]>(); for (const r of all(db, sql)) m.set(r.title, [...m.get(r.title) ?? [], r.person]); return m }
   const stars = by('SELECT title, person FROM stars'); const seen = by(`SELECT title, person FROM seen s WHERE ${SEEN}`)
@@ -528,7 +591,7 @@ export function library(db: DB, who: string) {
   }
   const lists = listsOf(db, who).map(l => ({ m: membersOf(db, l.id).filter(p => p !== who), film: takesOf(db, l.id, 'film'), series: takesOf(db, l.id, 'series') }))
   const people = (ids: string[] | undefined) => [...names].filter(([id]) => ids?.includes(id)).map(([, n]) => n)
-  return all(db, 'SELECT id, kind, name, year, rating, minutes, episodes, on_disk, added, style, overview, airing, air_next FROM titles ORDER BY name').map((t) => {
+  return all(db, `SELECT id, kind, name, year, rating, minutes, episodes, on_disk, added, style, overview, airing, air_next, ${LIVE} AS live FROM titles t ORDER BY name`).filter(t => t.live || more.has(t.id)).map((t) => {
     const s = seen.get(t.id) ?? []; const stars1 = (stars.get(t.id) ?? []).filter(p => !s.includes(p));   // seen: no longer a favourite but a recommendation
     const c = choice.get(t.id)
     return {
@@ -540,6 +603,7 @@ export function library(db: DB, who: string) {
       sequel: sequels.has(t.id) ? (t.on_disk && (t.episodes ?? 0) > sequels.get(t.id)! ? 'here' : 'out') as 'here' | 'out' : null,   // a new season: on disk or not yet
       canUnsee: last.get(t.id) === 'seen',      // marked in Up Next, so it can be taken back here
       shelf: (c === 'rewatch' || c === 'done' ? c : null) as 'rewatch' | 'done' | null, rewatch: people(rewatch.get(t.id)), score: score.get(t.id) ?? null, rest: rests.get(t.id) ?? null,
+      known: !!t.live, asked: requests.has(t.id) && !t.on_disk ? asked(db, t.id) : null,
       ranked: known.has(t.id), want: wants.includes(t.id), place: place.get(t.id) ?? null, backlog: backlog.has(t.id),
       // who you'd watch it with that hasn't seen it: seen by you, it is your recommendation to them
       unseenBy: people([...new Set(lists.filter(l => fits(t.style, l[t.kind as Kind])).flatMap(l => l.m))].filter(p => !s.includes(p))),
@@ -1037,7 +1101,7 @@ export function view(db: DB, list: string, who: string) {
         ...(alone ? [] : [...no].map(id => ({ ...about(id), why: 'not here' as const, who: names.get(who)!, until: null })))]
     })(),
     // A queue for each style the list watches; one with no series to its name yet stays away.
-    queues: takesOf(db, list, 'series').filter(s => one(db, "SELECT 1 FROM titles WHERE kind = 'series' AND style = ?", s)).map((style) => {
+    queues: takesOf(db, list, 'series').filter(s => one(db, `SELECT 1 FROM titles t WHERE ${LIVE} AND kind = 'series' AND style = ?`, s)).map((style) => {
       const q = queueOf(db, list, style)
       const r = roundOf(db, list, style)
       const name = (p: string) => names.get(p)!

@@ -15,5 +15,5 @@ docker run -d --name upnext-web --ip 172.31.99.3 "${common[@]}" -e TRUSTED_PROXY
 docker run -d --name upnext-adm --ip 172.31.99.5 "${common[@]}" -e TRUSTED_PROXY=172.31.99.2 -e ADMIN=1 -e MEDIA_ADMIN_USERNAME=demo-admin -e MEDIA_ADMIN_PASSWORD=demo \
   -e PUBLIC_ORIGIN="${ADMIN_ORIGIN:-http://localhost:8193}" upnext:test >/dev/null
 docker run -d --name upnext-work --ip 172.31.99.4 "${common[@]}" -e JELLYFIN_URL=http://172.31.99.2:8091 -e JELLYFIN_KEY=jk \
-  -e SEERR_URL=http://172.31.99.2:8091/api/v1 -e SEERR_KEY=sk -e WRITE=stars,seen -e SYNC_SECONDS=30 upnext:test node worker/index.ts >/dev/null
+  -e SEERR_URL=http://172.31.99.2:8091/api/v1 -e SEERR_KEY=sk -e WRITE=stars,seen,requests -e ANILIST_URL=http://172.31.99.2:8091/anilist -e ANIME_LIST_URL=http://172.31.99.2:8091/animelist -e SYNC_SECONDS=30 upnext:test node worker/index.ts >/dev/null
 echo "http://localhost:8190"

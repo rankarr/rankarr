@@ -1,4 +1,4 @@
-// The only code that talks to Jellyfin and Seerr. Their answers come from outside, so TypeScript's types prove
+// The only code that talks to Jellyfin, Seerr and AniList. Their answers come from outside, so TypeScript's types prove
 // nothing about them: what we use is checked here (list, text, num) before it goes into the database.
 export type Json = Record<string, any>
 
@@ -49,8 +49,8 @@ export function seerr(base: string, key: string) {
   const media = (kind: string) => kind === 'film' ? 'movie' : 'tv'
   return {
     async users() {
-      return list((await get('/user?take=200'))?.results).map(u => ({ id: num(u.id), name: text(u.jellyfinUsername) }))
-        .filter((u): u is { id: number, name: string } => u.id !== null && u.name !== null)
+      return list((await get('/user?take=200'))?.results).map(u => ({ id: num(u.id), name: text(u.jellyfinUsername), mayRequest: ((num(u.permissions) ?? 0) & (2 | 16 | 32)) > 0 }))   // admin, manages requests, may request
+        .filter((u): u is { id: number, name: string, mayRequest: boolean } => u.id !== null && u.name !== null)
     },
     async stars(user: number) {
       const out: { kind: 'film' | 'series', tmdb: number }[] = []
@@ -62,6 +62,18 @@ export function seerr(base: string, key: string) {
       return out
     },
     details: (kind: string, tmdb: number): Promise<Json> => get(`/${media(kind)}/${tmdb}`),
+    async search(q: string, page: number) {   // people are left out
+      const s = await get(`/search?query=${encodeURIComponent(q)}&page=${page}`)
+      return { pages: num(s?.totalPages) ?? 1, results: list(s?.results).filter(r => ['movie', 'tv'].includes(r.mediaType) && num(r.id)).map(r => ({ kind: r.mediaType === 'movie' ? 'film' as const : 'series' as const, tmdb: num(r.id)!, d: r })) }
+    },
+    // A request by that person, with their own rights; true: it is new, false: it had been asked for or is here already.
+    async request(user: number, kind: string, tmdb: number, season: number) {
+      try {
+        const r = await call('Seerr request', `${base}/request`, { method: 'POST', headers: { ...headers, 'X-API-User': String(user) },
+          body: JSON.stringify({ mediaType: media(kind), mediaId: tmdb, is4k: false, ...kind === 'series' && { seasons: [season] } }) })
+        await r.body?.cancel(); return r.status === 201
+      } catch (e) { if (e instanceof HttpError && e.status === 409) return false; throw e }
+    },
     // Seerr acts as the person in X-API-User, so the star is theirs.
     async star(user: number, kind: string, tmdb: number, title: string, on: boolean) {
       const h = { ...headers, 'X-API-User': String(user) }
@@ -104,5 +116,40 @@ export async function tmdbPoster(path: string) {
   if (!/^\/[\w-]+\.(jpg|png)$/.test(path)) throw new Error('odd poster path')
   return Buffer.from(await (await call('TMDB poster', `https://image.tmdb.org/t/p/w500${path}`)).arrayBuffer())
 }
+// What is in an anime season, and each show's number at TMDB, which is Seerr's: AniList (no key needed) and the community list that
+// anime-guard uses too. Nothing about anybody goes there.
+export interface Listed { id: number, english: string | null, romaji: string | null, starts: string | null, year: number, episodes: number | null, before: number[] }
+export function anilist(api: string, listUrl: string) {
+  let ids: Map<number, number> | undefined; let at = 0
+  return {
+    async season(year: number, season: string): Promise<Listed[]> {
+      const query = `query ($p: Int, $s: MediaSeason, $y: Int) { Page(page: $p, perPage: 50) { pageInfo { hasNextPage } media(season: $s, seasonYear: $y, type: ANIME, isAdult: false, countryOfOrigin: JP,
+        format_in: [TV, TV_SHORT, ONA], sort: POPULARITY_DESC) { id episodes title { english romaji } startDate { year month day } relations { edges { relationType node { id type } } } } } }`
+      const out: Listed[] = []
+      for (let p = 1, more = true; more && p <= 10; p++) {
+        const r = await json(await call('AniList season', api, { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, body: JSON.stringify({ query, variables: { p, s: season === 'autumn' ? 'FALL' : season.toUpperCase(), y: year } }) }))
+        if (!Array.isArray(r?.data?.Page?.media)) throw new Error('AniList season: odd answer')
+        more = r.data.Page.pageInfo?.hasNextPage === true
+        for (const m of list(r.data.Page.media)) {
+          const id = num(m.id); const d = m.startDate; const two = (n: unknown) => String(n).padStart(2, '0')
+          if (id) out.push({ id, english: text(m.title?.english), romaji: text(m.title?.romaji), year, episodes: num(m.episodes), starts: num(d?.year) && num(d?.month) && num(d?.day) ? `${d.year}-${two(d.month)}-${two(d.day)}` : null,
+            before: list(m.relations?.edges).filter(e => e.relationType === 'PREQUEL' && e.node?.type === 'ANIME').map(e => num(e.node.id)).filter(n => n !== null) })
+        }
+      }
+      return out
+    },
+    async ids() {   // read at most once a day, some 7 MB; if that fails, yesterday's is as good
+      if (ids && Date.now() - at < 20 * 3_600_000) return ids
+      try {
+        const m = new Map<number, number>()
+        for (const x of list(await json(await call('anime list', listUrl)))) { const v = x.themoviedb_id?.tv; const a = num(x.anilist_id); const t = num(Array.isArray(v) ? v[0] : v); if (a && t) m.set(a, t) }
+        if (!m.size) throw new Error('anime list: empty')
+        ids = m; at = Date.now()
+      } catch (e) { if (!ids) throw e }
+      return ids
+    },
+  }
+}
+export type AniList = ReturnType<typeof anilist>
 export type Jellyfin = ReturnType<typeof jellyfin>
 export type Seerr = ReturnType<typeof seerr>
