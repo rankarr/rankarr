@@ -516,6 +516,10 @@ function setHate(db: DB, who: string, id: number, ops: Op[]) {
   run(db, 'DELETE FROM proposals WHERE person = ? AND title = ?', who, id)
   setStar(db, who, id, false, ops); setRest(db, who, id, null, ops); setDeck(db, who, id, 'hate', ops)
 }
+function setNoHate(db: DB, who: string, id: number, on: boolean, ops: Op[]) {
+  const { changes } = on ? run(db, 'INSERT OR IGNORE INTO hate_no VALUES (?, ?, ?)', who, id, Date.now()) : run(db, 'DELETE FROM hate_no WHERE person = ? AND title = ?', who, id)
+  if (changes) ops.push({ t: 'no hate', title: id, on: !on })
+}
 function setPass(db: DB, who: string, id: number, at: number | null, ops?: Op[]) {
   const was = (one(db, 'SELECT at FROM passes WHERE person = ? AND title = ?', who, id)?.at ?? null) as number | null
   if (at === null) run(db, 'DELETE FROM passes WHERE person = ? AND title = ?', who, id)
@@ -590,7 +594,7 @@ function asked(db: DB, id: number) {
 }
 
 // ---------------------------------------------------------------- one title by hand, from Browse or a vote
-export const ACTS = ['star', 'unstar', 'want', 'unwant', 'rank', 'seen', 'unseen', 'rewatch', 'done', 'shelf', 'rate', 'rest', 'wake', 'hate', 'unhate'] as const
+export const ACTS = ['star', 'unstar', 'want', 'unwant', 'rank', 'seen', 'unseen', 'rewatch', 'done', 'shelf', 'rate', 'rest', 'wake', 'hate', 'unhate', 'hate-no'] as const
 export const MONTHS = [1, 3, 6, 12]   // "Not now": this long the first time, the second...
 export function act(db: DB, who: string, id: number, what: typeof ACTS[number], score?: unknown, months?: unknown): number | null {
   return tx(db, () => {
@@ -611,6 +615,7 @@ export function act(db: DB, who: string, id: number, what: typeof ACTS[number], 
     else if (what === 'seen') { if (!hasSeen) markSeen(db, who, id, ops) }
     else if (what === 'wake') { /* done above */ }
     else if (what === 'hate') { if (hasSeen) throw new Refused('You have seen that one.', 409); setHate(db, who, id, ops) }
+    else if (what === 'hate-no') setNoHate(db, who, id, true, ops)
     else if (what === 'unhate') { if (choice === 'hate') setDeck(db, who, id, null, ops) }
     else if (what === 'rest') {
       if (months !== undefined && !MONTHS.includes(months as number)) throw new Refused('Choose how long.')
@@ -727,6 +732,7 @@ type Op =
   | { t: 'want', title: number, at: number | null }
   | { t: 'ask', title: number }
   | { t: 'pass', title: number, at: number | null }
+  | { t: 'no hate', title: number, on: boolean }
   | { t: 'back', title: number, was: { at: number, done: number } | null }
   | { t: 'stop', title: number, was: { answer: string, aired: string | null } | null }
   | { t: 'not here', title: number, list: string, on: boolean }
@@ -764,6 +770,7 @@ function putBack(db: DB, who: string, ops: Op[]): Op[] {
     } else if (o.t === 'rest') setRest(db, who, o.title, o.was ?? null, back)
     else if (o.t === 'want') setWant(db, who, o.title, o.at, back)
     else if (o.t === 'pass') setPass(db, who, o.title, o.at, back)
+    else if (o.t === 'no hate') setNoHate(db, who, o.title, o.on, back)
     else if (o.t === 'back') setReturn(db, who, o.title, o.was, back)
     else if (o.t === 'stop') setStop(db, who, o.title, o.was, back)
     else if (o.t === 'not here') setNotHere(db, who, o.list, o.title, o.on, back)
@@ -959,6 +966,17 @@ function hated(db: DB, list: string): Hated[] {
     .map(({ id, t, yes, no }) => { const o = out.get(id); return { id, yes, no, later: o ? { why: 'seen', ...o } : t.airing === 1 ? { why: 'airing', who: '', until: null } : null } })
 }
 export const hateWatches = (db: DB, list: string) => hated(db, list).filter(h => !h.later)
+// Suggestions on that page (owner, 2026-12-25): what is here and nobody in the group has begun on, wants or has marked, the worst rated first,
+// one at a time. Swiped away by somebody counts for nothing here: that is where the bad ones are. From BAD on it isn't bad any more (Claude's proposal).
+const BAD = 7
+function hateNext(db: DB, list: string, who: string, kind: Kind) {
+  const takes = takesOf(db, list, kind); const here = (x: string) => `NOT EXISTS (SELECT 1 FROM members m JOIN ${x} AND m.list = :l)`
+  const l = all(db, `SELECT t.id, t.style FROM titles t WHERE t.kind = :k AND t.on_disk = 1 AND t.airing IS NOT 1 AND t.rating > 0 AND t.rating < ${BAD}
+    AND NOT EXISTS (SELECT 1 FROM hate_no n WHERE n.person = :p AND n.title = t.id) AND ${here('stars f ON f.person = m.person WHERE f.title = t.id')}
+    AND ${here("deck d ON d.person = m.person WHERE d.title = t.id AND d.choice = 'hate'")} AND ${here(`seen s ON s.person = m.person WHERE s.title = t.id AND (s.watched > 0 OR ${SEEN})`)}
+    ORDER BY t.rating, t.name`, { k: kind, l: list, p: who }).filter(t => fits(t.style, takes))
+  return l[0] ? { ...card(db, l[0].id, who), left: l.length } : null
+}
 const mustBeHated = (db: DB, list: string, id: number) => { if (!hateWatches(db, list).some(h => h.id === id)) throw new Refused('That is no longer a hate watch here. Look again.', 409) }
 export function voteHate(db: DB, list: string, who: string, id: number, yes: boolean) {
   tx(db, () => { mustBeIn(db, list, who); mustBeHated(db, list, id); run(db, 'INSERT OR REPLACE INTO hate_votes VALUES (?, ?, ?, ?, ?)', list, id, who, yes ? 1 : 0, Date.now()) })
@@ -1269,6 +1287,7 @@ export function view(db: DB, list: string, who: string) {
       .map(id => ({ ...card(db, id, who), by: all(db, "SELECT m.person FROM members m JOIN deck d ON d.person = m.person JOIN people p ON p.id = m.person WHERE m.list = ? AND d.title = ? AND d.choice = 'rewatch' ORDER BY p.sort", list, id).map(r => names.get(r.person)!) }))
       .sort((a, b) => b.by.length - a.by.length || (b.rating ?? 0) - (a.rating ?? 0)),
     hate: hateWatches(db, list).map(h => ({ ...card(db, h.id, who), yes: h.yes.map(p => names.get(p)!), no: h.no.map(p => names.get(p)!), mine: h.yes.includes(who) ? true : h.no.includes(who) ? false : null, asked: title(db, h.id).on_disk ? null : asked(db, h.id) })),
+    hateNext: { film: hateNext(db, list, who, 'film'), series: hateNext(db, list, who, 'series') },
     hateLater: hated(db, list).filter(h => h.later).map(h => ({ ...card(db, h.id, who), by: h.yes.map(p => names.get(p)!), later: { ...h.later!, who: names.get(h.later!.who) ?? '' } })),
     waiting: waitingFor(db, who),
     // Would be in the votes, but: it is still airing, somebody who has seen it doesn't want it again yet, or you said it isn't

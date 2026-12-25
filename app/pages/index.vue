@@ -8,7 +8,7 @@ watch(hating, (on) => { localStorage.setItem('hating', on ? '1' : ''); red(on) }
 function red(on: boolean) { document.documentElement.classList.toggle('hate', on); document.querySelector('meta[name=theme-color]')?.setAttribute('content', on ? '#250d14' : '#15121b') }
 onUnmounted(() => red(false))
 const hateKind = ref<'film' | 'series' | ''>('')   // chosen by hand; else where there is something
-const hates = computed(() => { const l = v.value?.hate ?? []; const late = v.value?.hateLater ?? []; const kind = hateKind.value || (l[0] ? l.find(c => c.kind === 'film') ?? l[0] : late.find(c => c.kind === 'film') ?? late[0])?.kind || 'film'; return { kind, list: l.filter(c => c.kind === kind), later: late.filter(c => c.kind === kind) } })
+const hates = computed(() => { const l = v.value?.hate ?? []; const late = v.value?.hateLater ?? []; const kind = hateKind.value || (l[0] ? l.find(c => c.kind === 'film') ?? l[0] : late.find(c => c.kind === 'film') ?? late[0])?.kind || 'film'; return { kind, next: v.value?.hateNext[kind], list: l.filter(c => c.kind === kind), later: late.filter(c => c.kind === kind) } })
 const route = useRoute()   // a notification opens its own group: /?list=office
 const show = useState('show', () => '')   // the section on screen; every start of the app begins with the first
 watch(() => route.query, (q) => { if (me.value!.lists.some(x => x.id === q.list)) { chosen.value = String(q.list); show.value = String(q.show ?? ''); hating.value = false; navigateTo('/', { replace: true }) } }, { immediate: true })
@@ -25,7 +25,8 @@ async function load() {
 }
 const offeredName = (id: unknown) => v.value!.queues.flatMap(q => q.round ? [...q.round.next, ...q.round.mine] : []).find(c => c.id === id)?.name ?? 'It'
 async function act(body: Record<string, unknown>) {
-  const gone: Record<string, string> = { done: 'Out of the votes', wake: 'Back in the votes', now: 'It can come up in the votes now', shelf: 'Back in the votes', here: 'You can put it forward here again', 'not-here': `${offeredName(body.title)} won't come up for you in ${v.value!.name} again. Its place in your ranking stays.` }
+  const next = [v.value!.hateNext.film, v.value!.hateNext.series].find(c => c?.id === body.title)?.name
+  const gone: Record<string, string> = { hate: `${next} is a hate watch`, 'hate-no': `${next} won't be suggested to you again`, done: 'Out of the votes', wake: 'Back in the votes', now: 'It can come up in the votes now', shelf: 'Back in the votes', here: 'You can put it forward here again', 'not-here': `${offeredName(body.title)} won't come up for you in ${v.value!.name} again. Its place in your ranking stays.` }
   const offered = () => [...v.value!.queues.flatMap(q => q.round ? [...q.round.next, ...q.round.mine, ...q.round.field] : []), ...v.value!.films.flatMap(f => f.top)].find(c => c.id === body.title)
   const bad = v.value!.hate.find(c => c.id === body.title)
   const it = offered() ?? v.value!.queues.flatMap(q => q.top).find(c => c.id === body.title)
@@ -46,6 +47,12 @@ async function act(body: Record<string, unknown>) {
   }
   catch (e) { say((e as Error).message); busy.value = false; await load().catch(() => {}) }
   finally { busy.value = false }
+}
+// Marked from the search on the red page. It isn't always in the vote at once, and then it says why.
+async function marked(t: Title, on: boolean) {
+  await load().catch(() => {}); const x = v.value; if (!x) return
+  const why = x.hate.some(c => c.id === t.id) ? '' : x.hateLater.some(c => c.id === t.id) ? '. You can vote on it later: see "Not yet"' : `, but ${group.value ? `${x.name} doesn't` : "you don't"} watch that type`
+  say(on ? `${t.name} is a hate watch${why}` : `${t.name}: no longer a hate watch`, () => turnBack('undo', async () => { await Promise.all([load(), loadLibrary()]) }, true))
 }
 watch(useTitleChanged(), () => { load().catch(() => {}) })
 const mine = () => turnBack('undo', load, true)   // the last thing you did yourself, the same undo as in Swipe
@@ -103,16 +110,23 @@ const leftOut = computed(() => v.value?.leftOut.filter(o => queue.value ? o.kind
         </div>
       </section>
       <section v-if="hating" class="stack" aria-label="Hate watch">
+        <HateSearch @marked="marked">
         <KindSwitch :kind="hates.kind" part="" :parts="[]" @update:kind="hateKind = $event" />
         <p v-if="hates.list.length" class="muted small">{{ group ? `So bad it's good, says somebody here. ${v.decides ? 'You choose' : `${v.owner} chooses`} when it's time for one.` : 'So bad it\'s good, you said.' }}</p>
-        <p v-else-if="!hates.later.length" class="muted">No {{ hates.kind === 'film' ? 'films' : 'series' }} to hate watch here yet. Mark one with "Hate watch", in <NuxtLink to="/swipe">Swipe</NuxtLink> or in a title's own window.</p>
+        <p v-else-if="!hates.later.length" class="muted">No {{ hates.kind === 'film' ? 'films' : 'series' }} to hate watch here yet. Search for one above{{ hates.next ? ', or start with the one below' : '' }}. In Swipe and in a title's own window you can mark one too.</p>
         <ul class="stack"><HateRow v-for="c in hates.list" :key="c.id" :c="c" :decides="v.decides" :group="group" :busy="busy" @act="act" /></ul>
+        <div v-if="hates.next" class="panel stack" role="group" aria-label="How about this one?">
+          <h2>How about this one?</h2><p class="muted small">The worst rated first, of what you have and {{ group ? 'nobody here has' : "haven't" }} seen. {{ hates.next.left }} left.</p>
+          <div class="again"><PosterImg :c="hates.next" open /><div class="stack"><div><h3>{{ hates.next.name }}</h3><p class="muted small">{{ facts(hates.next) }}</p></div><p v-if="hates.next.overview" class="small about">{{ hates.next.overview }}</p></div></div>
+          <div class="two"><button class="main" :disabled="busy" @click="act({ do: 'hate', title: hates.next.id })">Hate watch</button><button :disabled="busy" @click="act({ do: 'hate-no', title: hates.next.id })">Not this one</button></div>
+        </div>
         <template v-if="hates.later.length">
           <h2>Not yet</h2>
           <ul class="stack"><li v-for="c in hates.later" :key="c.id" class="panel again later"><PosterImg :c="c" open />
             <div class="stack"><div><h3>{{ c.name }}</h3><p class="muted small">{{ facts(c) }}</p><p v-if="group && c.by.length" class="muted small">Hate watch of {{ and(c.by) }}</p></div>
               <p class="small">{{ c.later.why === 'airing' ? 'Still airing. You can vote on it after the last episode.' : `${c.later.who} has seen it and doesn't want to see it again${c.later.until ? ` until ${until(c.later.until)}` : ''}.` }}</p></div></li></ul>
         </template>
+        </HateSearch>
       </section>
       <template v-else>
       <KindSwitch v-if="sections.length" v-model:kind="sort" v-model:part="type" :kinds="sorts" :parts="types" />
@@ -155,6 +169,7 @@ ol, ul { list-style: none; margin: 0; padding: 0; }
 a { color: var(--gold); }
 summary { cursor: pointer; padding: .5rem 0; } details li { flex-wrap: nowrap; padding: .4rem 0; border-bottom: 1px solid var(--line); } details button { flex: none; }
 .again { display: grid; grid-template-columns: 90px minmax(0, 1fr); gap: 1rem; align-items: start; } .start { justify-self: start; }
+.about { display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; } .two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem; }
 .with { margin-top: -.5rem; display: flex; justify-content: space-between; align-items: center; gap: .6rem; } .unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .top { display: flex; align-items: center; gap: .5rem; } .top > :first-child { flex: 1; }
 .devil { position: relative; flex: none; width: 44px; padding: 0; display: grid; place-items: center; background: none; color: var(--muted); } .devil svg { width: 25px; height: 25px; } .devil[aria-pressed="true"] { background: #e5484d; border-color: #e5484d; color: #fff; }

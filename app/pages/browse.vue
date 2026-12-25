@@ -32,7 +32,6 @@ const SORT: Record<string, [string, (a: Title, b: Title) => number]> = {
   name: ['By name', (a, b) => a.name.localeCompare(b.name, 'en', { numeric: true })], rating: ['Best rated', (a, b) => (b.rating ?? 0) - (a.rating ?? 0)], added: ['Newest here', (a, b) => down(a.added, b.added)],
   year: ['Newest made', (a, b) => (b.year ?? 0) - (a.year ?? 0)], score: ['My ratings', (a, b) => (b.score ?? 0) - (a.score ?? 0)],
 }
-const plain = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
 // The rest of the world, from Seerr, once somebody stops typing. What is here under another name joins the ones here.
 const far = ref<{ q: string, page: number, more: boolean, titles: Title[] }>(); const busy = ref(false); const trouble = ref('')
 let typing: ReturnType<typeof setTimeout> | undefined

@@ -92,6 +92,9 @@ CREATE INDEX IF NOT EXISTS deck_title ON deck(title);
 CREATE TABLE IF NOT EXISTS hate_votes (  -- yes or no to a group's hate watch; whoever marked it says yes by that
   list TEXT NOT NULL, title INTEGER NOT NULL, person TEXT NOT NULL, yes INTEGER NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (list, title, person)
 );
+CREATE TABLE IF NOT EXISTS hate_no (  -- "Not this one": no longer suggested to this person as a hate watch
+  person TEXT NOT NULL, title INTEGER NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (person, title)
+);
 CREATE TABLE IF NOT EXISTS passes (  -- skipped in a deck: it comes back after all the others there, the first one skipped first
   person TEXT NOT NULL, title INTEGER NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (person, title)
 );

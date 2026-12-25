@@ -688,6 +688,12 @@ test('hate watch: no favourite, a vote of its own with the most wanted first, th
   // a new season of one they watched: a hate watch again, not a favourite
   L.act(db, 'connie', 5, 'seen'); run(db, 'UPDATE seen SET watched = 8, total = 8 WHERE title = 5'); assert.ok(!hate('us').includes(5)); L.newSeason(db, 5); assert.ok(hate('us').includes(5)); assert.equal(all(db, 'SELECT * FROM stars').length, 0)
   L.act(db, 'connie', 5, 'star'); assert.deepEqual([one1(5, 'connie')!.star, one1(5, 'connie')!.hate], [true, false]); L.act(db, 'connie', 2, 'unhate'); assert.equal(one1(2, 'connie')!.hate, false)
+  // suggestions: here, rated below 7, not begun, wanted or marked by anybody in the group, the worst first; "Not this one" is only yours, and undoable
+  const next = (list = 'us', who = 'casey') => { const n = L.view(db, list, who).hateNext.film; return n && [n.id, n.left] }
+  for (const [i, r] of [[11, 5], [12, 4], [13, 6.9], [14, 7], [15, null]] as const) run(db, "INSERT INTO titles (id, kind, name, rating, on_disk, style, tmdb) VALUES (?, 'film', ?, ?, 1, 'western', ?)", i, `G${i}`, r, i)
+  assert.deepEqual(next(), [12, 3]); L.act(db, 'casey', 12, 'hate-no'); assert.deepEqual([next(), next('us', 'connie')], [[11, 2], [12, 3]]); L.undo(db, 'casey'); assert.deepEqual(next(), [12, 3]); L.redo(db, 'casey'); assert.deepEqual(next(), [11, 2])
+  L.act(db, 'connie', 11, 'star'); assert.deepEqual([next(), next('casey')], [[13, 1], [11, 2]]); L.act(db, 'casey', 13, 'hate'); assert.equal(next(), null); assert.ok(hate('us').includes(13))
+  L.act(db, 'connie', 11, 'unstar'); assert.deepEqual(next(), [11, 1]); L.act(db, 'connie', 11, 'seen'); assert.equal(next(), null); L.act(db, 'casey', 13, 'unhate')
   // still airing: no vote yet, but the page says that it is there and why; after the last episode it is in the vote by itself
   const later = (list = 'us') => L.view(db, list, 'casey').hateLater.map(h => [h.id, h.by, h.later.why, h.later.who])
   L.act(db, 'connie', 4, 'hate'); assert.deepEqual(later(), []); run(db, 'UPDATE titles SET airing = 1 WHERE id = 4'); assert.ok(!hate('us').includes(4)); assert.deepEqual([later(), later('casey')], [[[4, ['Connie'], 'airing', '']], []])

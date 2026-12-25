@@ -34,7 +34,7 @@ const done = computed({ get: () => rounds.value[place.value] ?? 0, set: (n) => {
 const togo = computed(() => Math.min(left.value, ROUND - done.value))
 const near = computed(() => togo.value <= 2 ? 'last' : togo.value <= 5 ? 'near' : '')   // the closer to zero, the brighter
 // After an undo or a redo: a card that is back is one more to go.
-async function reload() { const was = left.value; await load(); done.value += was - left.value }
+async function reload() { done.value += await load() }
 const goTo = (m: Cards['more'][number]) => { deck.value = m.deck; kind.value = m.kind; parts.value = { ...parts.value, [m.kind]: '' } }
 const rating = ref(false)
 const drag = reactive({ on: false, x: 0, y: 0, out: '' as '' | Way })
@@ -48,16 +48,22 @@ onUnmounted(() => clearTimeout(soon))
 const airs = (a: NonNullable<Shown['airs']>) => [a.late ? 'Just added' : '', a.returning ? `Returning: ${a.label}` : 'New', a.episodes ? `${a.episodes}\u00a0episodes` : '',
   a.starts ? `${Date.parse(a.starts) > Date.now() ? 'from' : 'since'} ${new Date(a.starts).toLocaleDateString('en-GB', { day: 'numeric', month: 'long' })}` : ''].filter(Boolean).join(' · ')
 const what = computed(() => `${part.value ? `${inText(part.value)} ` : ''}${kind.value === 'film' ? 'film' : 'series'}`)
-async function load() {
-  trouble.value = ''
+// What the server says is old when somebody has swiped on meanwhile: a card just answered would come back. Then it is asked again.
+let swipes = 0; let last: Promise<unknown> = Promise.resolve()
+async function load(): Promise<number> {   // how many fewer are left than before
+  trouble.value = ''; const at = swipes; const old = async () => { await last.catch(() => {}); return load() }
   if (deck.value === 'season') {
     const s = season.value; const got = await api<SeasonDeck>(s ? `season?year=${s.year}&season=${s.season}` : 'season').catch((e) => { if (deck.value === 'season' && s === season.value) trouble.value = e.message; throw e })
-    if (deck.value !== 'season' || s !== season.value) return
+    if (deck.value !== 'season' || s !== season.value) return 0
+    if (at !== swipes) return old()
+    const was = left.value
     if (!s) quiet = true
-    season.value = s ?? { year: got.year, season: got.season }; years.value = got.years; cards.value = got.cards; left.value = got.left; more.value = []; return
+    season.value = s ?? { year: got.year, season: got.season }; years.value = got.years; cards.value = got.cards; left.value = got.left; more.value = []; return was - got.left
   }
   const d = deck.value; const k = kind.value; const s = part.value; const got = await api<Cards>(`deck?deck=${d}&kind=${k}&part=${s}`)
-  if (d === deck.value && k === kind.value && s === part.value) { cards.value = [...got.asks, ...got.cards]; left.value = got.left; more.value = got.more }
+  if (d !== deck.value || k !== kind.value || s !== part.value) return 0
+  if (at !== swipes) return old()
+  const was = left.value; cards.value = [...got.asks, ...got.cards]; left.value = got.left; more.value = got.more; return was - got.left
 }
 async function go(way: Way, score?: number) {
   const c = top.value
@@ -67,6 +73,7 @@ async function go(way: Way, score?: number) {
   if (way === 'up' && deck.value !== 'watched' && !c.ask && c.partway && !confirm(`You are partway through ${c.name}. Mark every episode as watched?`)) { Object.assign(drag, { x: 0, y: 0 }); return }
   rating.value = false
   const sent = c.ask ? api('ask', { title: c.id, way }) : deck.value === 'season' ? api('season', { title: c.id, ...season.value, way }) : api('swipe', { title: c.id, deck: deck.value, way, score })   // send while the card flies off
+  swipes++; last = sent
   if (score) { try { await sent; c.score = score; say(`${c.name}: ${score}. Now keep it for a rewatch, or done?`) } catch (e) { say((e as Error).message) } return }
   drag.out = way; useToast().value = ''   // what was said about the last card
   await new Promise(r => setTimeout(r, 180))

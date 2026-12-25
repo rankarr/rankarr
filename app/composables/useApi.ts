@@ -77,6 +77,7 @@ export const askText = (a: { back: boolean, next: string | null, half?: boolean,
   a.back ? `You have watched the rest, and ${a.half ? 'the first half of a new season' : 'a new season'} ${a.anime === false ? 'is out' : 'has finished airing'}.` : a.half ? 'The first half of the season is out.' : 'Finished for now.',
   a.next && `${a.half ? 'The second half' : 'More'} starts on ${until(a.next)}${a.label ? `: ${a.label}` : ''}.`].filter(Boolean).join(' ')
 export const askWays = (a: { back: boolean, next: string | null }) => ({ left: a.back ? 'Done with it' : 'Not for me', up: a.next ? 'Wait for the rest' : 'Not now', right: a.next ? 'Watch now' : 'Carry on', down: 'Skip', hate: 'Hate watch' })
+export const plain = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()   // to search in: no accents, no capitals
 export const and = (names: string[]) => names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`
 export const facts = (c: Pick<Card, 'year' | 'kind' | 'minutes' | 'episodes' | 'rating'>) => [c.year, c.kind === 'film' ? c.minutes && `${c.minutes}\u00a0min` : c.episodes && `${c.episodes}\u00a0episodes`, c.rating && `★\u00a0${c.rating.toFixed(1)}`].filter(Boolean).join(' · ')
 // Who wants it and who has seen it, in one line.

@@ -26,7 +26,8 @@ async function as(who, device = 'Pixel 7') {
   p.on('pageerror', e => problems.push(`${who}: ${e.message}`))
   p.on('console', m => { if (m.type() === 'error' && !/40[39]/.test(m.text())) problems.push(`${who}: ${m.text()}`) })
   p.on('dialog', d => d.accept())
-  await p.goto(`${base}/as/${who}`); await p.waitForLoadState('networkidle')
+  // quiet for a moment, if it gets there: with several pages asking every second it may never be
+  await p.goto(`${base}/as/${who}`); await p.locator('main, h1').first().waitFor(); await p.waitForLoadState('networkidle', { timeout: 3000 }).catch(() => {})
   return p
 }
 const shot = (p, n) => p.screenshot({ path: `${shots}/${n}.png` })
@@ -91,8 +92,11 @@ step('seasons: a deck for each, no empty ones, a no that nobody else notices', a
   const undo = p.locator('.lower').getByRole('button', { name: 'Undo' }); await undo.click(); await top.getByText('Princess of Paperwork').waitFor(); await undo.click(); await top.getByText('Lantern Alley').waitFor()
   await p.getByRole('button', { name: 'Leave' }).click(); await top.getByText('Princess of Paperwork').waitFor(); await p.getByRole('button', { name: 'Add', exact: true }).click(); await top.getByText('Harbour of Foxes').waitFor()
   await p.locator('.lower').getByRole('button', { name: 'Undo' }).click(); await top.getByText('Princess of Paperwork').waitFor(); assert.equal(await p.getByRole('button', { name: 'Redo' }).count(), 0); await p.getByRole('button', { name: 'Add', exact: true }).click(); await top.getByText('Harbour of Foxes').waitFor()
-  for (let i = 0; i < 8; i++) { const was = await top.innerText(); await p.getByRole('button', { name: 'Leave' }).click(); await p.waitForFunction(w => document.querySelector('article:not(.under) h1')?.textContent !== w, was) }
-  await p.getByRole('heading', { name: '10 done!' }).waitFor(); await p.getByRole('button', { name: '2 more' }).click(); await top.getByText('Tram Line Nine').waitFor(); await p.getByRole('button', { name: 'Leave' }).click(); await p.locator('article:not(.under)', { hasText: 'Returning: Pocket Planet 3 Season 2' }).waitFor(); await p.getByRole('button', { name: 'Leave' }).click()
+  for (let i = 0; i < 7; i++) { const was = await top.innerText(); await p.getByRole('button', { name: 'Leave' }).click(); await p.waitForFunction(w => document.querySelector('article:not(.under) h1')?.textContent !== w, was) }
+  // whoever is quicker than the answer about what is left doesn't get the card back that they have just answered
+  let slow = 0; await p.route(u => u.pathname === '/api/season', async (r) => { if (r.request().method() !== 'GET' || slow++) return r.continue(); const got = await r.fetch(); await new Promise(x => setTimeout(x, 1500)); await r.fulfill({ response: got }) })
+  { const was = await top.innerText(); assert.equal(was, 'The Quiet Exorcist'); await p.getByRole('button', { name: 'Leave' }).click() }
+  await p.getByRole('heading', { name: '10 done!' }).waitFor(); await p.getByRole('button', { name: '2 more' }).click(); await top.getByText('Tram Line Nine').waitFor(); await p.getByRole('button', { name: 'Leave' }).click(); const back = p.locator('article:not(.under)', { hasText: 'Returning: Pocket Planet 3 Season 2' }); await back.waitFor(); await p.waitForTimeout(2000); assert.equal(slow > 0, true); await back.waitFor(); await p.unrouteAll({ behavior: 'ignoreErrors' }); await p.getByRole('button', { name: 'Leave' }).click()
   await p.getByText(`You have been through ${names[q]} ${now.getFullYear()}.`).waitFor(); await shot(p, 'season-done')
   const nextYear = await p.getByLabel('Year').locator('option').allInnerTexts(); assert.equal(nextYear.includes(String(now.getFullYear() + 1)), q === 3); assert.ok(nextYear.includes('1990'))
   await p.getByLabel('Year').selectOption('1999'); await p.getByRole('tab', { name: 'Spring' }).click(); await p.getByText('All done!').waitFor()   // its only one is the show just left
@@ -441,11 +445,16 @@ await step('hate watch: from a swipe to a vote of its own, and the owner starts 
   // it stays on, only on Vote is the screen red, a group without any says so, and a notification about a vote opens the normal page
   await c.reload(); await row.waitFor(); await nav(c, 'Browse'); await c.waitForFunction(n => getComputedStyle(document.body).backgroundColor === n, normal); await nav(c, 'Vote'); await row.waitFor(); assert.notEqual(await red(), normal)
   await c.getByRole('tablist', { name: 'Films or series' }).getByRole('tab', { name: 'Series' }).click(); await c.getByText('No series to hate watch here yet.').waitFor(); await shot(c, 'hate-none')
-  // one that is still airing isn't in the vote, but it is there with the reason
-  const send = (what, id) => c.evaluate(async ([what, id]) => (await fetch('/api/title', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ do: what, title: id }) })).status, [what, id])
-  const air = await c.evaluate(async () => (await (await fetch('/api/season')).json()).cards.find(t => t.name === 'Nap Club')); assert.equal(await send('hate', air.id), 200); await c.reload(); await c.getByRole('tablist', { name: 'Films or series' }).getByRole('tab', { name: 'Series' }).click()
-  const late = c.locator('li.later', { hasText: air.name }); await late.getByText('Still airing.').waitFor(); await late.getByText('Hate watch of Casey').waitFor(); assert.equal(await c.getByText('to hate watch here yet').count(), 0); assert.equal(await late.getByRole('button', { name: 'Yes' }).count(), 0)
-  for (const w of [320, 412]) { await c.setViewportSize({ width: w, height: 640 }); await c.waitForTimeout(150); assert.ok(await c.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `not yet at ${w}`); await shot(c, `hate-later-${w}`) }; assert.equal(await send('unhate', air.id), 200)
+  // found with the search on the page itself. One that is still airing isn't in the vote, but it is there with the reason; undone from the message, and by the same button
+  const box = c.getByLabel('Search for a hate watch'); const nap = c.getByRole('button', { name: 'Nap Club: hate watch' }); const late = c.locator('li.later', { hasText: 'Nap Club' }); const fine = async n => { for (const w of [320, 412]) { await c.setViewportSize({ width: w, height: 640 }); await c.waitForTimeout(150); assert.ok(await c.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${n} at ${w}`); await shot(c, `${n}-${w}`) } }
+  await box.fill('nap'); await nap.click(); await c.getByText('Nap Club is a hate watch. You can vote on it later').waitFor(); assert.equal(await nap.getAttribute('aria-pressed'), 'true'); await fine('hate-search'); await box.fill('')
+  await late.getByText('Still airing.').waitFor(); await late.getByText('Hate watch of Casey').waitFor(); assert.equal(await c.getByText('to hate watch here yet').count(), 0); assert.equal(await late.getByRole('button', { name: 'Yes' }).count(), 0); await fine('hate-later')
+  await box.fill('nap'); await nap.click(); await c.getByText('Nap Club: no longer a hate watch').waitFor(); await c.locator('.toast').getByRole('button', { name: 'Undo' }).click(); await c.getByText('Undone: Nap Club').waitFor(); await c.locator('.mark[aria-pressed="true"][aria-label^="Nap Club"]').waitFor(); await nap.click(); await box.fill(''); await late.waitFor({ state: 'detached' })
+  await box.fill('zzqx'); await c.getByText('Nothing by that name.').waitFor(); await box.fill('')
+  // a suggestion: no thanks, undone, then yes
+  await c.getByRole('tablist', { name: 'Films or series' }).getByRole('tab', { name: 'Films' }).click(); const idea = c.getByRole('group', { name: 'How about this one?' }); const what = await idea.locator('h3').innerText(); assert.notEqual(what, name); await idea.scrollIntoViewIfNeeded(); await fine('hate-idea')
+  await idea.getByRole('button', { name: 'Not this one' }).click(); await c.getByText(`${what} won't be suggested to you again`).waitFor(); assert.equal(await idea.getByRole('heading', { name: what }).count(), 0); await c.locator('.toast').getByRole('button', { name: 'Undo' }).click()
+  await idea.getByRole('heading', { name: what }).waitFor(); await idea.getByRole('button', { name: 'Hate watch' }).click(); await c.locator('li.hate', { hasText: what }).getByText('Yes: Casey').waitFor(); await c.locator('.toast').getByRole('button', { name: 'Undo' }).click(); await c.locator('li.hate', { hasText: what }).waitFor({ state: 'detached' })
   await c.goto(`${base}/?list=office`); await c.locator('[data-films], .queue, [role=tab]', { hasText: 'Series' }).first().waitFor(); assert.equal(await devil.getAttribute('aria-pressed'), 'false'); assert.equal(await red(), normal); await c.context().close()
 })
 await step('nothing overflows a small phone or looks lost on a wide screen', async () => {
