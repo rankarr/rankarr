@@ -45,7 +45,7 @@ const waiting = computed(() => me.value ? me.value.reviews + Number(me.value.pic
 </template>
 
 <style scoped>
-nav { position: fixed; inset: auto 0 0; display: flex; justify-content: center; gap: .3rem; background: #1b1723; border-top: 1px solid var(--line); padding: .35rem .5rem calc(env(safe-area-inset-bottom) + .35rem); z-index: 5; }
+nav { position: fixed; inset: auto 0 0; display: flex; justify-content: center; gap: .3rem; background: var(--nav); border-top: 1px solid var(--line); padding: .35rem .5rem calc(env(safe-area-inset-bottom) + .35rem); z-index: 5; }
 nav a { position: relative; flex: 1; max-width: 130px; display: grid; justify-items: center; gap: .1rem; padding: .35rem; color: var(--muted); text-decoration: none; font-size: .78rem; font-weight: 600; border-radius: 12px; }
 nav a.router-link-exact-active { color: var(--gold); }
 svg { width: 24px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }

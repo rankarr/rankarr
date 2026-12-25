@@ -50,7 +50,9 @@ hr { flex: none; width: 1px; height: 26px; margin: 0; border: 0; background: var
 [aria-selected="true"] { background: var(--text); border-color: var(--text); color: var(--ink); }
 /* Shrinks to about five letters, a short name not at all. */
 .groups [aria-selected="true"] { flex: 0 1 auto; width: auto; max-width: 14rem; min-width: clamp(44px, calc(var(--n) * 1ch + 1.7rem), 5.4rem); padding: 0 .85rem; grid-template-columns: minmax(0, auto); }
-@media (max-width: 340px) { .groups [aria-selected="true"] { min-width: clamp(44px, calc(var(--n) * 1ch + 1.4rem), 4.3rem); padding: 0 .7rem; } }
+/* Room for the hate watch button beside them on a narrow phone. */
+@media (max-width: 389px) { .lists, .groups { gap: .25rem; } [role="tab"] { width: 40px; } }
+@media (max-width: 340px) { .groups [aria-selected="true"] { min-width: clamp(40px, calc(var(--n) * 1ch + 1.1rem), 3.6rem); padding: 0 .5rem; } }
 span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 i { position: absolute; top: -1px; right: -1px; width: 13px; height: 13px; border-radius: 50%; background: var(--gold); border: 2px solid var(--ink); }
 .arrow { position: absolute; top: -3px; bottom: -3px; width: 34px; min-height: 0; padding: 0; border: 0; border-radius: 0; color: var(--gold); font-size: 1.9rem; line-height: 1; }

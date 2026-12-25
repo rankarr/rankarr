@@ -122,7 +122,7 @@ step('a backlog: twenty at a time, and one can be ranked at once', async () => {
   } }
   await settle(); await jude.getByText(/^Your top \d+ is settled$/).waitFor(); await jude.evaluate(() => scrollTo(0, 0)); await shot(jude, 'carry-on'); console.log('      ', n, 'picks to a top 5 of 20')
   await jude.getByRole('button', { name: 'Rank the next 5' }).click(); await three.first().waitFor(); await jude.getByRole('button', { name: 'Stop here' }).click(); await three.first().waitFor({ state: 'detached' })
-  await jude.getByRole('button', { name: /from your backlog$/ }).click(); await jude.getByText('from your backlog:').waitFor(); await three.first().waitFor(); await jude.context().close()
+  await jude.getByRole('button', { name: /from your backlog$/ }).click(); await jude.getByText(/from your backlog:|placing Pocket Planet/).waitFor();   /* which of the two depends on how the picks above fell */ await three.first().waitFor(); await jude.context().close()
 }),
 step('browse: search, filters, favourite, seen it and back, rate, rewatch, rank it now', async () => {
   const p = await as('connie'); await nav(p, 'Browse'); const tile = n => p.locator('.grid button', { hasText: n }); const sheet = p.getByRole('dialog')
@@ -432,11 +432,16 @@ await step('hate watch: from a swipe to a vote of its own, and the owner starts 
   await p.getByRole('button', { name: 'Hate watch' }).click(); await p.waitForFunction(t => document.querySelector('article:not(.under) h1')?.textContent !== t, name); await p.locator('.lower').getByRole('button', { name: 'Undo' }).click(); await p.waitForFunction(t => document.querySelector('article:not(.under) h1')?.textContent === t, name)
   await p.getByRole('button', { name: 'Hate watch' }).click(); await p.waitForFunction(t => document.querySelector('article:not(.under) h1')?.textContent !== t, name)
   await p.getByRole('tab', { name: 'Watched' }).click(); await p.locator('.lower').getByRole('button', { name: 'Undo' }).waitFor(); assert.equal(await p.getByRole('button', { name: 'Hate watch' }).count(), 0)
-  await nav(p, 'Browse'); await p.getByRole('tab', { name: 'Films' }).click(); await p.getByLabel('Show').selectOption({ label: 'Hate watches' }); await p.getByRole('button', { name: new RegExp(`^${name},.*hate watch`) }).waitFor(); await p.context().close()
-  const c = await as('casey'); await c.getByRole('tablist', { name: 'Lists' }).getByRole('tab').nth(1).click(); await c.getByRole('tab', { name: 'Hate watch' }).click(); const row = c.locator('li.hate', { hasText: name }); await row.getByText('Yes: Connie').waitFor()
+  await nav(p, 'Browse'); await p.getByRole('tab', { name: 'Films' }).click(); await p.getByLabel('Show').selectOption({ label: 'Hate watches' }); await p.getByRole('button', { name: new RegExp(`^${name},.*hate watch`) }).locator('.ribbon.hate svg').waitFor(); await shot(p, 'hate-ribbon'); await p.context().close()
+  const c = await as('casey'); await c.getByRole('tablist', { name: 'Lists' }).getByRole('tab').nth(1).click(); assert.equal(await c.getByRole('tab', { name: 'Hate watch' }).count(), 0); const devil = c.getByRole('button', { name: /^Hate watch/ }); const red = () => c.evaluate(() => getComputedStyle(document.body).backgroundColor); const normal = await red(); await devil.click(); assert.notEqual(await red(), normal)
+  assert.equal(await c.getByRole('tab', { name: 'Rewatch' }).count(), 0); assert.equal(await c.locator('[data-films], .undo-last').count(), 0); const row = c.locator('li.hate', { hasText: name }); await row.getByText('Yes: Connie').waitFor()
   await row.getByRole('button', { name: 'Yes' }).click(); await row.getByText('Yes: Casey and Connie').waitFor(); await shot(c, 'hate-watch')
   for (const w of [320, 412]) { await c.setViewportSize({ width: w, height: 640 }); await c.waitForTimeout(150); assert.ok(await c.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `hate watch at ${w}`); await shot(c, `hate-watch-${w}`) }
-  await row.getByRole('button', { name: 'Watch this' }).click(); await c.getByRole('button', { name: new RegExp(`^Tonight's film ${name}`) }).waitFor(); await c.context().close()
+  await row.getByRole('button', { name: 'Watch this' }).click(); await c.locator('.tonight', { hasText: name }).waitFor()
+  // it stays on, only on Vote is the screen red, a group without any says so, and a notification about a vote opens the normal page
+  await c.reload(); await row.waitFor(); await nav(c, 'Browse'); await c.waitForFunction(n => getComputedStyle(document.body).backgroundColor === n, normal); await nav(c, 'Vote'); await row.waitFor(); assert.notEqual(await red(), normal)
+  await c.getByRole('tablist', { name: 'Films or series' }).getByRole('tab', { name: 'Series' }).click(); await c.getByText('No series to hate watch here yet.').waitFor(); await shot(c, 'hate-none')
+  await c.goto(`${base}/?list=office`); await c.locator('[data-films], .queue, [role=tab]', { hasText: 'Series' }).first().waitFor(); assert.equal(await devil.getAttribute('aria-pressed'), 'false'); assert.equal(await red(), normal); await c.context().close()
 })
 await step('nothing overflows a small phone or looks lost on a wide screen', async () => {
   for (const [w, h] of [[320, 568], [1280, 800]]) for (const path of ['/', '/pick', '/swipe', '/browse', '/settings']) {

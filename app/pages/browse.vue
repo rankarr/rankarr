@@ -43,8 +43,9 @@ async function look(page = 1) {
     const got = await api<{ titles: Title[], more: boolean }>(`search?q=${encodeURIComponent(q)}&page=${page}`)
     if (q !== wanted()) return
     const before = page > 1 && far.value ? far.value.titles.filter(t => !got.titles.some(x => x.id === t.id)) : []
-    far.value = { q, page, more: got.more, titles: [...before, ...got.titles] }; fillUp()
-  } catch (e) { if (q === wanted()) trouble.value = (e as Error).message } finally { if (q === wanted()) busy.value = false }
+    far.value = { q, page, more: got.more, titles: [...before, ...got.titles] }
+  } catch (e) { if (q === wanted()) trouble.value = (e as Error).message; return } finally { if (q === wanted()) busy.value = false }
+  if (q === wanted()) fillUp()   // after busy: else it would look finished while the next page is on its way
 }
 watch(find, () => { clearTimeout(typing); far.value = undefined; trouble.value = ''; busy.value = wanted().length > 1; if (busy.value) typing = setTimeout(look, 450) }, { immediate: true })
 onUnmounted(() => clearTimeout(typing))

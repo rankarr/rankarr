@@ -1,8 +1,10 @@
 :root {
   --ink: #15121b; --panel: #211c2b; --raised: #2d263a; --line: #3b334b; --text: #f3eefb; --muted: #b0a6c4;
-  --gold: #ffb62e; --yes: #6fd6a8; --no: #ff8a78; --r: 14px;
+  --gold: #ffb62e; --yes: #6fd6a8; --no: #ff8a78; --nav: #1b1723; --r: 14px;
   color-scheme: dark; font: 16px/1.45 ui-rounded, "SF Pro Rounded", system-ui, "Segoe UI", Roboto, sans-serif;
 }
+/* Vote switched to hate watches (owner, 2026-12-25): the whole screen says so. */
+:root.hate { --ink: #250d14; --panel: #3a1620; --raised: #4d1f2c; --line: #6b3040; --muted: #d3a3ae; --gold: #ff8a78; --nav: #30111a; }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 html, body, #__nuxt { height: 100%; }
 body { margin: 0; background: var(--ink); color: var(--text); overscroll-behavior: none; }

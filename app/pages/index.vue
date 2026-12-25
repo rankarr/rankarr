@@ -1,9 +1,17 @@
 <script setup lang="ts">
 const me = useMe()
 const chosen = useState('list', () => localStorage.getItem('list') ?? '')
+// Hate watches are apart from everything else, like a private window in a browser (owner, 2026-12-25): a button beside the groups turns the
+// page red and shows only those, until it is pressed again, on this phone.
+const hating = useState('hating', () => localStorage.getItem('hating') === '1')
+watch(hating, (on) => { localStorage.setItem('hating', on ? '1' : ''); red(on) }, { immediate: true })
+function red(on: boolean) { document.documentElement.classList.toggle('hate', on); document.querySelector('meta[name=theme-color]')?.setAttribute('content', on ? '#250d14' : '#15121b') }
+onUnmounted(() => red(false))
+const hateKind = ref<'film' | 'series' | ''>('')   // chosen by hand; else where there is something
+const hates = computed(() => { const l = v.value?.hate ?? []; const kind = hateKind.value || (l.some(c => c.kind === 'film') || !l.length ? 'film' : 'series'); return { kind, list: l.filter(c => c.kind === kind) } })
 const route = useRoute()   // a notification opens its own group: /?list=office
 const show = useState('show', () => '')   // the section on screen; every start of the app begins with the first
-watch(() => route.query, (q) => { if (me.value!.lists.some(x => x.id === q.list)) { chosen.value = String(q.list); show.value = String(q.show ?? ''); navigateTo('/', { replace: true }) } }, { immediate: true })
+watch(() => route.query, (q) => { if (me.value!.lists.some(x => x.id === q.list)) { chosen.value = String(q.list); show.value = String(q.show ?? ''); hating.value = false; navigateTo('/', { replace: true }) } }, { immediate: true })
 if (!me.value!.lists.some(l => l.id === chosen.value)) chosen.value = (me.value!.lists.find(l => !l.own) ?? me.value!.lists[0])?.id ?? ''
 const v = ref<ListView | null>(null)
 const busy = ref(false)
@@ -54,7 +62,6 @@ const sections = computed(() => v.value ? [
   ...v.value.queues.map(q => ({ id: q.style as string, dot: group.value && !!q.round?.waiting.includes(me.value!.name) })),
   ...(v.value.films.length ? [{ id: 'films', dot: false }] : []),
   ...(v.value.rewatch.length ? [{ id: 'rewatch', dot: false }] : []),
-  ...(v.value.hate.length ? [{ id: 'hate', dot: false }] : []),
 ] : [])
 const at = computed(() => sections.value.some(s => s.id === show.value) ? show.value : sections.value[0]?.id)
 const queue = computed(() => v.value?.queues.find(q => q.style === at.value))
@@ -62,15 +69,14 @@ const part = useState('film-part', () => localStorage.getItem('film-part') ?? 'l
 watch(part, p => localStorage.setItem('film-part', p))
 const films = computed(() => at.value === 'films' ? v.value!.films.find(f => f.part === part.value) ?? v.value!.films[0] : undefined)
 // The same bar as in Pick: what kind first, then which. Going back to the series brings back the type you were on.
-type Sort = 'film' | 'series' | 'rewatch' | 'hate'
+type Sort = 'film' | 'series' | 'rewatch'
 const sorts = computed(() => [
   ...(v.value?.films.length ? [{ id: 'film' as Sort, name: 'Films' }] : []),
   ...(v.value?.queues.length ? [{ id: 'series' as Sort, name: 'Series', ask: sections.value.some(s => s.dot) && !queue.value }] : []),
   ...(v.value?.rewatch.length ? [{ id: 'rewatch' as Sort, name: 'Rewatch' }] : []),
-  ...(v.value?.hate.length ? [{ id: 'hate' as Sort, name: 'Hate watch' }] : []),
 ])
 const style = ref(''); watch(queue, (q) => { if (q) style.value = q.style }, { immediate: true })
-const sort = computed<Sort>({ get: () => queue.value ? 'series' : films.value ? 'film' : at.value === 'hate' ? 'hate' : 'rewatch', set: (s) => { show.value = s === 'film' ? 'films' : s === 'series' ? style.value : s } })
+const sort = computed<Sort>({ get: () => queue.value ? 'series' : films.value ? 'film' : 'rewatch', set: (s) => { show.value = s === 'film' ? 'films' : s === 'series' ? style.value : s } })
 const types = computed(() => queue.value ? v.value!.queues.map(q => ({ part: q.style as PartName, ask: sections.value.some(s => s.id === q.style && s.dot) })) : films.value ? v.value!.films.map(f => ({ part: f.part as PartName })) : [])
 const type = computed<PartName | ''>({ get: () => queue.value?.style ?? films.value?.part ?? '', set: (p) => { if (queue.value) show.value = p; else part.value = p } })
 const leftOut = computed(() => v.value?.leftOut.filter(o => queue.value ? o.kind === 'series' && o.part === at.value : films.value ? o.kind === 'film' && o.part === films.value.part : false) ?? [])
@@ -79,10 +85,25 @@ const leftOut = computed(() => v.value?.leftOut.filter(o => queue.value ? o.kind
 <template>
   <main class="page">
     <NotifyPanel at="top" />
-    <GroupPicker v-model="chosen" :waiting="waiting" />
+    <div class="top"><GroupPicker v-model="chosen" :waiting="hating ? [] : waiting" />
+      <button class="devil" :aria-pressed="hating" :aria-label="hating && waiting.length ? 'Hate watch, a normal vote is waiting for you' : 'Hate watch'" @click="hating = !hating"><DevilIcon /><i v-if="hating && waiting.length" /></button></div>
     <template v-if="v">
       <h1 class="unseen">{{ v.name }}</h1>   <!-- the chosen button says it already -->
-      <div class="with"><p class="muted small">{{ group ? and(v.members) : 'Just you' }}</p><NotifyPanel at="bell" /></div>
+      <div class="with"><p class="muted small">{{ group ? and(v.members) : 'Just you' }}{{ hating ? ' · hate watching' : '' }}</p><NotifyPanel at="bell" /></div>
+      <section v-if="v.tonight && (hating ? v.tonight.hates.length : at === 'films')" class="panel tonight">
+        <PosterImg :c="v.tonight" open />
+        <div class="stack">
+          <p class="tag gold">{{ v.tonight.kind === 'film' ? 'Tonight\'s film' : 'Tonight' }}</p><h2>{{ v.tonight.name }}</h2><p class="muted small">{{ facts(v.tonight) }}</p>
+          <button v-if="v.decides" :disabled="busy" @click="act({ do: 'choose', title: null })">Clear</button>
+        </div>
+      </section>
+      <section v-if="hating" class="stack" aria-label="Hate watch">
+        <KindSwitch :kind="hates.kind" part="" :parts="[]" @update:kind="hateKind = $event" />
+        <p v-if="hates.list.length" class="muted small">{{ group ? `So bad it's good, says somebody here. ${v.decides ? 'You choose' : `${v.owner} chooses`} when it's time for one.` : 'So bad it\'s good, you said.' }}</p>
+        <p v-else class="muted">No {{ hates.kind === 'film' ? 'films' : 'series' }} to hate watch here yet. Mark one with "Hate watch", in <NuxtLink to="/swipe">Swipe</NuxtLink> or in a title's own window.</p>
+        <ul class="stack"><HateRow v-for="c in hates.list" :key="c.id" :c="c" :decides="v.decides" :group="group" :busy="busy" @act="act" /></ul>
+      </section>
+      <template v-else>
       <KindSwitch v-if="sections.length" v-model:kind="sort" v-model:part="type" :kinds="sorts" :parts="types" />
       <button v-if="v.tonight && at !== 'films'" class="film-tonight" @click="v.films.length ? show = 'films' : openTitle(v.tonight.id)"><span class="tag gold">{{ v.tonight.kind === 'film' ? 'Tonight\'s film' : 'Tonight' }}</span> {{ v.tonight.name }}</button>
 
@@ -90,13 +111,6 @@ const leftOut = computed(() => v.value?.leftOut.filter(o => queue.value ? o.kind
       <SeriesQueue v-else-if="queue" :key="`${v.id} ${queue.style}`" :v="v" :q="queue" :busy="busy" :me="me!.name" @act="act" />
 
       <template v-if="films">
-        <section v-if="v.tonight" class="panel tonight">
-          <PosterImg :c="v.tonight" open />
-          <div class="stack">
-            <p class="tag gold">{{ v.tonight.kind === 'film' ? 'Tonight\'s film' : 'Tonight' }}</p><h2>{{ v.tonight.name }}</h2><p class="muted small">{{ facts(v.tonight) }}</p>
-            <button v-if="v.decides" :disabled="busy" @click="act({ do: 'choose', title: null })">Clear</button>
-          </div>
-        </section>
         <section class="stack" :data-films="films.part">
           <p v-if="group && films.top.length" class="muted small">Say yes or no to each. {{ v.decides ? 'You then choose' : `${v.owner} then chooses` }} what you watch tonight.</p>
           <p v-if="!films.top.length" class="muted">No favourites here yet. <NuxtLink to="/swipe">Swipe some in.</NuxtLink></p>
@@ -114,16 +128,12 @@ const leftOut = computed(() => v.value?.leftOut.filter(o => queue.value ? o.kind
             <RateIt :score="c.score" :name="c.name" :busy="busy" @rate="n => act({ do: 'rate', title: c.id, score: n })" />
             <button v-if="v.decides && c.kind === 'film'" class="main start" :disabled="busy" @click="act({ do: 'choose', title: c.id })">Watch this</button></div></li></ul>
       </section>
-      <section v-if="at === 'hate'" class="stack" aria-label="Hate watch">
-        <h2>So bad it's good</h2>
-        <p class="muted small">{{ group ? `Marked as a hate watch by somebody here. ${v.decides ? 'You choose' : `${v.owner} chooses`} when it's time for one.` : 'What you marked as a hate watch.' }}</p>
-        <ul class="stack"><HateRow v-for="c in v.hate" :key="c.id" :c="c" :decides="v.decides" :group="group" :busy="busy" @act="act" /></ul>
-      </section>
       <details v-if="leftOut.length">
         <summary class="muted">Left out for now: {{ leftOut.length }}</summary>
         <ul><li v-for="o in leftOut" :key="o.id" class="row spread"><span>{{ o.name }} <span class="muted small">{{ o.why === 'airing' ? 'is still airing, it waits for the last episode' : o.why === 'not here' ? 'not for this group, you said' : o.why === 'stopped' ? `has more to come on ${until(o.until!)}. Nobody here has said "Watch now" yet` : `${o.who} has seen it, ${o.until ? `not again before ${until(o.until)}` : 'and is done with it'}` }}</span></span>
           <button v-if="o.who === me!.name" class="plain small" :disabled="busy" @click="act({ do: o.why === 'stopped' ? 'now' : o.why === 'not here' ? 'here' : o.until ? 'wake' : 'shelf', title: o.id })">{{ o.why === 'stopped' ? 'Watch now' : 'Bring it back' }}</button></li></ul>
       </details>
+      </template>
       <NotifyPanel at="bottom" />
     </template>
   </main>
@@ -135,6 +145,10 @@ a { color: var(--gold); }
 summary { cursor: pointer; padding: .5rem 0; } details li { flex-wrap: nowrap; padding: .4rem 0; border-bottom: 1px solid var(--line); } details button { flex: none; }
 .again { display: grid; grid-template-columns: 90px minmax(0, 1fr); gap: 1rem; align-items: start; } .start { justify-self: start; }
 .with { margin-top: -.5rem; display: flex; justify-content: space-between; align-items: center; gap: .6rem; } .unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.top { display: flex; align-items: center; gap: .5rem; } .top > :first-child { flex: 1; }
+.devil { position: relative; flex: none; width: 44px; padding: 0; display: grid; place-items: center; background: none; color: var(--muted); } .devil svg { width: 25px; height: 25px; } .devil[aria-pressed="true"] { background: #e5484d; border-color: #e5484d; color: #fff; }
+@media (max-width: 389px) { .top { gap: .25rem; } .devil { width: 40px; } }
+.devil i { position: absolute; top: -1px; right: -1px; width: 13px; height: 13px; border-radius: 50%; background: #ffb62e; border: 2px solid var(--ink); }
 .film-tonight { justify-self: start; text-align: left; }
 .tonight { display: grid; grid-template-columns: 110px 1fr; gap: 1rem; border: 1px solid #6b5220; }
 .tonight .tag { justify-self: start; }
