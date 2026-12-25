@@ -11,7 +11,7 @@ export default route(({ db, who, event }) => {
     reviews: reviewsOf(db, who).length, redo: canRedo(db, who),
     pick: { film: waiting('film'), series: waiting('series') },
     failed: all(db, `SELECT k.id, k.kind, t.name FROM tasks k JOIN titles t ON t.id = k.title WHERE k.person = ? AND k.state = 'failed' AND k.finished > ?`, who, Date.now() - 86_400_000),
-    late: lateOnes(db, who).length > 0, asks: questions(db, who).length > 0, mayRequest: mayRequest(db, who),
+    late: lateOnes(db, who).length > 0, asks: questions(db, who).length > 0, mayRequest: mayRequest(db, who), mayPlay: person(db, who)!.direct === 1,
     pushKey: pushKey(db),
     synced: Number(one(db, "SELECT value FROM meta WHERE key = 'synced'")?.value ?? 0),
   }

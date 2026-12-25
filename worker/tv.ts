@@ -2,7 +2,7 @@
 // The TV is signed in to Jellyfin as a user of its own (TV_USER). README "Who is watching".
 import { all, one, run, TV_USER, type DB } from '../lib/db.ts'
 import { membersOf, Refused } from '../lib/lists.ts'
-import { awayTonight, isOn, isReady, mayPause, mayPlay, names, playing, runOf, settle, sound, toPrepare, tvRun, type Play, type Run } from '../lib/tv.ts'
+import { awayTonight, endDirect, isDirect, isOn, isReady, mayPause, mayPlay, names, playing, runOf, settle, sound, startDirect, toPrepare, tvRun, type Play, type Run } from '../lib/tv.ts'
 import { num, text, type Jellyfin, type Json } from './apps.ts'
 
 const SECOND = 10_000_000   // Jellyfin counts time in these
@@ -73,8 +73,8 @@ export function tv(db: DB, jf: Jellyfin, write: Set<string>, log: (m: string) =>
   }
   async function prepare(u: string, list: string, title: number) {
     const { run: r, from } = runOf(db, list, title)
-    await clear(u, title)
-    if (from) {   // set by hand, partway: what whoever set it has watched. All of it means from the beginning
+    await clear(u, title); endDirect(db, title, isDirect(db, list, title) ? list : '')
+    if (from) {   // set by hand or from Browse, partway: what whoever did that has watched. All of it means from the beginning
       const them = (await jf.users()).find(x => x.name.toLowerCase() === from)?.id
       const l = them ? await episodesOf(them, title) : []; const last = l.findLastIndex(e => mark(e).played)
       if (last < l.length - 1) await put(u, l.slice(0, last + 1).map(e => [String(e.Id), true, 0]))
@@ -106,8 +106,8 @@ export function tv(db: DB, jf: Jellyfin, write: Set<string>, log: (m: string) =>
   }
 
   // ---------------------------------------------------------------- Play
-  async function start(list: string, who: string, title: number) {
-    const t = mayPlay(db, list, who, title)
+  async function start(list: string, who: string, title: number, browse: boolean) {
+    const t = mayPlay(db, list, who, title, browse)
     if (!write.has('tv')) throw new Refused('Playing on the TV is switched off.')
     const u = await me(); if (!u) throw new Refused('Jellyfin has no user for the TV yet.')
     let s = await screen()
@@ -119,6 +119,7 @@ export function tv(db: DB, jf: Jellyfin, write: Set<string>, log: (m: string) =>
     if (s.NowPlayingItem) throw new Refused(cur?.title === title && cur.list === list ? 'It is on the TV already.' : 'Something else is on the TV. Stop it there first.')
     let item: string; let name = ''; let had: ReturnType<typeof mark>; let resume = 0
     if (t.kind === 'series') {
+      if (browse) startDirect(db, list, who, title)
       if (!isReady(db, list, title)) await prepare(u, list, title)
       const e = await nextOf(u, title); if (!e) throw new Refused(`That was all there is of ${t.name}.`)
       item = String(e.Id); name = label(e); had = mark(e); resume = had.ticks
@@ -186,6 +187,7 @@ export function tv(db: DB, jf: Jellyfin, write: Set<string>, log: (m: string) =>
     const fresh = one<Play>(db, 'SELECT * FROM plays WHERE id = ?', p.id)!   // somebody may have said who is watching meanwhile
     run(db, 'UPDATE plays SET state = ?, ended = ?, ticks = ?, paused = 0, asked = ?, back = ? WHERE id = ?', done ? 'done' : 'part', Date.now(), done ? 0 : now.ticks, slip ? 0 : fresh.asked, Number(slip || (!fresh.asked && !fresh.list)), p.id)
     settle(db, p.id); await writeNext(u, p.title)
+    if (done && tvRun(db, p.title)?.next === null) endDirect(db, p.title)   // that was the last one
     log(`tv: ${nameOf(p.title)} ${p.name} ${done ? 'was watched to the end' : 'was stopped'}${done && p.list ? `, for ${names(fresh.people).filter(w => !names(fresh.away).includes(w)).join(', ')}` : ''}`)
   }
   async function look() {
@@ -226,7 +228,7 @@ export function tv(db: DB, jf: Jellyfin, write: Set<string>, log: (m: string) =>
         let said: object
         try {
           const v = JSON.parse(a.q); if (Date.now() - a.at > LATE[a.kind as keyof typeof LATE]) throw new Error('too late')
-          said = await alone(() => a.kind === 'pause' ? hold(String(v.list), String(v.who), Number(v.id), v.on === true) : start(String(v.list), String(v.who), Number(v.title)))
+          said = await alone(() => a.kind === 'pause' ? hold(String(v.list), String(v.who), Number(v.id), v.on === true) : start(String(v.list), String(v.who), Number(v.title), v.browse === true))
         } catch (e) { said = e instanceof Refused ? { no: e.message } : { error: true }; log(`tv: ${e instanceof Error ? e.message : e}`) }
         run(db, 'UPDATE asks SET answer = ? WHERE id = ?', JSON.stringify(said), a.id)
       }

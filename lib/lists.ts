@@ -20,7 +20,7 @@ const ids = (rows: any[]) => rows.map(r => r.id as number)
 
 // ---------------------------------------------------------------- people and lists
 export function person(db: DB, id: string) {
-  return one<{ id: string, name: string, admin: number }>(db, 'SELECT id, name, admin FROM people WHERE id = ?', id)
+  return one<{ id: string, name: string, admin: number, direct: number }>(db, 'SELECT id, name, admin, direct FROM people WHERE id = ?', id)
 }
 export function listsOf(db: DB, who: string) {
   return all<{ id: string, name: string, icon: string | null }>(db, `SELECT l.id, l.name, l.icon FROM lists l JOIN members m ON m.list = l.id
@@ -825,6 +825,8 @@ export function groupOrder(db: DB, list: string, kind: Kind, part?: Part, withLe
     for (const id of w.keys()) if (!no.has(id) || inFinal.has(id)) now.add(id); else waits.add(id)
     add(w)
   }
+  // Put forward from Browse without being anybody's favourite: wanted all the same, after what was ranked.
+  if (kind === 'series') for (const p of all(db, 'SELECT DISTINCT title, person, style FROM proposals WHERE list = ?', list)) if (m.includes(p.person) && takes.includes(p.style) && !total.has(p.title)) total.set(p.title, 0.25)
   // First what somebody still wants to see for the first time; there, having seen it counts as a recommendation. What only
   // people who have seen it bring up comes after all of that.
   const wanted = new Set(total.keys())
@@ -1059,6 +1061,43 @@ export function propose(db: DB, list: string, who: string, style: Style, titles:
     else run(db, 'DELETE FROM entered WHERE list = ? AND style = ? AND person = ?', list, style, who)
     const now = roundOf(db, list, style)
     if (done && now && !now.waiting.length && now.put.length) begin(db, list, who, style)
+  })
+}
+// "Put forward" in a title's window (owner, 2026-12-25): straight into your own five for that group and type, past the favourites and the
+// ranking. It says nothing about either. While a final is on, or the queue is full, it is there for the next round.
+export function forwards(db: DB, who: string, id: number) {
+  const t = title(db, id); if (t.kind !== 'series' || !t.style) return []
+  return listsOf(db, who).filter(l => membersOf(db, l.id).length > 1 && takesOf(db, l.id, 'series').includes(t.style)).map((l) => {
+    const mine = !!one(db, 'SELECT 1 FROM proposals WHERE list = ? AND person = ? AND title = ?', l.id, who, id)
+    return { id: l.id, name: l.name, mine, no: mine ? null : cannot(db, l.id, who, id, t.style) }
+  })
+}
+function cannot(db: DB, list: string, who: string, id: number, style: Style): string | null {
+  const by = seenBy(db, id); const out = leftOut(db, list).get(id); const r = roundOf(db, list, style)
+  if (one(db, 'SELECT 1 FROM queue WHERE list = ? AND title = ?', list, id)) return 'It is in the queue already.'
+  if (r?.field.includes(id)) return 'It is in the final already.'
+  if (elsewhere(db, list).has(id)) return 'Another group is watching it now.'
+  if (airing(db, id)) return 'It is still airing. It can be put forward when it has finished.'
+  if (held(db, who).has(id)) return 'It has stopped with more to come. Say first whether you want to watch it now.'
+  if (membersOf(db, list).every(p => by.includes(p))) return 'You have all seen it.'
+  if (out) return 'Somebody there has seen it and does not want to see it again now.'
+  if (one(db, 'SELECT 1 FROM skips WHERE list = ? AND title = ? AND until > ?', list, id, Date.now())) return 'It was swapped out there. It can come back in a few days.'
+  if (puts(db, list, style, canChoose(db, list, style)).filter(p => p.person === who).length >= TOP) return `You have put ${TOP} forward there already. Take one off in Vote first.`
+  return null
+}
+export function putForward(db: DB, list: string, who: string, id: number, on: boolean) {
+  return tx(db, () => {
+    mustBeIn(db, list, who); const style = styleFor(db, list, id); if (membersOf(db, list).length === 1) throw new Refused('That is for a group.', 409)
+    const have = puts(db, list, style, canChoose(db, list, style)).filter(p => p.person === who).map(p => p.title)
+    if (on && !have.includes(id)) { const no = cannot(db, list, who, id, style); if (no) throw new Refused(no, 409); setNotHere(db, who, list, id, false, []) }
+    const want = on ? [...have.filter(x => x !== id), id] : have.filter(x => x !== id)
+    if (!on || !have.includes(id)) {
+      run(db, 'DELETE FROM proposals WHERE list = ? AND style = ? AND person = ?', list, style, who)
+      want.forEach((x, i) => run(db, 'INSERT INTO proposals VALUES (?, ?, ?, ?, ?)', list, style, who, x, i))
+    }
+    const r = roundOf(db, list, style)
+    if (on && r && r.final === null && r.entered.has(who) && !r.waiting.length) begin(db, list, who, style)   // everybody had handed in, with nothing in it
+    return { now: !!r && r.final === null }   // else in the next round
   })
 }
 function begin(db: DB, list: string, who: string, style: Style) {

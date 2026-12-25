@@ -83,6 +83,8 @@ onUnmounted(() => { removeEventListener('keydown', key); document.body.style.ove
         <p class="small">{{ askText(asking) }}</p>
         <div class="row"><button class="yes" :aria-pressed="t.stop === 'now'" :disabled="busy" @click="answer('right')">{{ askWays(asking).right }}</button><button class="yes" :aria-pressed="t.stop === 'wait'" :disabled="busy" @click="answer('up')">{{ askWays(asking).up }}</button><button v-if="t.back" class="no" :disabled="busy" @click="answer('left')">{{ askWays(asking).left }}</button></div>
       </div>
+      <PlayDirect v-if="me?.mayPlay && t.onDisk" :t="t" />
+      <PutForward v-if="t.kind === 'series'" :t="t" @changed="emit('changed')" />
       <button v-if="t.known && !t.seen && t.place !== 1" class="want" :aria-pressed="t.want" :disabled="busy" @click="want">{{ t.want ? '✓ I really want to watch this' : 'I really want to watch this' }}</button>
       <div class="row">
         <button v-if="!t.seen" class="yes" :aria-pressed="t.star" :disabled="busy" @click="t.star ? act('unstar', 'No longer a favourite') : act('star', `${t.name} is a favourite`)">{{ t.star ? '♥' : '♡' }}︎ Favourite</button>

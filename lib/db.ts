@@ -39,7 +39,8 @@ CREATE TABLE IF NOT EXISTS people (
   name TEXT NOT NULL,
   email TEXT UNIQUE,
   admin INTEGER NOT NULL DEFAULT 0,
-  sort INTEGER NOT NULL DEFAULT 0
+  sort INTEGER NOT NULL DEFAULT 0,
+  direct INTEGER NOT NULL DEFAULT 0   -- 1: may play anything on the TV from Browse (admin page)
 );
 CREATE TABLE IF NOT EXISTS lists (  -- the groups, and the lists of people who also watch alone
   id TEXT PRIMARY KEY,
@@ -192,6 +193,9 @@ CREATE TABLE IF NOT EXISTS tv_runs (  -- whose place in a series the TV's own ma
   saved TEXT,                          -- no longer watched there: the marks that were taken off, for when that is undone
   next TEXT, at INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS direct (  -- series started from Browse, beside every queue: whose they are and where they began (who pressed it)
+  title INTEGER PRIMARY KEY, list TEXT NOT NULL, person TEXT NOT NULL, at INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS season_titles (  -- one anime season as AniList lists it, only what Seerr knows too
   year INTEGER NOT NULL, season TEXT NOT NULL, title INTEGER NOT NULL,
   place INTEGER NOT NULL, label TEXT NOT NULL, sequel INTEGER NOT NULL,   -- by popularity; AniList's name for it ("... Season 3"); not its first season
@@ -218,7 +222,7 @@ export const GROUPS: Record<string, [string, string[]]> = {   // first start onl
 }
 // What Up Next is about: everything on disk, and what somebody wants or has watched. The rest was only found (a search, a season's list).
 export const LIVE = `(t.found IS NULL OR t.on_disk = 1 OR EXISTS (SELECT 1 FROM stars l WHERE l.title = t.id) OR EXISTS (SELECT 1 FROM seen l WHERE l.title = t.id)
-  OR EXISTS (SELECT 1 FROM deck l WHERE l.title = t.id AND l.choice = 'hate'))`
+  OR EXISTS (SELECT 1 FROM deck l WHERE l.title = t.id AND l.choice = 'hate') OR EXISTS (SELECT 1 FROM proposals l WHERE l.title = t.id) OR EXISTS (SELECT 1 FROM queue l WHERE l.title = t.id))`
 export const SEASONS = ['winter', 'spring', 'summer', 'autumn'] as const
 export type Season = typeof SEASONS[number]
 export const STYLES = ['anime', 'asian', 'western'] as const
@@ -265,6 +269,7 @@ export function open(dir: string, ownerEmail?: string): DB {
       db.exec("INSERT OR IGNORE INTO takes SELECT 'us', 'series', 'western' WHERE EXISTS (SELECT 1 FROM takes WHERE list = 'us' AND kind = 'series')")
     }
     if (!db.prepare("SELECT 1 FROM pragma_table_info('plays') WHERE name = 'paused_by'").get()) db.exec('ALTER TABLE plays ADD COLUMN paused_by TEXT')
+    if (!db.prepare("SELECT 1 FROM pragma_table_info('people') WHERE name = 'direct'").get()) db.exec('ALTER TABLE people ADD COLUMN direct INTEGER NOT NULL DEFAULT 0')
     if (!db.prepare("SELECT 1 FROM pragma_table_info('lists') WHERE name = 'icon'").get()) db.exec('ALTER TABLE lists ADD COLUMN icon TEXT')
     if (!db.prepare("SELECT 1 FROM pragma_table_info('lists') WHERE name = 'owner'").get()) db.exec('ALTER TABLE lists ADD COLUMN owner TEXT')
     // The house's owner has every group that has none; a list of one person is theirs, and holds one series at a time.

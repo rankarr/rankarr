@@ -700,3 +700,22 @@ test('taking back a film that was chosen or skipped brings the votes back; an an
   L.takeBack(db, 'office', 'casey', lastOf(db, 'office', 'films', 1).id); assert.deepEqual(state(db).facts, facts)
   run(db, "INSERT INTO tonight VALUES ('us', 3, ?)", Date.now() - 25 * 3_600_000); assert.equal(L.view(db, 'us', 'casey').tonight, null)   // yesterday's
 })
+test('put forward from Browse: into your five for that group, past favourites and ranking', () => {
+  const db = world(); star(db, 'connie', 11, 12, 13); const mine = (list = 'us') => round(db, list)?.put.filter(p => p.person === 'casey').map(p => p.title) ?? []
+  assert.deepEqual(L.forwards(db, 'casey', 20).map(g => [g.id, g.mine, g.no]), [['us', false, null], ['office', false, null], ['students', false, null]]); assert.deepEqual(L.forwards(db, 'casey', 1), [])   // a film
+  assert.deepEqual(L.putForward(db, 'us', 'casey', 20, true), { now: true }); assert.deepEqual(mine(), [20]); assert.deepEqual(mine('office'), [])
+  assert.equal(all(db, "SELECT * FROM stars WHERE person = 'casey'").length + all(db, 'SELECT * FROM tasks').length, 0); assert.equal(L.rankingOf(db, 'casey', 'series').order.length, 0)
+  assert.equal((L.view(db, 'us', 'casey').queues[0]!.round!.mine[0]!).id, 20); assert.ok(!L.candidates(db, 'us', 'connie', 'anime').includes(20))
+  L.putForward(db, 'us', 'casey', 20, true); assert.deepEqual(mine(), [20]); L.putForward(db, 'us', 'casey', 20, false); assert.deepEqual(mine(), [])
+  for (const id of [20, 19, 18, 17, 16]) L.putForward(db, 'us', 'casey', id, true); assert.deepEqual(mine(), [20, 19, 18, 17, 16]); assert.throws(() => L.putForward(db, 'us', 'casey', 15, true), /5 forward/)
+  assert.throws(() => L.putForward(db, 'us', 'jude', 15, true), refused(403)); assert.throws(() => L.putForward(db, 'us', 'casey', 1, true), L.Refused)
+  L.propose(db, 'us', 'casey', 'anime', [16, 20], true); forward(db, 'us', 'connie'); const f = round(db, 'us')!; assert.ok(f.final !== null && f.field.includes(16))   // it goes to the final like any other
+  assert.match(L.forwards(db, 'connie', 16)[0]!.no!, /in the final/); assert.deepEqual(L.putForward(db, 'us', 'casey', 15, true), { now: false }); assert.ok(!round(db, 'us')!.field.includes(15))   // for the next round
+  L.confirm(db, 'us', 'casey', 16); assert.match(L.forwards(db, 'casey', 16)[0]!.no!, /in the queue/); assert.ok(mine().includes(15)); assert.ok(L.library(db, 'casey').some(t => t.id === 16))
+})
+test('put forward: with nothing else to vote on it opens the round; what is airing or seen by all waits', () => {
+  const db = world(); assert.equal(round(db, 'us'), null); run(db, 'UPDATE titles SET airing = 1 WHERE id = 12'); assert.match(L.forwards(db, 'casey', 12)[0]!.no!, /still airing/); assert.throws(() => L.putForward(db, 'us', 'casey', 12, true), refused(409))
+  L.act(db, 'casey', 13, 'seen'); L.act(db, 'connie', 13, 'seen'); assert.match(L.forwards(db, 'casey', 13)[0]!.no!, /all seen it/)
+  run(db, 'UPDATE titles SET found = 1, on_disk = 0 WHERE id = 14'); L.putForward(db, 'us', 'casey', 14, true); assert.deepEqual(round(db, 'us')!.waiting, ['casey']); assert.ok(L.library(db, 'connie').some(t => t.id === 14))   // found by a search: now part of Up Next
+  L.forGroup(db, 'us', 'casey', 14, false); assert.equal(round(db, 'us'), null); L.putForward(db, 'us', 'casey', 14, true); assert.equal(L.view(db, 'us', 'casey').leftOut.length, 0)   // on second thoughts
+})

@@ -50,14 +50,14 @@ export function ownerChanges(db: DB, who: string, id: unknown, c: GroupChange) {
 // ---------------------------------------------------------------- the admin page
 export function everything(db: DB) {
   const inJellyfin = JSON.parse(one(db, "SELECT value FROM meta WHERE key = 'jellyfin-users'")?.value ?? '[]') as string[]
-  const people = all<{ id: string, name: string, email: string | null }>(db, 'SELECT id, name, email FROM people ORDER BY sort')
+  const people = all<{ id: string, name: string, email: string | null, direct: number }>(db, 'SELECT id, name, email, direct FROM people ORDER BY sort')
   return {
-    people: people.map(p => ({ ...p, solo: membersOf(db, p.id).join() === p.id, jellyfin: inJellyfin.includes(p.id),
+    people: people.map(p => ({ ...p, direct: p.direct === 1, solo: membersOf(db, p.id).join() === p.id, jellyfin: inJellyfin.includes(p.id),
       phones: one(db, 'SELECT COUNT(*) n FROM phones WHERE person = ?', p.id)!.n as number, trouble: (one(db, 'SELECT value FROM meta WHERE key = ?', `phone ${p.id}`)?.value ?? null) as string | null })),
     groups: groups(db), unknown: inJellyfin.filter(n => !people.some(p => p.id === n)),   // Jellyfin users Up Next doesn't have
   }
 }
-export function savePerson(db: DB, b: { id?: unknown, name?: unknown, email?: unknown, solo?: unknown }, isNew = false) {
+export function savePerson(db: DB, b: { id?: unknown, name?: unknown, email?: unknown, solo?: unknown, direct?: unknown }, isNew = false) {
   tx(db, () => {
     const id = String(b.id ?? '').trim().toLowerCase(); const name = text(b.name, 'A name'); const email = b.email ? plainEmail(String(b.email)) : null
     if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Refused('That is not an email address.')
@@ -67,6 +67,7 @@ export function savePerson(db: DB, b: { id?: unknown, name?: unknown, email?: un
       if (one(db, 'SELECT 1 FROM people WHERE id = ?', id) || one(db, 'SELECT 1 FROM lists WHERE id = ?', id)) throw new Refused('That name is taken already.')
       run(db, 'INSERT INTO people (id, name, email, admin, sort) SELECT ?, ?, ?, 0, COALESCE(MAX(sort), 0) + 1 FROM people', id, name, email)
     } else { known(db, id); run(db, 'UPDATE people SET name = ?, email = ? WHERE id = ?', name, email, id) }
+    if (typeof b.direct === 'boolean') run(db, 'UPDATE people SET direct = ? WHERE id = ?', Number(b.direct), id)
     const has = membersOf(db, id).join() === id
     if (b.solo === true && !has) {
       run(db, 'INSERT INTO lists (id, name, sort, owner) SELECT ?, ?, MAX(sort) + 1, ? FROM lists', id, name, id); run(db, 'INSERT INTO members VALUES (?, ?)', id, id)
@@ -86,6 +87,6 @@ export const saveGroup = (db: DB, id: unknown, c: GroupChange) => tx(db, () => c
 export const removeGroup = (db: DB, id: unknown) => tx(db, () => drop(db, group(db, id)))
 // Its queue, votes and history go with it. Everybody's favourites, rankings and watched marks are their own and stay.
 function drop(db: DB, l: string) {
-  for (const t of ['queue', 'rounds', 'proposals', 'entered', 'finalists', 'ballots', 'wins', 'votes', 'skips', 'tonight', 'takes', 'history', 'not_here', 'members']) run(db, `DELETE FROM ${t} WHERE list = ?`, l)
+  for (const t of ['queue', 'rounds', 'proposals', 'entered', 'finalists', 'ballots', 'wins', 'votes', 'skips', 'tonight', 'takes', 'history', 'not_here', 'direct', 'members']) run(db, `DELETE FROM ${t} WHERE list = ?`, l)
   run(db, 'DELETE FROM lists WHERE id = ?', l)
 }

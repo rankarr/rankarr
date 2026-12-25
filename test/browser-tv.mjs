@@ -1,8 +1,8 @@
 // Play on TV, as people on their phones see it, against test/demo-up.sh; its pretend TV plays an episode in 24 seconds.
-// Run like test/browser.mjs, on a fresh demo: node test/browser-tv.mjs http://localhost:8090 SCREENSHOTDIR
+// Run like test/browser.mjs, on a fresh demo: node test/browser-tv.mjs http://localhost:8090 SCREENSHOTDIR http://localhost:8093
 import assert from 'node:assert/strict'
 import { chromium, devices } from 'playwright'
-const [base, shots] = process.argv.slice(2)
+const [base, shots, adminAt] = process.argv.slice(2)
 const browser = await chromium.launch(); const problems = []
 async function as(who) {
   const p = await (await browser.newContext(devices['Pixel 7'])).newPage(); p.setDefaultTimeout(15_000)
@@ -34,4 +34,18 @@ await fetch('http://127.0.0.1:8091/tv?play=i10e0'); await casey.getByText('Not s
 assert.equal(await connie.getByText('Not started from Up Next').count(), 0)
 await casey.getByRole('button', { name: 'Nobody, it was a mistake' }).click(); await casey.getByText('Not started from Up Next').waitFor({ state: 'detached' })
 await fetch('http://127.0.0.1:8091/tv?play='); await casey.getByRole('button', { name: 'Play on TV' }).waitFor(); await casey.getByText('Next: S1').waitFor(); await shot(casey, 'tv-5-next')
+// From Browse: nobody may until the admin page says so; then only for yourself.
+const other = (await api(casey, 'library')).find(t => t.kind === 'series' && t.onDisk && t.part === 'anime' && !t.seen && !t.airing && !t.partway && t.stop === null && t.more === null)
+await Promise.all([casey.goto(`${base}/browse?t=${other.id}`), connie.goto(`${base}/browse?t=${other.id}`)]); await connie.getByRole('dialog').waitFor(); await connie.getByText('Put forward for').waitFor()
+await casey.getByRole('dialog').waitFor(); assert.equal(await casey.getByRole('button', { name: 'Play on TV' }).count(), 0)
+const adm = await (await browser.newContext({ viewport: { width: 1440, height: 900 } })).newPage(); adm.setDefaultTimeout(12_000); await adm.goto(adminAt)
+await adm.getByLabel('User name').fill('demo-admin'); await adm.getByLabel('Password').fill('demo'); await adm.getByRole('button', { name: 'Sign in' }).click()
+await adm.getByLabel('casey plays from Browse').check(); await adm.locator('[data-person=casey]').getByRole('button', { name: 'Save' }).click(); await adm.getByText('Casey saved').waitFor(); await shot(adm, 'tv-6-admin')
+await casey.reload(); await casey.getByRole('button', { name: 'Play on TV, just for me' }).click(); await casey.getByText('On the TV now: S1 E1').waitFor(); await wide(casey); await shot(casey, 'tv-7-browse')
+await casey.getByRole('button', { name: 'Pause' }).click(); await casey.getByText('Paused by Casey').waitFor(); await connie.reload(); await connie.getByRole('dialog').waitFor(); assert.equal(await connie.getByText('Paused by').count(), 0)
+await casey.goto(`${base}/?list=casey`); const panel = casey.getByRole('region', { name: 'On the TV' }); await panel.getByText('Paused by Casey').waitFor(); assert.equal(await panel.getByRole('button', { name: 'Play on TV' }).count(), 0); await wide(casey); await shot(casey, 'tv-8-beside')
+await fetch('http://127.0.0.1:8091/tv?play=')
+// Put forward, by anybody, without a favourite.
+const group = connie.getByRole('group', { name: 'Put forward for' }).getByRole('button').first(); await group.click(); await connie.locator('[aria-label="Put forward for"] [aria-pressed="true"]').waitFor(); await wide(connie); await shot(connie, 'tv-9-forward')
+assert.equal((await api(connie, 'library')).find(t => t.id === other.id).star, other.stars.includes('Connie')); assert.ok((await api(connie, `forward?title=${other.id}`))[0].mine)
 assert.deepEqual(problems, []); await browser.close(); console.log('tv: fine')

@@ -1,5 +1,5 @@
-import type { askCards, cards, card, fancy, library, seasonCards, view, Kind } from '../../lib/lists'
-import type { tvView } from '../../lib/tv'
+import type { askCards, cards, card, fancy, forwards, library, seasonCards, view, Kind } from '../../lib/lists'
+import type { directView, tvView } from '../../lib/tv'
 
 // Types only: "import type" and these lines disappear when the pages are built, nothing of lib/ reaches the browser.
 export type Card = ReturnType<typeof card>
@@ -8,6 +8,8 @@ export type Cards = ReturnType<typeof cards> & { asks: AskCard[], more: { deck: 
 export type Fancy = ReturnType<typeof fancy>[number]
 export type Title = ReturnType<typeof library>[number]
 export type TvView = ReturnType<typeof tvView>
+export type Forward = ReturnType<typeof forwards>[number]
+export type DirectView = ReturnType<typeof directView>
 export type ListView = ReturnType<typeof view> & { tv: TvView }
 export interface PickPart { part: PartName, settled: number, total: number, want: number, untried: number, placing: string | null, ask: Card[] | null, skipped: boolean, cameUp: string[], finished: string | null, season: string | null, order: Named[], backlog: Named[] }
 export interface SeasonAt { year: number, season: 'winter' | 'spring' | 'summer' | 'autumn' }
@@ -20,7 +22,7 @@ export type Finalist = Round['field'][number]
 export interface Me {
   id: string, name: string, owns: boolean, lists: { id: string, name: string, icon: string, own: boolean }[], redo: boolean,
   reviews: number, pick: Record<Kind, boolean>,
-  late: boolean, asks: boolean, mayRequest: boolean,
+  late: boolean, asks: boolean, mayRequest: boolean, mayPlay: boolean,
   failed: { id: number, kind: string, name: string }[], synced: number, pushKey: string | null
 }
 

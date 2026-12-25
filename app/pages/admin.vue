@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // The admin page, for a computer: https://upnext-admin.example.com, at home only, with the shared admin login (server/utils/admin.ts).
-interface Person { id: string, name: string, email: string | null, solo: boolean, jellyfin: boolean, phones: number, trouble: string | null }
+interface Person { id: string, name: string, email: string | null, solo: boolean, direct: boolean, jellyfin: boolean, phones: number, trouble: string | null }
 interface Group { id: string, name: string, icon: string, owner: string, members: string[], series: PartName[], film: PartName[] }
 interface All { people: Person[], groups: Group[], unknown: string[] }
 const state = ref<'loading' | 'out' | 'in'>('loading')
@@ -8,7 +8,7 @@ const d = ref<All>({ people: [], groups: [], unknown: [] })
 const was = ref<Record<string, string>>({})   // as saved, to see what has been changed since
 const note = ref(''); const bad = ref(false); const busy = ref(false)
 const login = reactive({ name: '', password: '' })
-const person = reactive({ id: '', name: '', email: '', solo: false })
+const person = reactive({ id: '', name: '', email: '', solo: false, direct: false })
 const fresh = (): Group => ({ id: '', name: '', icon: '', owner: '', members: [], series: [...PARTS_OF.series], film: [...PARTS_OF.film] })
 const group = ref(fresh())
 
@@ -37,8 +37,8 @@ const load = async () => { show(await call<All>('all')); state.value = 'in' }
 load().catch((e) => { if (state.value !== 'out') note.value = e.message; state.value = 'out'; if (note.value === 'Sign in again.') note.value = '' })
 const signIn = () => run(async () => { await call('login', { ...login }); login.password = ''; await load() })
 const signOut = () => run(async () => { await call('logout', {}); state.value = 'out'; d.value = { people: [], groups: [], unknown: [] } })
-const savePerson = (p: Person) => run(async () => show(await call<All>('save', { do: 'person', id: p.id, name: p.name, email: p.email, solo: p.solo }), `p ${p.id}`), `${p.name} saved`)
-const addPerson = () => run(async () => { show(await call<All>('save', { do: 'new-person', ...person })); Object.assign(person, { id: '', name: '', email: '', solo: false }) }, `${person.name} added. Their address also goes on Cloudflare's list and Google's test users.`)
+const savePerson = (p: Person) => run(async () => show(await call<All>('save', { do: 'person', id: p.id, name: p.name, email: p.email, solo: p.solo, direct: p.direct }), `p ${p.id}`), `${p.name} saved`)
+const addPerson = () => run(async () => { show(await call<All>('save', { do: 'new-person', ...person })); Object.assign(person, { id: '', name: '', email: '', solo: false, direct: false }) }, `${person.name} added. Their address also goes on Cloudflare's list and Google's test users.`)
 const saveGroup = (g: Group) => run(async () => show(await call<All>('save', { do: 'group', ...g }), `g ${g.id}`), `${g.name} saved`)
 const addGroup = () => run(async () => { show(await call<All>('save', { do: 'new-group', ...group.value })); group.value = fresh() }, `${group.value.name} made`)
 function removeGroup(g: Group) {
@@ -61,15 +61,17 @@ const flip = <T,>(l: T[], x: T) => l.includes(x) ? l.splice(l.indexOf(x), 1) : l
     <header><h1>Up Next admin</h1><p role="status" :class="bad ? 'names no' : 'names'">{{ note }}</p><button class="plain" :disabled="busy" @click="signOut">Sign out</button></header>
     <section aria-label="People">
       <h2>People</h2>
-      <p class="muted small">The email address is the one they sign in with. It also has to be on Cloudflare's list and among Google's test users.</p>
+      <p class="muted small">The email address is the one they sign in with. It also has to be on Cloudflare's list and among Google's test users.
+        Plays from Browse: may start anything that is downloaded on the TV, for themselves (needs "Watches alone too"). Everybody in a group can already start what that group is on.</p>
       <table>
-        <thead><tr><th>Jellyfin user</th><th>Name</th><th>Email</th><th>Watches alone too</th><th>Notifications</th><th /></tr></thead>
+        <thead><tr><th>Jellyfin user</th><th>Name</th><th>Email</th><th>Watches alone too</th><th>Plays from Browse</th><th>Notifications</th><th /></tr></thead>
         <tbody>
           <tr v-for="p in d.people" :key="p.id" :data-person="p.id" :class="{ changed: changed('p', p) }">
             <td>{{ p.id }}<span v-if="!p.jellyfin" class="tag">not in Jellyfin</span></td>
             <td><input v-model="p.name" maxlength="30" :aria-label="`Name of ${p.id}`"></td>
             <td><input v-model="p.email" type="email" autocomplete="off" placeholder="not known yet" :aria-label="`Email of ${p.id}`"></td>
             <td class="mid"><input v-model="p.solo" type="checkbox" :aria-label="`${p.id} watches alone too`"></td>
+            <td class="mid"><input v-model="p.direct" type="checkbox" :aria-label="`${p.id} plays from Browse`"></td>
             <td class="small">{{ p.phones ? `on, ${p.phones} device${p.phones > 1 ? 's' : ''}` : 'off' }}<span v-if="p.trouble" class="muted trouble">{{ p.trouble }}</span></td>
             <td><button :class="{ main: changed('p', p) }" :disabled="busy || !changed('p', p)" @click="savePerson(p)">Save</button></td>
           </tr>
@@ -77,7 +79,8 @@ const flip = <T,>(l: T[], x: T) => l.includes(x) ? l.splice(l.indexOf(x), 1) : l
             <td><input v-model="person.id" list="jellyfin" placeholder="Jellyfin user" autocapitalize="none" aria-label="New Jellyfin user"><datalist id="jellyfin"><option v-for="u in d.unknown" :key="u" :value="u" /></datalist></td>
             <td><input v-model="person.name" maxlength="30" placeholder="Name" aria-label="New name"></td>
             <td><input v-model="person.email" type="email" autocomplete="off" placeholder="Email" aria-label="New email"></td>
-            <td class="mid"><input v-model="person.solo" type="checkbox" aria-label="New person watches alone too"></td><td />
+            <td class="mid"><input v-model="person.solo" type="checkbox" aria-label="New person watches alone too"></td>
+            <td class="mid"><input v-model="person.direct" type="checkbox" aria-label="New person plays from Browse"></td><td />
             <td><button :disabled="busy || !person.id || !person.name" @click="addPerson">Add</button></td>
           </tr>
         </tbody>

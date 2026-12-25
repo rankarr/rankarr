@@ -30,6 +30,10 @@ async function world(t: any, writes = 'stars,seen,requests,tv') {
     const n = run(db, "INSERT INTO asks (kind, q, at) VALUES ('play', ?, ?)", JSON.stringify({ list, who, title }), at).lastInsertRowid
     await others(); await Promise.all([lounge.answer(), lounge.answer()]); return JSON.parse(one(db, 'SELECT answer FROM asks WHERE id = ?', n)!.answer)   // the bell and the clock at once
   }
+  const browse = async (list: string, who: string, title: number) => {
+    const n = run(db, "INSERT INTO asks (kind, q, at) VALUES ('play', ?, ?)", JSON.stringify({ list, who, title, browse: true }), Date.now()).lastInsertRowid
+    await lounge.answer(); return JSON.parse(one(db, 'SELECT answer FROM asks WHERE id = ?', n)!.answer)
+  }
   const pause = async (list: string, who: string, id: number, on: boolean, at = Date.now()) => {
     const n = run(db, "INSERT INTO asks (kind, q, at) VALUES ('pause', ?, ?)", JSON.stringify({ list, who, id, on }), at).lastInsertRowid
     await others(); await lounge.answer(); return JSON.parse(one(db, 'SELECT answer FROM asks WHERE id = ?', n)!.answer)
@@ -37,7 +41,7 @@ async function world(t: any, writes = 'stars,seen,requests,tv') {
   const has = (who: string, series = 1) => [0, 1, 2, 3].map(n => f.played.get(`u-${who}/i${series}e${n}`)?.Played ? 1 : 0).join('')
   const mark = (who: string, item: string, ticks = 0) => f.played.set(`u-${who}/${item}`, { Played: !ticks, PlaybackPositionTicks: ticks })
   const watch = async (share: number, then: string | null = null) => { f.tv.ticks = f.RUN * share; await lounge.look(); f.show(then); await lounge.look(); await work() }
-  return { f, db, log, id, work, ask, pause, has, mark, watch, look: () => lounge.look(), again: () => { lounge = tv(db, jf, w, m => log.push(m), 0) }, last: () => one<T.Play>(db, 'SELECT * FROM plays ORDER BY id DESC LIMIT 1')! }
+  return { f, db, log, id, work, ask, browse, pause, has, mark, watch, look: () => lounge.look(), again: () => { lounge = tv(db, jf, w, m => log.push(m), 0) }, last: () => one<T.Play>(db, 'SELECT * FROM plays ORDER BY id DESC LIMIT 1')! }
 }
 const votedIn = (db: any, list: string, title: number) => { run(db, "INSERT INTO queue VALUES (?, 'western', 0, ?, ?)", list, title, Date.now()); run(db, "INSERT INTO history (list, title, what, detail, at) VALUES (?, ?, 'voted in', '{}', ?)", list, title, Date.now()) }
 
@@ -189,4 +193,23 @@ test('after Jellyfin\'s nightly restart, which forgets that the TV can be contro
 test('the last episode: Play says so', async (t) => {
   const { db, id, ask, mark } = await world(t); const s = id(4); votedIn(db, 'us', s); await ask('us', 'casey', id(3)); run(db, "INSERT OR REPLACE INTO tv_runs VALUES (?, 'us', ?, NULL, NULL, 0)", s, T.runOf(db, 'us', s).run)
   mark('tv', 'i2e0'); mark('tv', 'i2e1'); assert.match((await ask('us', 'casey', s)).no, /all there is/)
+})
+test('from Browse: only who may, only for themselves; goes on where they are, and what they are on stays', async (t) => {
+  const { f, db, id, browse, has, mark, watch, look, last } = await world(t); const s = id(3); const o = id(1); mark('casey', 'i1e0')
+  assert.match((await browse('casey', 'casey', s)).no, /not switched on/); run(db, "UPDATE people SET direct = 1 WHERE id IN ('casey', 'connie', 'jude')")
+  assert.match((await browse('us', 'casey', s)).no, /for yourself/); assert.match((await browse('connie', 'casey', s)).no, /for yourself/); assert.match(T.directView(db, 'jude', s).no!, /for yourself/)   // jude has no list of his own
+  L.setCurrent(db, 'casey', 'casey', id(4)); assert.equal((await browse('casey', 'casey', s)).name, 'S1 E2'); await look(); assert.ok(T.directView(db, 'casey', s).on); assert.equal(T.directView(db, 'connie', s).on, null)
+  assert.equal(T.tvView(db, 'casey', 'casey').on!.called, 'Show'); assert.deepEqual(all(db, 'SELECT title FROM queue').map(q => q.title), [id(4)])
+  await watch(0.5); await look(); assert.equal(has('tv'), '1000'); assert.equal(T.directView(db, 'casey', s).next, 'S1 E2, from 12 min')
+  assert.equal((await browse('casey', 'casey', s)).name, 'S1 E2'); await look(); assert.ok(last().start > 0)
+  await watch(1, 'i1e2'); assert.equal(has('casey'), '1100'); assert.equal(has('connie'), '0000'); await watch(1, 'i1e3'); await watch(1); await look()   // to the end: off the TV
+  assert.equal(all(db, 'SELECT * FROM direct').length, 0); assert.equal(has('tv'), '0000'); assert.equal(has('casey'), '1111')
+  assert.equal((await browse('connie', 'connie', o)).ok, true); await look(); await watch(1); assert.ok(f.played.get('u-connie/i0')!.Played); assert.ok(!f.played.get('u-casey/i0')?.Played)   // a film
+})
+test('from Browse: not what a group is on, and it gives way to a vote', async (t) => {
+  const { db, id, ask, browse, watch, look } = await world(t); const s = id(3); run(db, "UPDATE people SET direct = 1 WHERE id IN ('casey', 'connie')"); votedIn(db, 'us', s); await look()
+  assert.match((await browse('casey', 'casey', s)).no, /^Us is watching/); assert.match(T.directView(db, 'connie', s).no!, /is watching/)
+  const o = id(4); assert.equal((await browse('casey', 'casey', o)).name, 'S1 E1'); await look(); votedIn(db, 'office', o); await look(); assert.equal(T.tvRun(db, o)!.list, 'casey')   // not while it plays
+  await watch(0.5); await look(); assert.equal(T.tvRun(db, o)!.list, 'office'); assert.equal(all(db, 'SELECT * FROM direct').length, 0); assert.match((await browse('connie', 'connie', o)).no, /is watching/)
+  assert.equal((await ask('office', 'alice', o)).name, 'S1 E1')
 })

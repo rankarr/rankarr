@@ -54,6 +54,8 @@ watch(chosen, (id) => { localStorage.setItem('list', id); v.value = null; load()
 let timer: ReturnType<typeof setInterval>
 onMounted(() => { timer = setInterval(() => { if (!document.hidden) load().catch(() => {}) }, 4000) })
 onUnmounted(() => clearInterval(timer))
+// Started from Browse, so it isn't what the group is on: a panel of its own, for Pause and for who isn't there.
+const beside = computed(() => { const d = v.value?.tv.done; const x = v.value?.tv.on ?? (d && d.people.length > 1 ? d : null); return x && x.title !== v.value!.tonight?.id && !v.value!.queues.some(q => q.queue[0]?.id === x.title) ? x : null })
 const waiting = ref<string[]>([]); watch(v, (x) => { if (x) waiting.value = x.waiting })   // stays while another group loads
 const group = computed(() => (v.value?.members.length ?? 0) > 1)
 
@@ -91,6 +93,7 @@ const leftOut = computed(() => v.value?.leftOut.filter(o => queue.value ? o.kind
       <h1 class="unseen">{{ v.name }}</h1>   <!-- the chosen button says it already -->
       <div class="with"><p class="muted small">{{ group ? and(v.members) : 'Just you' }}{{ hating ? ' · hate watching' : '' }}</p><NotifyPanel at="bell" /></div>
       <TvCheck v-for="c in v.tv.checks" :key="`${c.title} ${c.plays.map(p => p.id).join()}`" :c="c" :busy="busy" @act="act" />
+      <section v-if="beside" class="panel stack" aria-label="On the TV"><h2>{{ beside.called }}</h2><PlayTv :title="beside.title" :tv="v.tv" on-disk beside :busy="busy" @act="act" /></section>
       <section v-if="v.tonight && (hating ? v.tonight.hates.length : at === 'films')" class="panel tonight">
         <PosterImg :c="v.tonight" open />
         <div class="stack">
