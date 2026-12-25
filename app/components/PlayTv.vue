@@ -37,6 +37,7 @@ onMounted(() => { tick = setInterval(() => { if (on.value?.intro) now.value = Da
       <button v-for="p in (on ?? done)!.people" :key="p.id" class="small" :aria-pressed="p.here" :disabled="busy" @click="emit('act', { do: 'here-tonight', id: (on ?? done)!.id, person: p.id, here: !p.here })">{{ p.here ? '✓ ' : '' }}{{ p.name }}</button>
     </div>
   </div>
+  <p v-else-if="!beside" class="small"><span class="tag">not downloaded yet</span></p>
 </template>
 
 <style scoped>

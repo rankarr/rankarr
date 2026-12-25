@@ -181,8 +181,9 @@ export function tv(db: DB, jf: Jellyfin, write: Set<string>, log: (m: string) =>
     // Their phone wakes up for it (owner), once for each video and at any hour, somebody is watching. Not one that isn't there tonight.
     const who = p.list && one(db, 'SELECT owner FROM lists WHERE id = ?', p.list)?.owner as string | undefined
     if (!on || c.still || c.from - c.pos > LEAD || intro.told || !who || names(p.away).includes(who)) return
-    intro.told = true; const from = now + c.from - c.pos; const until = now + c.to - c.pos
-    if (until - now > 15_000) tell(who, { title: 'Skip the intro?', body: `${nameOf(p.title)}${p.name ? ` ${p.name}` : ''}: tap to skip`, url: `/?list=${p.list}`, tag: 'intro', skip: { list: p.list!, id: p.id }, from, until })
+    const from = now + c.from - c.pos; const until = now + c.to - c.pos
+    if (until - now < 15_000) return   // too late to be of use; not told, should somebody go back to the beginning
+    intro.told = true; tell(who, { title: 'Skip the intro?', body: `${nameOf(p.title)}${p.name ? ` ${p.name}` : ''}: tap to skip`, url: `/?list=${p.list}`, tag: 'intro', skip: { list: p.list!, id: p.id }, from, until })
   }
 
   // ---------------------------------------------------------------- what plays there

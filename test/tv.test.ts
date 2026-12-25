@@ -215,7 +215,9 @@ test('skip intro: counted down to, only by the group\'s owner, whose phone says 
   assert.match((await skip('us', 'alice', last().id)).no, /not in this group/); assert.match((await skip('us', 'connie', last().id)).no, /owner/); assert.equal((await skip('us', 'casey', last().id)).ok, true); assert.equal(f.tv.ticks, 150 * 1e7); assert.equal(view(), null)
   await at(100); assert.equal(view(), null)   // the TV still says the old place
   t.mock.timers.enable({ apis: ['Date'], now: Date.now() + 16_000 }); await look(); assert.equal(view()!.in, 0); await at(148); assert.equal(view(), null)   // gone back by hand; too late to be of use
-  await at(200); await skip('us', 'casey', last().id); assert.equal(jumps(), 1); assert.equal(told.length, 1); await watch(1, 'i1e1'); await look(); assert.equal(view(), null)   // no intro known there
+  await at(200); await skip('us', 'casey', last().id); assert.equal(jumps(), 1); assert.equal(told.length, 1);
+  // Going on near its end: no message; gone back to the beginning, there is one.
+  f.show(null); await look(); await ask('us', 'casey', s); await look(); await at(142); assert.equal(told.length, 1); await at(55); assert.equal(told.length, 2); await at(200); told.pop(); await watch(1, 'i1e1'); await look(); assert.equal(view(), null)   // no intro known there
   f.show(null); await look(); run(db, "UPDATE people SET direct = 1 WHERE id = 'connie'"); await browse('connie', 'connie', id(4)); await look(); await look()   // from Browse: whoever plays it
   assert.equal(told[1]?.who, 'connie'); assert.equal(T.tvView(db, 'connie', 'connie').on!.intro!.in, 0); assert.ok((await skip('connie', 'connie', last().id)).ok)
 })
