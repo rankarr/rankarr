@@ -1,8 +1,9 @@
-import type { cards, card, fancy, library, seasonCards, view, Kind } from '../../lib/lists'
+import type { askCards, cards, card, fancy, library, seasonCards, view, Kind } from '../../lib/lists'
 
 // Types only: "import type" and these lines disappear when the pages are built, nothing of lib/ reaches the browser.
 export type Card = ReturnType<typeof card>
-export type Cards = ReturnType<typeof cards> & { more: { deck: 'mine' | 'new' | 'watched', kind: Kind, left: number }[] }
+export type AskCard = ReturnType<typeof askCards>[number]
+export type Cards = ReturnType<typeof cards> & { asks: AskCard[], more: { deck: 'mine' | 'new' | 'watched', kind: Kind, left: number }[] }
 export type Fancy = ReturnType<typeof fancy>[number]
 export type Title = ReturnType<typeof library>[number]
 export type ListView = ReturnType<typeof view>
@@ -17,7 +18,7 @@ export type Finalist = Round['field'][number]
 export interface Me {
   id: string, name: string, owns: boolean, lists: { id: string, name: string, icon: string, own: boolean }[], redo: boolean,
   reviews: number, pick: Record<Kind, boolean>,
-  late: boolean, mayRequest: boolean,
+  late: boolean, asks: boolean, mayRequest: boolean,
   failed: { id: number, kind: string, name: string }[], synced: number, pushKey: string | null
 }
 
@@ -67,6 +68,11 @@ export const openTitle = (id: number) => { useRouter().push({ query: { t: id } }
 export async function loadLibrary() { const t = Number(useRouter().currentRoute.value.query.t) || 0; const all = useState<Title[] | null>('library', () => null); all.value = await api<Title[]>(t ? `library?also=${t}` : 'library') }
 export const useTitleChanged = () => useState('title-changed', () => 0)
 export const until = (at: number | string) => new Date(at).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })
+// Carry on, or watch it now? (owner, 2026-12-25) The words of the card in Swipe and of the title's window.
+export const askText = (a: { back: boolean, next: string | null, half?: boolean, anime?: boolean, label?: string | null }) => [
+  a.back ? `You have watched the rest, and ${a.half ? 'the first half of a new season' : 'a new season'} ${a.anime === false ? 'is out' : 'has finished airing'}.` : a.half ? 'The first half of the season is out.' : 'Finished for now.',
+  a.next && `${a.half ? 'The second half' : 'More'} starts on ${until(a.next)}${a.label ? `: ${a.label}` : ''}.`].filter(Boolean).join(' ')
+export const askWays = (a: { back: boolean, next: string | null }) => ({ left: a.back ? 'Done with it' : 'Not for me', up: a.next ? 'Wait for the rest' : 'Not now', right: a.next ? 'Watch now' : 'Carry on', down: 'Skip', hate: 'Hate watch' })
 export const and = (names: string[]) => names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`
 export const facts = (c: Pick<Card, 'year' | 'kind' | 'minutes' | 'episodes' | 'rating'>) => [c.year, c.kind === 'film' ? c.minutes && `${c.minutes}\u00a0min` : c.episodes && `${c.episodes}\u00a0episodes`, c.rating && `★\u00a0${c.rating.toFixed(1)}`].filter(Boolean).join(' · ')
 // Who wants it and who has seen it, in one line.

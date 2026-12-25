@@ -15,6 +15,7 @@ export default route(({ db, who, event, body }) => {
     case 'undo': L.takeBack(db, list, who, int(body.id)); break
     case 'redo': L.doAgain(db, list, who, int(body.id)); break
     case 'not-here': case 'here': L.forGroup(db, list, who, title(), body.do === 'here'); break
+    case 'now': L.answer(db, who, title(), 'right'); break   // stopped with more to come: watch what is out
     case 'skip': L.skip(db, list, who, title()); break
     case 'choose': L.choose(db, list, who, body.title === null ? null : title()); break
     case 'confirm': L.confirm(db, list, who, title()); break

@@ -17,7 +17,7 @@ async function load() {
 }
 const offeredName = (id: unknown) => v.value!.queues.flatMap(q => q.round ? [...q.round.next, ...q.round.mine] : []).find(c => c.id === id)?.name ?? 'It'
 async function act(body: Record<string, unknown>) {
-  const gone: Record<string, string> = { done: 'Out of the votes', wake: 'Back in the votes', shelf: 'Back in the votes', here: 'You can put it forward here again', 'not-here': `${offeredName(body.title)} won't come up for you in ${v.value!.name} again. Its place in your ranking stays.` }
+  const gone: Record<string, string> = { done: 'Out of the votes', wake: 'Back in the votes', now: 'It can come up in the votes now', shelf: 'Back in the votes', here: 'You can put it forward here again', 'not-here': `${offeredName(body.title)} won't come up for you in ${v.value!.name} again. Its place in your ranking stays.` }
   const offered = () => [...v.value!.queues.flatMap(q => q.round ? [...q.round.next, ...q.round.mine, ...q.round.field] : []), ...v.value!.films.flatMap(f => f.top)].find(c => c.id === body.title)
   const bad = v.value!.hate.find(c => c.id === body.title)
   const it = offered() ?? v.value!.queues.flatMap(q => q.top).find(c => c.id === body.title)
@@ -121,8 +121,8 @@ const leftOut = computed(() => v.value?.leftOut.filter(o => queue.value ? o.kind
       </section>
       <details v-if="leftOut.length">
         <summary class="muted">Left out for now: {{ leftOut.length }}</summary>
-        <ul><li v-for="o in leftOut" :key="o.id" class="row spread"><span>{{ o.name }} <span class="muted small">{{ o.why === 'airing' ? 'is still airing, it waits for the last episode' : o.why === 'not here' ? 'not for this group, you said' : `${o.who} has seen it, ${o.until ? `not again before ${until(o.until)}` : 'and is done with it'}` }}</span></span>
-          <button v-if="o.who === me!.name" class="plain small" :disabled="busy" @click="act({ do: o.why === 'not here' ? 'here' : o.until ? 'wake' : 'shelf', title: o.id })">Bring it back</button></li></ul>
+        <ul><li v-for="o in leftOut" :key="o.id" class="row spread"><span>{{ o.name }} <span class="muted small">{{ o.why === 'airing' ? 'is still airing, it waits for the last episode' : o.why === 'not here' ? 'not for this group, you said' : o.why === 'stopped' ? `has more to come on ${until(o.until!)}. Nobody here has said "Watch now" yet` : `${o.who} has seen it, ${o.until ? `not again before ${until(o.until)}` : 'and is done with it'}` }}</span></span>
+          <button v-if="o.who === me!.name" class="plain small" :disabled="busy" @click="act({ do: o.why === 'stopped' ? 'now' : o.why === 'not here' ? 'here' : o.until ? 'wake' : 'shelf', title: o.id })">{{ o.why === 'stopped' ? 'Watch now' : 'Bring it back' }}</button></li></ul>
       </details>
       <NotifyPanel at="bottom" />
     </template>

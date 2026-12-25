@@ -125,6 +125,12 @@ CREATE TABLE IF NOT EXISTS finished (   -- a favourite that has finished airing:
 CREATE TABLE IF NOT EXISTS sequels (   -- a new season of something this person had seen all of (had: that many episodes): not seen until they have seen that too
   person TEXT NOT NULL, title INTEGER NOT NULL, had INTEGER NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (person, title)
 );
+CREATE TABLE IF NOT EXISTS returns (   -- of those, the ones this person hasn't said "Carry on" to yet: until then it counts as seen, as it was. done: they said no
+  person TEXT NOT NULL, title INTEGER NOT NULL, at INTEGER NOT NULL, done INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (person, title)
+);
+CREATE TABLE IF NOT EXISTS stops (   -- an anime stopped with a date for more: watch what is out now, or wait. Good for the break after that episode (aired) only
+  person TEXT NOT NULL, title INTEGER NOT NULL, answer TEXT NOT NULL CHECK (answer IN ('now', 'wait')), aired TEXT, at INTEGER NOT NULL, PRIMARY KEY (person, title)
+);
 CREATE TABLE IF NOT EXISTS not_here (   -- "Not for this group": this person doesn't put it forward there; their own ranking stays as it is
   person TEXT NOT NULL, list TEXT NOT NULL, title INTEGER NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (person, list, title)
 );

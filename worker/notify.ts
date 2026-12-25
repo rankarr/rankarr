@@ -1,6 +1,6 @@
 // Who gets a notification, and when (README "Notifications"). Each thing is said once, in the daytime, and never repeated.
 import { all, one, run, tx, PARTS, type DB, type Style } from '../lib/db.ts'
-import { cameUp, isSequel, justFinished, lateOnes, membersOf, rankings, reviewsOf, roundOf, takesOf } from '../lib/lists.ts'
+import { cameUp, isSequel, justFinished, lateOnes, membersOf, questions, rankings, reviewsOf, roundOf, takesOf } from '../lib/lists.ts'
 import { type Message, type Phone } from './push.ts'
 
 const MINUTE = 60_000
@@ -30,6 +30,8 @@ export async function notify(db: DB, send: Send, log: (m: string) => void, now =
     if (m) await tell(theirs, m)
     const f = tx(db, () => finishedMessage(db, who, now))
     if (f) await tell(theirs, f)
+    const a = tx(db, () => askMessage(db, who, now))
+    if (a) await tell(theirs, a)
     const s = tx(db, () => seasonMessage(db, who, now))
     if (s) await tell(theirs, s)
     const w = h >= 18 && h < 21 ? tx(db, () => weekly(db, who, now)) : null
@@ -68,14 +70,26 @@ function finishedMessage(db: DB, who: string, now: number): Message | null {
     .filter((x, _, l) => isSequel(db, who, x.id) === isSequel(db, who, l[0]!.id))   // the others in the next round, seconds later
   if (!news.length) return null
   for (const x of news) mark(db, who, x.what, now)
-  const t = news.map(x => one(db, 'SELECT name, style, air_next FROM titles WHERE id = ?', x.id)!); const names = and(t.length > 3 ? [...t.slice(0, 3).map(x => x.name), `${t.length - 3} more`] : t.map(x => x.name))
+  const t = news.map(x => one(db, 'SELECT name, style FROM titles WHERE id = ?', x.id)!); const names = and(t.length > 3 ? [...t.slice(0, 3).map(x => x.name), `${t.length - 3} more`] : t.map(x => x.name))
   const url = `/pick?kind=series&part=${PARTS.series.find(p => p.styles.includes(t[0]!.style))?.id ?? ''}`
   if (isSequel(db, who, news[0]!.id)) return { title: `${names} ${t.length > 1 ? 'have new seasons' : 'has a new season'}`,
     body: `You have watched the rest, so ${t.length > 1 ? 'they are' : 'it is'} back in your favourites. Where ${t.length > 1 ? 'do they' : 'does it'} belong in your ranking?`, url, tag: 'season' }
-  const next = t[0]!.air_next as string | null
-  const back = next && t.length === 1 ? ` The next ones start on ${new Date(next).toLocaleDateString('en-GB', { day: 'numeric', month: 'long' })}.` : ''
   return { title: `${names} ${t.length > 1 ? 'have' : 'has'} finished airing`,
-    body: `Where ${t.length > 1 ? 'do they' : 'does it'} belong in your ranking? From now on ${t.length > 1 ? 'they' : 'it'} can come up in the votes.${back}`, url, tag: 'finished' }
+    body: `Where ${t.length > 1 ? 'do they' : 'does it'} belong in your ranking? From now on ${t.length > 1 ? 'they' : 'it'} can come up in the votes.`, url, tag: 'finished' }
+}
+// Carry on with a new season? Watch what is out, or wait for the rest? (owner, 2026-12-25) Once for each season or break. Not for a favourite
+// somebody only made one during the break: they know, and the dot on Swipe says it.
+const DAYS = 24 * 60 * MINUTE
+function askMessage(db: DB, who: string, now: number): Message | null {
+  const news = questions(db, who).filter(q => q.back !== null || (q.star ?? 0) < Date.parse(q.aired ?? '') + 2 * DAYS).map(q => ({ ...q, what: `ask ${q.id} ${q.back ?? q.aired}` })).filter(q => !told(db, who, q.what))
+  const q = news[0]
+  if (!q) return null
+  for (const x of news) mark(db, who, x.what, now)
+  const name = (id: number) => one(db, 'SELECT name FROM titles WHERE id = ?', id)!.name as string; const m = { url: '/swipe?ask=1', tag: 'ask' }
+  if (news.length > 1) return { title: `${news.length} shows to decide on`, body: `${and(news.length > 3 ? [...news.slice(0, 3).map(x => name(x.id)), `${news.length - 3} more`] : news.map(x => name(x.id)))}: now, later or not at all?`, ...m }
+  const rest = q.next ? ` ${q.half ? 'The second half' : 'More'} starts on ${new Date(q.next).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })}.` : ''
+  if (q.back !== null) return { title: `${name(q.id)}: ${q.half ? 'half a new season' : 'a new season'} ${q.anime ? 'has finished airing' : 'is out'}`, body: `You have watched the rest.${rest} Carry on with it?`, ...m }
+  return { title: `${name(q.id)}: ${q.half ? 'the first half has finished' : 'finished for now'}`, body: `${rest.trim()} Watch it now, or wait for the rest?`, ...m }
 }
 // New in a season they have already swiped in (owner, 2026-12-24). A coming season grows by a few every day, so at most every three days.
 export const SEASON_WAIT = 3 * 24 * 60 * MINUTE

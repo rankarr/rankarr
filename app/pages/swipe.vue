@@ -1,6 +1,6 @@
 <script setup lang="ts">
 type Deck = 'mine' | 'new' | 'watched' | 'season'
-type Shown = Card & { airs?: SeasonDeck['cards'][number]['airs'] }
+type Shown = Card & { airs?: SeasonDeck['cards'][number]['airs'], ask?: AskCard['ask'] }
 type Way = 'left' | 'right' | 'up' | 'down' | 'hate'
 const me = useMe()
 const LABELS: Record<Deck, Record<Way, string>> = {
@@ -19,7 +19,7 @@ const part = computed({ get: () => parts.value[kind.value]!, set: (p) => { parts
 const asked = useRoute().query
 const season = useState<SeasonAt | null>('deck-season', () => null)
 const years = useState<SeasonDeck['years']>('deck-years', () => [])
-const toSeason = (q: typeof asked) => { if (q.season) { deck.value = 'season'; season.value = { year: Number(q.year), season: q.season as SeasonAt['season'] } } }
+const toSeason = (q: typeof asked) => { if (q.ask) deck.value = 'new'; if (q.season) { deck.value = 'season'; season.value = { year: Number(q.year), season: q.season as SeasonAt['season'] } } }
 toSeason(asked); watch(() => useRouter().currentRoute.value.query, q => { if (useRouter().currentRoute.value.path === '/swipe') toSeason(q) })
 const where = computed(() => season.value ? `${SEASON_NAMES[season.value.season]} ${season.value.year}` : 'this season')
 const trouble = ref('')
@@ -38,7 +38,9 @@ async function reload() { const was = left.value; await load(); done.value += wa
 const goTo = (m: Cards['more'][number]) => { deck.value = m.deck; kind.value = m.kind; parts.value = { ...parts.value, [m.kind]: '' } }
 const rating = ref(false)
 const drag = reactive({ on: false, x: 0, y: 0, out: '' as '' | Way })
-const top = computed(() => done.value < ROUND ? cards.value?.[0] : undefined)
+// What has to be decided (a show that is back, or stopped halfway) lies on top of Everything, films or series, and doesn't count for the ten.
+const top = computed(() => cards.value?.[0]?.ask || done.value < ROUND ? cards.value?.[0] : undefined)
+const labels = computed(() => top.value?.ask ? askWays(top.value.ask) : LABELS[deck.value])
 
 const slow = ref(false); let soon: ReturnType<typeof setTimeout> | undefined
 watch(cards, (c) => { clearTimeout(soon); slow.value = false; if (!c) soon = setTimeout(() => { slow.value = true }, 600) }, { immediate: true })
@@ -55,24 +57,26 @@ async function load() {
     season.value = s ?? { year: got.year, season: got.season }; years.value = got.years; cards.value = got.cards; left.value = got.left; more.value = []; return
   }
   const d = deck.value; const k = kind.value; const s = part.value; const got = await api<Cards>(`deck?deck=${d}&kind=${k}&part=${s}`)
-  if (d === deck.value && k === kind.value && s === part.value) { cards.value = got.cards; left.value = got.left; more.value = got.more }
+  if (d === deck.value && k === kind.value && s === part.value) { cards.value = [...got.asks, ...got.cards]; left.value = got.left; more.value = got.more }
 }
 async function go(way: Way, score?: number) {
   const c = top.value
   if (!c || drag.out) return
-  if (way === 'down' && left.value < 2) { Object.assign(drag, { x: 0, y: 0 }); return say('This is the last one here.') }
+  if (way === 'down' && !c.ask && left.value < 2) { Object.assign(drag, { x: 0, y: 0 }); return say('This is the last one here.') }
   if (deck.value === 'watched' && way === 'up' && !score) { rating.value = true; Object.assign(drag, { x: 0, y: 0 }); return }
-  if (way === 'up' && deck.value !== 'watched' && c.partway && !confirm(`You are partway through ${c.name}. Mark every episode as watched?`)) { Object.assign(drag, { x: 0, y: 0 }); return }
+  if (way === 'up' && deck.value !== 'watched' && !c.ask && c.partway && !confirm(`You are partway through ${c.name}. Mark every episode as watched?`)) { Object.assign(drag, { x: 0, y: 0 }); return }
   rating.value = false
-  const sent = deck.value === 'season' ? api('season', { title: c.id, ...season.value, way }) : api('swipe', { title: c.id, deck: deck.value, way, score })   // send while the card flies off
+  const sent = c.ask ? api('ask', { title: c.id, way }) : deck.value === 'season' ? api('season', { title: c.id, ...season.value, way }) : api('swipe', { title: c.id, deck: deck.value, way, score })   // send while the card flies off
   if (score) { try { await sent; c.score = score; say(`${c.name}: ${score}. Now keep it for a rewatch, or done?`) } catch (e) { say((e as Error).message) } return }
   drag.out = way; useToast().value = ''   // what was said about the last card
   await new Promise(r => setTimeout(r, 180))
   // Skipped: behind all the others, those that aren't loaded yet included, and it doesn't count for the ten.
-  if (way === 'down') cards.value = [...cards.value!.slice(1), ...left.value === cards.value!.length ? [c] : []]
+  if (c.ask) { cards.value = cards.value!.slice(1); if (way === 'down') say('It comes back tomorrow.') }
+  else if (way === 'down') cards.value = [...cards.value!.slice(1), ...left.value === cards.value!.length ? [c] : []]
   else { cards.value = cards.value!.slice(1); left.value--; done.value++ }
   Object.assign(drag, { x: 0, y: 0, out: '' })
   try { await sent } catch (e) { say((e as Error).message); return reload() }
+  if (c.ask) refreshMe().catch(() => {})   // the dot
   if (!top.value) await load()   // the next ones, or what else there is
 }
 async function rest() {
@@ -103,7 +107,7 @@ watch([deck, kind, part, season], () => { if (quiet) { quiet = false; return } l
 <template>
   <main class="page">
     <div class="tabs" role="tablist" aria-label="Decks">
-      <button v-for="(n, d) in NAMES" :key="d" role="tab" :aria-selected="d === deck" @click="deck = d">{{ n }}<i v-if="d === 'season' && me?.late" aria-label="something new in it" /></button>
+      <button v-for="(n, d) in NAMES" :key="d" role="tab" :aria-selected="d === deck" @click="deck = d">{{ n }}<i v-if="(d === 'season' && me?.late) || (d === 'new' && me?.asks)" aria-label="something new in it" /></button>
     </div>
     <SeasonSwitch v-if="deck === 'season'" :at="season ?? { year: new Date().getFullYear(), season: 'winter' }" :years="years" @update:at="season = $event" />
     <KindSwitch v-else v-model:kind="kind" v-model:part="part" :parts="PARTS_OF[kind].map(x => ({ part: x }))" any />
@@ -115,6 +119,7 @@ watch([deck, kind, part, season], () => { if (quiet) { quiet = false; return } l
             <PosterImg :c="c" bare />
             <div class="about">
               <h1>{{ c.name }}</h1>
+              <p v-if="c.ask" class="gold asks">{{ askText(c.ask) }}</p>
               <p v-if="c.airs" class="small gold">{{ airs(c.airs) }}</p>
               <p class="small">{{ facts(c) }}<template v-if="c.genres.length"> · {{ c.genres.slice(0, 3).join(', ') }}</template></p>
               <p v-if="c.stars.length" class="small gold">Favourite of {{ and(c.stars) }}</p>
@@ -124,8 +129,8 @@ watch([deck, kind, part, season], () => { if (quiet) { quiet = false; return } l
               <p v-if="!c.onDisk && !c.airs" class="small">Not downloaded yet</p>
               <p class="overview small">{{ c.overview }}</p>
             </div>
-            <span v-if="c === top" class="count" :class="near" role="status">{{ togo }} left</span>
-            <span v-if="c === top && (way || drag.out)" class="stamp" :class="way || drag.out">{{ LABELS[deck][(way || drag.out) as Way] }}</span>
+            <span v-if="c === top && !c.ask" class="count" :class="near" role="status">{{ togo }} left</span>
+            <span v-if="c === top && (way || drag.out)" class="stamp" :class="way || drag.out">{{ labels[(way || drag.out) as Way] }}</span>
           </article>
         </div>
         <div v-if="rating" class="panel stack">
@@ -134,7 +139,7 @@ watch([deck, kind, part, season], () => { if (quiet) { quiet = false; return } l
           <button class="plain" @click="rating = false">Cancel</button>
         </div>
         <div v-else class="grid main-three">
-          <button class="no" @click="go('left')">{{ LABELS[deck].left }}</button><button @click="go('up')">{{ LABELS[deck].up }}</button><button class="yes" @click="go('right')">{{ LABELS[deck].right }}</button>
+          <button class="no" @click="go('left')">{{ labels.left }}</button><button @click="go('up')">{{ labels.up }}</button><button class="yes" @click="go('right')">{{ labels.right }}</button>
         </div>
       </template>
       <div v-else class="panel stack done">
@@ -150,7 +155,7 @@ watch([deck, kind, part, season], () => { if (quiet) { quiet = false; return } l
       <!-- Two rows of three (owner, 2026-12-25), the lower one quieter. Undo is enough here: one swipe, one step back. -->
       <div class="grid lower" :class="{ one: !top || rating }">
         <template v-if="top && !rating">
-          <button :disabled="!!drag.out || left < 2" @click="go('down')">Skip</button>
+          <button :disabled="!!drag.out || (!top.ask && left < 2)" @click="go('down')">Skip</button>
           <button v-if="deck === 'watched'" :disabled="!!drag.out" @click="rest">Not now</button><button v-else :disabled="!!drag.out" @click="go('hate')">Hate watch</button>
         </template>
         <button @click="turnBack('undo', reload)">Undo</button>
@@ -173,7 +178,8 @@ article.under { transform: scale(.95) translateY(12px); filter: brightness(.5); 
 article :deep(img) { height: 100%; border-radius: 0; }
 .about { position: absolute; inset: auto 0 0; padding: 4.5rem 1rem 1rem; background: linear-gradient(transparent, #0e0b13f2 34%, #0e0b13); }
 .about h1 { font-size: 1.4rem; line-height: 1.15; }
-.gold { color: var(--gold); }
+.gold { color: var(--gold); } .asks { font-weight: 600; line-height: 1.3; margin: .3rem 0; } .about:has(.asks) .overview { -webkit-line-clamp: 2; }
+@media (max-height: 640px) { .asks { font-size: .92rem; } .about:has(.asks) > :not(h1, .asks) { display: none; } }   /* a small card: the name and the question */
 .overview { display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; margin-top: .4rem; }
 .stamp { position: absolute; top: 1.2rem; left: 50%; translate: -50% 0; padding: .4rem 1rem; border-radius: 10px; background: var(--text); color: var(--ink); font-weight: 800; font-size: 1.2rem; white-space: nowrap; }
 .stamp.left { background: var(--no); } .stamp.right { background: var(--yes); }

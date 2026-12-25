@@ -18,6 +18,13 @@ async function getIt() {
   try { await api('get', { title: props.t.id }); say(`Asked for ${props.t.name}${props.t.kind === 'series' ? ', the first season' : ''}`); emit('changed'); setTimeout(() => emit('changed'), 5000) }   // by then Seerr has answered
   catch (e) { say((e as Error).message) } finally { busy.value = false }
 }
+// The same question as on the card in Swipe; here an answer can be changed.
+const asking = computed(() => props.t.back || (props.t.more && props.t.star && !props.t.seen) ? { back: props.t.back, next: props.t.more, anime: props.t.part === 'anime' } : null)
+async function answer(way: 'left' | 'up' | 'right') {
+  busy.value = true
+  try { await api('ask', { title: props.t.id, way }); say(`${props.t.name}: ${askWays(asking.value!)[way].toLowerCase()}`, () => turnBack('undo', async () => { emit('changed') })); emit('changed'); refreshMe().catch(() => {}) }
+  catch (e) { say((e as Error).message) } finally { busy.value = false }
+}
 const box = ref<HTMLElement>()
 async function act(what: string, done: string, more: object = {}) {
   busy.value = true
@@ -62,7 +69,7 @@ onUnmounted(() => { removeEventListener('keydown', key); document.body.style.ove
           <p v-if="t.stars.length" class="muted small">Favourite of {{ and(t.stars) }}</p>
           <p v-if="t.hates.length" class="muted small">Hate watch of {{ and(t.hates) }}</p>
           <p v-if="t.seenBy.length" class="muted small">Seen by {{ and(t.seenBy) }}</p>
-          <p v-if="t.sequel" class="small gold">You have watched the rest, and a new season is out{{ t.sequel === 'out' ? ', not downloaded yet' : '' }}</p>
+          <p v-if="t.sequel && !asking" class="small gold">You have watched the rest, and a new season is out{{ t.sequel === 'out' ? ', not downloaded yet' : '' }}</p>
           <p v-else-if="t.partway" class="muted small">You are partway through</p>
           <p v-if="others.length" class="muted small">{{ and(others) }} would rewatch it</p>
           <p v-if="t.airing" class="small gold">Still airing{{ t.airNext ? `, next episode ${until(t.airNext)}` : '' }}. It joins the votes when it has finished.</p>
@@ -71,6 +78,10 @@ onUnmounted(() => { removeEventListener('keydown', key); document.body.style.ove
           <p v-if="!t.onDisk"><span class="tag">not downloaded yet</span></p>
         </div>
         <button class="plain x" aria-label="Close" @click="emit('close')">✕</button>
+      </div>
+      <div v-if="asking" class="hint stack">
+        <p class="small">{{ askText(asking) }}</p>
+        <div class="row"><button class="yes" :aria-pressed="t.stop === 'now'" :disabled="busy" @click="answer('right')">{{ askWays(asking).right }}</button><button class="yes" :aria-pressed="t.stop === 'wait'" :disabled="busy" @click="answer('up')">{{ askWays(asking).up }}</button><button v-if="t.back" class="no" :disabled="busy" @click="answer('left')">{{ askWays(asking).left }}</button></div>
       </div>
       <button v-if="t.known && !t.seen && t.place !== 1" class="want" :aria-pressed="t.want" :disabled="busy" @click="want">{{ t.want ? '✓ I really want to watch this' : 'I really want to watch this' }}</button>
       <div class="row">

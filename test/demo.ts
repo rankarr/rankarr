@@ -28,6 +28,7 @@ const day = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString().s
 const elsewhere: Made[] = [F('Hollow Sun', 2025, 7.6, 'Science Fiction', 'An expedition to find out why it is dark.'), S('Nine Tailed Notary', 2026, 7.9, 'Animation/Fantasy', 13, 'All contracts with spirits must be signed in triplicate.'),
   // enough for one person to have a backlog
   ...Array.from({ length: 24 }, (_, i) => S(`Pocket Planet ${i + 1}`, 2000 + i, 6 + i / 10, 'Animation/Comedy', 12, 'Every season a smaller planet.')),
+  { ...S('Halfway Harbour', 2026, 8.1, 'Animation/Mystery', 12, 'Half a harbour, half a season, and a ferry that left in between.'), airs: { last: day(-12), next: day(95), status: 'Returning Series' } },
   { ...S('Weekly Umbrella', 2026, 8.2, 'Animation/Drama', 24, 'Somebody keeps leaving the same umbrella on the last train.'), airs: { last: day(-3), next: day(4), status: 'Returning Series' } }].map((m, i) => ({ ...m, tmdb: 200 + i }))
 // This season and the next in AniList: new shows, a returning one, and one Seerr doesn't know yet.
 const now = new Date(); const quarter = (n: number) => { const q = Math.floor(now.getMonth() / 3) + n; return `${now.getFullYear() + Math.floor(q / 4)} ${['WINTER', 'SPRING', 'SUMMER', 'FALL'][q % 4]}` }
@@ -42,7 +43,7 @@ f.seasons.set('1999 SPRING', [{ id: 1101, name: 'Pocket Planet 3', tmdb: byName(
 f.seasons.set(quarter(1), [{ id: 1200, name: 'Moss Kingdom', tmdb: season[11]!.tmdb, day: day(20) }])
 const stars: Record<string, string> = {
   casey: 'Orbit|Winter|Cartographer|Saltmarsh|Kestrel|Moon Rabbit|Corridor|Nine Tailed|Umbrella', connie: 'Lamplighter|Winter|Paper|Teahouse|Moon Rabbit|Bracken',
-  alice: 'Heist|Lamplighter|Cartographer|Ironwood|Teahouse', cooper: 'Cold Harbour|Orbit|Hollow|Kestrel', jude: 'Heist|Cold Harbour|Hollow|Second',
+  alice: 'Heist|Lamplighter|Cartographer|Ironwood|Teahouse', cooper: 'Cold Harbour|Orbit|Hollow|Kestrel|Halfway', jude: 'Heist|Cold Harbour|Hollow|Second',
 }
 for (const [who, names] of Object.entries(stars)) f.stars.set(who, names.split('|').map(byName))
 f.stars.get('jude')!.push(...elsewhere.filter(t => t.name.startsWith('Pocket Planet')))
