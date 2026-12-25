@@ -38,6 +38,8 @@ const push = async (x) => { await cdp.send('ServiceWorker.deliverPushMessage', {
 await push({ ...m, until: Date.now() + 1500 }); assert.deepEqual(await shown(), ['Skip the intro?']); await casey.waitForTimeout(1700); assert.deepEqual(await shown(), [])   // goes by itself when the intro is over
 await push(m); await sw.evaluate(async () => { const [n] = await registration.getNotifications(); dispatchEvent(new NotificationEvent('notificationclick', { notification: n })) })
 await casey.getByRole('button', { name: 'Skip intro' }).waitFor({ state: 'detached' }); assert.equal(casey.url().includes('list='), false)
+assert.equal(await casey.evaluate(async () => (await fetch('/sw.js?v=2')).headers.get('cache-control')), 'no-store')
+await push({ ...m, skip: { ...m.skip, id: 9999 } }); await sw.evaluate(async () => { const [n] = await registration.getNotifications(); dispatchEvent(new NotificationEvent('notificationclick', { notification: n })) }); await casey.waitForURL(/list=us/)   // it can't: the page instead
 // Started with the TV's own remote: casey, who owns the group, says who it was. (The pretend TV is told directly.)
 await fetch('http://127.0.0.1:8091/tv?play=i10e0'); await casey.getByText('Not started from Up Next').waitFor(); await wide(casey); await shot(casey, 'tv-4-check')
 assert.equal(await connie.getByText('Not started from Up Next').count(), 0)

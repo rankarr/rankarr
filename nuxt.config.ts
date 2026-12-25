@@ -3,6 +3,7 @@ export default defineNuxtConfig({
   ssr: false,                 // a private app: the browser draws the pages, the server only answers /api
   devtools: { enabled: false },
   telemetry: false,
+  routeRules: { '/sw.js': { headers: { 'cache-control': 'no-store' } } },   // Cloudflare keeps a .js without this for two hours, so phones went on with the old one
   css: ['~/assets/main.css'],
   typescript: { strict: true, tsConfig: { compilerOptions: { allowImportingTsExtensions: true, noEmit: true } } },
   app: {

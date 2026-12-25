@@ -19,7 +19,7 @@ onMounted(async () => {
   // Back from Seerr, say: the worker looks there as soon as somebody is here, so what is on the screen is asked for again a little later.
   const all = useState<Title[] | null>('library', () => null)
   const look = () => { if (document.hidden) return; useTitleChanged().value++; if (all.value) loadLibrary().catch(() => {}) }
-  document.addEventListener('visibilitychange', () => { clear(); if (!document.hidden) { refreshMe(true).catch(() => {}); setTimeout(look, 6000) } }); clear(); setTimeout(look, 6000)
+  document.addEventListener('visibilitychange', () => { clear(); if (!document.hidden) { navigator.serviceWorker?.getRegistration().then(r => r?.update()).catch(() => {}); refreshMe(true).catch(() => {}); setTimeout(look, 6000) } }); clear(); setTimeout(look, 6000)
   await checkNotify(me.value!.pushKey).catch(() => { useNotify().value = 'off' })
 })
 const waiting = computed(() => me.value ? me.value.reviews + Number(me.value.pick.film) + Number(me.value.pick.series) : 0)

@@ -8,13 +8,14 @@ async function keep(sub: PushSubscription) {
   const j = sub.toJSON()
   await api('phone', { do: 'on', endpoint: j.endpoint, p256dh: j.keys?.p256dh, auth: j.keys?.auth })
 }
+const SW = '/sw.js?v=2'   // v=2 went past the old copy Cloudflare still had on 2026-12-25; it keeps none any more (nuxt.config.ts)
 const subscribe = (r: ServiceWorkerRegistration, key: string) => r.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: toBytes(key) })
 
 // At every opening: is it on here, and does the server still have the right address?
 export async function checkNotify(key: string | null) {
   const state = useNotify()
   if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) { state.value = 'missing'; return }
-  const r = await navigator.serviceWorker.register('/sw.js')
+  const r = await navigator.serviceWorker.register(SW)
   if (Notification.permission === 'denied') {   // noted once, for the admin page: the person may only notice that nothing comes
     state.value = 'blocked'
     if (!localStorage.getItem('notify-blocked')) api('phone', { do: 'trouble', step: 'blocked by the phone' }).then(() => localStorage.setItem('notify-blocked', '1')).catch(() => {})
@@ -39,7 +40,7 @@ export async function turnOn(key: string | null) {
   if (allowed !== 'granted') throw failed('the question was closed or not shown', 'The phone didn\'t give permission. Press "Turn on" again and choose Allow. If nothing asks you, allow notifications for the browser in the phone\'s settings first.')
   if (!key) throw new Error('Not ready yet. Try again in a minute.')
   try {
-    step = 'starting the background part'; await navigator.serviceWorker.register('/sw.js'); const r = await within(navigator.serviceWorker.ready, 15)
+    step = 'starting the background part'; await navigator.serviceWorker.register(SW); const r = await within(navigator.serviceWorker.ready, 15)
     step = 'an older sign-up'; const old = await within(r.pushManager.getSubscription(), 10); if (old && !same(old.options.applicationServerKey, toBytes(key))) await old.unsubscribe()
     step = 'signing up with the push service'; const sub = await within(subscribe(r, key), 30)
     step = 'telling Up Next'; await keep(sub)
