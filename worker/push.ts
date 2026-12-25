@@ -37,8 +37,8 @@ export function vapid(endpoint: string, keys: Keys, subject: string, now = Date.
   return `vapid t=${body}.${b64(sign('sha256', Buffer.from(body), { key, dsaEncoding: 'ieee-p1363' }))}, k=${keys.publicKey}`
 }
 
-// skip: a tap skips the intro; from: the phone shows it then; until: of no use after that, so it goes by itself.
-export interface Message { title: string, body: string, url: string, tag: string, skip?: { list: string, id: number }, from?: number, until?: number }
+// skip: a tap skips the intro; until: of no use after that, so it goes by itself.
+export interface Message { title: string, body: string, url: string, tag: string, skip?: { list: string, id: number }, until?: number }
 export interface Phone { endpoint: string, person: string, p256dh: string, auth: string }
 const wait = (ms: number) => new Promise(r => setTimeout(r, ms))
 

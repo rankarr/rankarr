@@ -3,7 +3,7 @@
 import { all, one, run, TV_USER, type DB } from '../lib/db.ts'
 import { membersOf, Refused } from '../lib/lists.ts'
 import type { Message } from './push.ts'
-import { LEAST, SOON, place, type Clock, awayTonight, endDirect, isDirect, isOn, isReady, mayPause, mayPlay, maySkip, names, playing, runOf, settle, sound, startDirect, toPrepare, tvRun, type Play, type Run } from '../lib/tv.ts'
+import { introOf, LEAST, SOON, place, type Clock, awayTonight, endDirect, isDirect, isOn, isReady, mayPause, mayPlay, maySkip, names, playing, runOf, settle, sound, startDirect, toPrepare, tvRun, type Play, type Run } from '../lib/tv.ts'
 import { num, text, type Jellyfin, type Json } from './apps.ts'
 
 const SECOND = 10_000_000   // Jellyfin counts time in these
@@ -11,7 +11,7 @@ const START = 90_000        // a disk that has to wake up takes 15 s
 const FOLLOWS = 10 * 60_000 // the next episode, or the same again: still the same people
 const LATE = { play: 20_000, pause: 8_000, skip: 8_000 } as const   // nobody is waiting any more: never start or stop something by itself later
 const SAYS = 15_000         // the TV tells Jellyfin only now and then that it is paused: 7 s seen
-const LEAD = 9_000          // the notification leaves this long before the intro; the phone shows it when it begins
+const LEAD = 2_000          // the notification leaves this long before the intro: about what it is under way. Not earlier, to be held by the phone: a locked one stops the timer (tried 2026-12-25)
 const END = 0.9             // Jellyfin's own "watched"; on to the next episode counts from 0.8, during the credits
 type Marks = [item: string, played: boolean, ticks: number][]
 const mark = (i: Json | undefined) => ({ played: i?.UserData?.Played === true, ticks: Number(i?.UserData?.PlaybackPositionTicks) || 0 })
@@ -181,9 +181,9 @@ export function tv(db: DB, jf: Jellyfin, write: Set<string>, log: (m: string) =>
     // Their phone wakes up for it (owner), once for each video and at any hour, somebody is watching. Not one that isn't there tonight.
     const who = p.list && one(db, 'SELECT owner FROM lists WHERE id = ?', p.list)?.owner as string | undefined
     if (!on || c.still || c.from - c.pos > LEAD || intro.told || !who || names(p.away).includes(who)) return
-    const from = now + c.from - c.pos; const until = now + c.to - c.pos
+    const until = now + c.to - c.pos
     if (until - now < 15_000) return   // too late to be of use; not told, should somebody go back to the beginning
-    intro.told = true; tell(who, { title: 'Skip the intro?', body: `${nameOf(p.title)}${p.name ? ` ${p.name}` : ''}: tap to skip`, url: `/?list=${p.list}`, tag: 'intro', skip: { list: p.list!, id: p.id }, from, until })
+    intro.told = true; tell(who, { title: 'Skip the intro?', body: `${nameOf(p.title)}${p.name ? ` ${p.name}` : ''}: tap to skip`, url: `/?list=${p.list}`, tag: 'intro', skip: { list: p.list!, id: p.id }, until })
   }
 
   // ---------------------------------------------------------------- what plays there
@@ -252,7 +252,11 @@ export function tv(db: DB, jf: Jellyfin, write: Set<string>, log: (m: string) =>
   return {
     look: () => alone(look),
     // How long until the next look: quick while something starts, so that it goes full screen at once.
-    wait: () => { const p = playing(db); return p?.state === 'starting' ? 300 : p ? 2000 : 5000 },
+    wait: () => {
+      const p = playing(db); if (p?.state !== 'on') return p ? 300 : 5000
+      const i = intro?.play === p.id && !intro.told ? introOf(p) : null; const due = i && !i.still ? i.in - LEAD : 0   // looks again just when the message is due
+      return due > 0 ? Math.min(2000, due + 50) : 2000
+    },
     // What somebody pressed. The web app faces the internet: everything is checked here again.
     async answer() {
       let some = false

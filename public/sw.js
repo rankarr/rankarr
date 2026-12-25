@@ -6,9 +6,8 @@ self.addEventListener('push', (e) => {
   try { m = e.data.json() } catch { /* shown without its text */ }
   self.registration.update().catch(() => {})   // a new version of this file, for the next time
   const left = m.until ? Math.min(m.until - Date.now(), 180_000) : 0
-  const early = m.from ? Math.min(Math.max(m.from - Date.now(), 0), 10_000) : 0   // it comes a little before the intro does
   e.waitUntil(Promise.all([
-    new Promise(r => setTimeout(r, early)).then(() => self.registration.showNotification(m.title || 'Up Next', { body: m.body || '', tag: m.tag, icon: '/icon-192.png', data: { url: m.url || '/', skip: m.skip }, ...(m.until && { renotify: true, actions: [{ action: 'skip', title: 'Skip intro' }], requireInteraction: true, vibrate: [200, 100, 200] }) })),
+    self.registration.showNotification(m.title || 'Up Next', { body: m.body || '', tag: m.tag, icon: '/icon-192.png', data: { url: m.url || '/', skip: m.skip }, ...(m.until && { renotify: true, actions: [{ action: 'skip', title: 'Skip intro' }], requireInteraction: true, vibrate: [200, 100, 200] }) }),
     m.until ? null : self.navigator.setAppBadge?.().catch(() => {}),
     // The intro is over: nothing to skip any more.
     m.until && new Promise(r => setTimeout(r, Math.max(0, left))).then(() => self.registration.getNotifications({ tag: m.tag })).then(l => l.filter(n => n.data?.skip?.id === m.skip?.id).forEach(n => n.close())),

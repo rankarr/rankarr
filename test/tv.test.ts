@@ -45,7 +45,7 @@ async function world(t: any, writes = 'stars,seen,requests,tv') {
   const has = (who: string, series = 1) => [0, 1, 2, 3].map(n => f.played.get(`u-${who}/i${series}e${n}`)?.Played ? 1 : 0).join('')
   const mark = (who: string, item: string, ticks = 0) => f.played.set(`u-${who}/${item}`, { Played: !ticks, PlaybackPositionTicks: ticks })
   const watch = async (share: number, then: string | null = null) => { f.tv.ticks = f.RUN * share; await lounge.look(); f.show(then); await lounge.look(); await work() }
-  return { f, db, log, id, work, ask, browse, pause, skip, has, mark, watch, look: () => lounge.look(), told, again: () => { lounge = make() }, last: () => one<T.Play>(db, 'SELECT * FROM plays ORDER BY id DESC LIMIT 1')! }
+  return { f, db, log, id, work, ask, browse, pause, skip, has, mark, watch, look: () => lounge.look(), told, wait: () => lounge.wait(), again: () => { lounge = make() }, last: () => one<T.Play>(db, 'SELECT * FROM plays ORDER BY id DESC LIMIT 1')! }
 }
 const votedIn = (db: any, list: string, title: number) => { run(db, "INSERT INTO queue VALUES (?, 'western', 0, ?, ?)", list, title, Date.now()); run(db, "INSERT INTO history (list, title, what, detail, at) VALUES (?, ?, 'voted in', '{}', ?)", list, title, Date.now()) }
 
@@ -204,20 +204,20 @@ test('the last episode: Play says so', async (t) => {
   mark('tv', 'i2e0'); mark('tv', 'i2e1'); assert.match((await ask('us', 'casey', s)).no, /all there is/)
 })
 test('skip intro: counted down to, only by the group\'s owner, whose phone says so, and only forward', async (t) => {
-  const { f, db, id, ask, browse, skip, pause, watch, look, last, told } = await world(t); const s = id(3); votedIn(db, 'us', s); f.intros.set('i1e0', [60 * 1e7, 150 * 1e7]); f.intros.set('i2e0', [0, 90 * 1e7])
+  const { f, db, id, ask, browse, skip, pause, watch, look, last, told, wait } = await world(t); const s = id(3); votedIn(db, 'us', s); f.intros.set('i1e0', [60 * 1e7, 150 * 1e7]); f.intros.set('i2e0', [0, 90 * 1e7])
   const view = (who = 'casey') => T.tvView(db, 'us', who).on!.intro; const near = (a: number, b: number) => assert.ok(Math.abs(a - b) < 1500, `${a} is not about ${b}`)
   const at = async (sec: number) => { f.tv.ticks = sec * 1e7; await look() }; const jumps = () => f.calls.filter(c => c.includes('Seek')).length
   await ask('us', 'casey', s); await look(); await look(); assert.equal(view(), null); assert.equal(told.length, 0); assert.match((await skip('us', 'casey', last().id)).no, /still to come/); await at(40); assert.equal(view(), null)
   await at(48); near(view()!.in, 12_000); near(view()!.left, 97_000); assert.equal(view('connie'), null); assert.equal(told.length, 0)   // their phone counts from here
-  await at(53); near(view()!.in, 7000); assert.equal(told.length, 1); near(told[0].from - Date.now(), 7000); near(told[0].until - Date.now(), 97_000)   // sent ahead, for when it begins
+  await at(53); near(view()!.in, 7000); assert.equal(told.length, 0); assert.equal(wait(), 2000); await at(57); assert.ok(wait() > 900 && wait() <= 1050, `${wait()}`); await at(58.1); assert.equal(told.length, 1); near(told[0].until - Date.now(), 92_000); assert.equal(wait(), 2000)   // leaves 2 s ahead
   assert.deepEqual([told[0].who, told[0].body, told[0].url, told[0].skip], ['casey', 'Show S1 E1: tap to skip', '/?list=us', { list: 'us', id: last().id }])
-  await pause('us', 'connie', last().id, true); await look(); near(view()!.in, 7000); assert.equal(view()!.still, true); await pause('us', 'connie', last().id, false); await at(61); assert.equal(view()!.in, 0); assert.equal(view()!.still, false)
+  await pause('us', 'connie', last().id, true); await look(); near(view()!.in, 1900); assert.equal(view()!.still, true); await pause('us', 'connie', last().id, false); await at(61); assert.equal(view()!.in, 0); assert.equal(view()!.still, false)
   assert.match((await skip('us', 'alice', last().id)).no, /not in this group/); assert.match((await skip('us', 'connie', last().id)).no, /owner/); assert.equal((await skip('us', 'casey', last().id)).ok, true); assert.equal(f.tv.ticks, 150 * 1e7); assert.equal(view(), null)
   await at(100); assert.equal(view(), null)   // the TV still says the old place
   t.mock.timers.enable({ apis: ['Date'], now: Date.now() + 16_000 }); await look(); assert.equal(view()!.in, 0); await at(148); assert.equal(view(), null)   // gone back by hand; too late to be of use
   await at(200); await skip('us', 'casey', last().id); assert.equal(jumps(), 1); assert.equal(told.length, 1);
   // Going on near its end: no message; gone back to the beginning, there is one.
-  f.show(null); await look(); await ask('us', 'casey', s); await look(); await at(142); assert.equal(told.length, 1); await at(55); assert.equal(told.length, 2); await at(200); told.pop(); await watch(1, 'i1e1'); await look(); assert.equal(view(), null)   // no intro known there
+  f.show(null); await look(); await ask('us', 'casey', s); await look(); await at(142); assert.equal(told.length, 1); await at(59); assert.equal(told.length, 2); await at(200); told.pop(); await watch(1, 'i1e1'); await look(); assert.equal(view(), null)   // no intro known there
   f.show(null); await look(); run(db, "UPDATE people SET direct = 1 WHERE id = 'connie'"); await browse('connie', 'connie', id(4)); await look(); await look()   // from Browse: whoever plays it
   assert.equal(told[1]?.who, 'connie'); assert.equal(T.tvView(db, 'connie', 'connie').on!.intro!.in, 0); assert.ok((await skip('connie', 'connie', last().id)).ok)
 })
