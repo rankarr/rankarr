@@ -35,6 +35,8 @@ const togo = computed(() => Math.min(left.value, ROUND - done.value))
 const near = computed(() => togo.value <= 2 ? 'last' : togo.value <= 5 ? 'near' : '')   // the closer to zero, the brighter
 // After an undo or a redo: a card that is back is one more to go.
 async function reload() { done.value += await load() }
+// Tapped right after a swipe: that has to be saved first, or there is nothing to undo yet, or something older.
+async function back() { await last.catch(() => {}); await turnBack('undo', reload) }
 const goTo = (m: Cards['more'][number]) => { deck.value = m.deck; kind.value = m.kind; parts.value = { ...parts.value, [m.kind]: '' } }
 const rating = ref(false)
 const drag = reactive({ on: false, x: 0, y: 0, out: '' as '' | Way })
@@ -165,7 +167,7 @@ watch([deck, kind, part, season], () => { if (quiet) { quiet = false; return } l
           <button :disabled="!!drag.out || (!top.ask && left < 2)" @click="go('down')">Skip</button>
           <button v-if="deck === 'watched'" :disabled="!!drag.out" @click="rest">Not now</button><button v-else :disabled="!!drag.out" @click="go('hate')">Hate watch</button>
         </template>
-        <button @click="turnBack('undo', reload)">Undo</button>
+        <button @click="back">Undo</button>
       </div>
     </template>
     <div v-else-if="trouble" class="panel stack done"><p>{{ trouble }}</p><button class="main" @click="load().catch(() => {})">Try again</button></div>

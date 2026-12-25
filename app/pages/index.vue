@@ -88,7 +88,18 @@ const style = ref(''); watch(queue, (q) => { if (q) style.value = q.style }, { i
 const sort = computed<Sort>({ get: () => queue.value ? 'series' : films.value ? 'film' : 'rewatch', set: (s) => { show.value = s === 'film' ? 'films' : s === 'series' ? style.value : s } })
 const types = computed(() => queue.value ? v.value!.queues.map(q => ({ part: q.style as PartName, ask: sections.value.some(s => s.id === q.style && s.dot) })) : films.value ? v.value!.films.map(f => ({ part: f.part as PartName })) : [])
 const type = computed<PartName | ''>({ get: () => queue.value?.style ?? films.value?.part ?? '', set: (p) => { if (queue.value) show.value = p; else part.value = p } })
-const leftOut = computed(() => v.value?.leftOut.filter(o => queue.value ? o.kind === 'series' && o.part === at.value : films.value ? o.kind === 'film' && o.part === films.value.part : false) ?? [])
+type Out = ListView['leftOut'][number]
+const leftOut = computed(() => {
+  const l = v.value?.leftOut.filter(o => queue.value ? o.kind === 'series' && o.part === at.value : films.value ? o.kind === 'film' && o.part === films.value.part : false) ?? []
+  return { mine: l.filter(o => o.mine), others: l.filter(o => !o.mine) }
+})
+const FEW = 4; const allMine = ref(false); watch([chosen, at], () => { allMine.value = false })
+const reason = (o: Out) => ({
+  'elsewhere': `can't come up now: ${o.who} is watching it`, 'airing': 'is still airing, it waits for the last episode', 'not here': 'You said "Not for this group"',
+  'not now': `You said "Not now", until ${until(o.until ?? 0)}`,
+  'stopped': o.mine ? `More to come on ${until(o.until ?? 0)}` : `has more to come on ${until(o.until ?? 0)}. Nobody here has said "Watch now" yet`,
+  'seen': o.mine ? `You have seen it. ${o.until ? `Not again before ${until(o.until)}` : 'Done with it'}` : `${o.who} has seen it, ${o.until ? `not again before ${until(o.until)}` : 'and is done with it'}`,
+}[o.why])
 </script>
 
 <template>
@@ -153,10 +164,16 @@ const leftOut = computed(() => v.value?.leftOut.filter(o => queue.value ? o.kind
             <RateIt :score="c.score" :name="c.name" :busy="busy" @rate="n => act({ do: 'rate', title: c.id, score: n })" />
             <button v-if="v.decides && c.kind === 'film'" class="main start" :disabled="busy" @click="act({ do: 'choose', title: c.id })">Watch this</button></div></li></ul>
       </section>
-      <details v-if="leftOut.length">
-        <summary class="muted">Left out for now: {{ leftOut.length }}</summary>
-        <ul><li v-for="o in leftOut" :key="o.id" class="row spread"><span>{{ o.name }} <span class="muted small">{{ o.why === 'elsewhere' ? `can't come up now: ${o.who} is watching it` : o.why === 'airing' ? 'is still airing, it waits for the last episode' : o.why === 'not here' ? 'not for this group, you said' : o.why === 'stopped' ? `has more to come on ${until(o.until!)}. Nobody here has said "Watch now" yet` : `${o.who} has seen it, ${o.until ? `not again before ${until(o.until)}` : 'and is done with it'}` }}</span></span>
-          <button v-if="o.who === me!.name && o.why !== 'elsewhere'" class="plain small" :disabled="busy" @click="act({ do: o.why === 'stopped' ? 'now' : o.why === 'not here' ? 'here' : o.until ? 'wake' : 'shelf', title: o.id })">{{ o.why === 'stopped' ? 'Watch now' : 'Bring it back' }}</button></li></ul>
+      <!-- First what you can bring back yourself, in plain sight; the rest, with the reasons, only for who wants to know (owner, 2026-12-25). -->
+      <section v-if="leftOut.mine.length" class="panel stack left-out" aria-label="Left out by you">
+        <h2>Left out by you</h2>
+        <ul><li v-for="o in allMine ? leftOut.mine : leftOut.mine.slice(0, FEW)" :key="o.id" class="row spread"><span><strong>{{ o.name }}</strong><br><span class="muted small">{{ reason(o) }}</span></span>
+          <button :disabled="busy" @click="act({ do: o.why === 'stopped' ? 'now' : o.why === 'not here' ? 'here' : o.until ? 'wake' : 'shelf', title: o.id })">{{ o.why === 'stopped' ? 'Watch now' : 'Bring it back' }}</button></li></ul>
+        <button v-if="leftOut.mine.length > FEW" class="plain" :aria-expanded="allMine" @click="allMine = !allMine">{{ allMine ? 'Show fewer' : `Show all ${leftOut.mine.length}` }}</button>
+      </section>
+      <details v-if="leftOut.others.length">
+        <summary class="muted">{{ leftOut.mine.length ? 'Also left' : 'Left' }} out for now, and why: {{ leftOut.others.length }}</summary>
+        <ul><li v-for="o in leftOut.others" :key="o.id" class="row spread"><span>{{ o.name }} <span class="muted small">{{ reason(o) }}</span></span></li></ul>
       </details>
       </template>
       <NotifyPanel at="bottom" />
@@ -167,7 +184,7 @@ const leftOut = computed(() => v.value?.leftOut.filter(o => queue.value ? o.kind
 <style scoped>
 ol, ul { list-style: none; margin: 0; padding: 0; }
 a { color: var(--gold); }
-summary { cursor: pointer; padding: .5rem 0; } details li { flex-wrap: nowrap; padding: .4rem 0; border-bottom: 1px solid var(--line); } details button { flex: none; }
+summary { cursor: pointer; padding: .5rem 0; } details li { flex-wrap: nowrap; padding: .4rem 0; border-bottom: 1px solid var(--line); } .left-out li { flex-wrap: nowrap; padding: .5rem 0; } .left-out li + li { border-top: 1px solid var(--line); } .left-out li button { flex: none; } .left-out li span { min-width: 0; overflow-wrap: anywhere; }
 .again { display: grid; grid-template-columns: 90px minmax(0, 1fr); gap: 1rem; align-items: start; } .start { justify-self: start; }
 .about { display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; } .two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem; }
 .with { margin-top: -.5rem; display: flex; justify-content: space-between; align-items: center; gap: .6rem; } .unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }

@@ -318,12 +318,16 @@ function recommends(db: DB, who: string, kind: Kind, only: Style[]): Map<number,
     .map(t => [t.id as number, t.choice === 'rewatch' ? 1 : t.score === null ? 0.75 : t.score / 10]))
 }
 // Seen by somebody in the group who doesn't want to sit through it again, now or ever: not for that group.
-function leftOut(db: DB, list: string): Map<number, { who: string, until: number | null }> {
+// Said by several: `mine` is named when that is one of them, as only they can take their own back.
+function leftOut(db: DB, list: string, mine = ''): Map<number, { who: string, until: number | null }> {
   return new Map(all(db, `SELECT s.title, s.person, d.choice, r.until FROM members m JOIN seen s ON s.person = m.person
     LEFT JOIN deck d ON d.person = s.person AND d.title = s.title LEFT JOIN rests r ON r.person = s.person AND r.title = s.title AND r.until > ?
-    WHERE m.list = ? AND ${SEEN} AND (d.choice = 'done' OR r.until IS NOT NULL)`, Date.now(), list)
+    WHERE m.list = ? AND ${SEEN} AND (d.choice = 'done' OR r.until IS NOT NULL) ORDER BY s.person = ?`, Date.now(), list, mine)
     .map(r => [r.title as number, { who: r.person as string, until: r.choice === 'done' ? null : r.until as number }]))
 }
+// Your own "Not now" for what you haven't seen: others can still want it, so it may well be in the vote. Only you see it, to change your mind (owner, 2026-12-25).
+const resting = (db: DB, list: string, who: string) => all<{ id: number, until: number }>(db, `SELECT t.id, t.kind, t.style, r.until FROM rests r JOIN titles t ON t.id = r.title JOIN stars f ON f.person = r.person AND f.title = t.id
+  LEFT JOIN seen s ON s.person = r.person AND s.title = t.id WHERE r.person = ? AND r.until > ? AND (s.person IS NULL OR NOT ${SEEN}) ORDER BY t.name`, who, Date.now()).filter((t: any) => fits(t.style, takesOf(db, list, t.kind)))
 // "Not for this group" (owner, 2026-12-24): somebody doesn't put this forward there, now or later. It says nothing about the
 // title itself: their ranking and their other groups stay as they are, and anybody else can still put it forward.
 const notHere = (db: DB, list: string, who: string) => new Set(all(db, 'SELECT title FROM not_here WHERE person = ? AND list = ?', who, list).map(r => r.title as number))
@@ -1291,17 +1295,20 @@ export function view(db: DB, list: string, who: string) {
     hateLater: hated(db, list).filter(h => h.later).map(h => ({ ...card(db, h.id, who), by: h.yes.map(p => names.get(p)!), later: { ...h.later!, who: names.get(h.later!.who) ?? '' } })),
     waiting: waitingFor(db, who),
     // Would be in the votes, but: it is still airing, somebody who has seen it doesn't want it again yet, or you said it isn't
-    // for this group. That last one is only shown to whoever said so.
+    // for this group. That last one, and "Not now" for what you haven't seen, are only shown to whoever said so. What you can take back yourself comes first.
     leftOut: (() => {
-      const out = leftOut(db, list); const no = notHere(db, list, who); const alone = membersOf(db, list).length === 1
+      const out = leftOut(db, list, who); const no = notHere(db, list, who); const alone = membersOf(db, list).length === 1
       const about = (id: number) => { const t = title(db, id); return { id, name: t.name as string, kind: t.kind as Kind, part: PARTS[t.kind as Kind].find(p => p.styles.includes(t.style))?.id ?? null } }
-      return [
+      const why = [
+        ...resting(db, list, who).map(r => ({ ...about(r.id), why: 'not now' as const, who: names.get(who)!, until: r.until })),
+        ...(alone ? [] : [...no].map(id => ({ ...about(id), why: 'not here' as const, who: names.get(who)!, until: null }))),
         ...(['series', 'film'] as const).flatMap(kind => { const inVote = new Set(groupOrder(db, list, kind)); return groupOrder(db, list, kind, undefined, true).filter(id => !inVote.has(id)) }).filter(id => out.has(id) || airing(db, id) || stopped(db, id)).map(id => out.has(id)
           ? { ...about(id), why: 'seen' as const, who: names.get(out.get(id)!.who)!, until: out.get(id)!.until } : airing(db, id) ? { ...about(id), why: 'airing' as const, who: '', until: null }
           : { ...about(id), why: 'stopped' as const, who: held(db, who).has(id) ? names.get(who)! : '', until: Date.parse(title(db, id).air_next) }),
         ...[...elsewhere(db, list)].filter(([id]) => title(db, id).kind === 'series' && groupOrder(db, list, 'series').includes(id))   // its name only to who is in it
-          .map(([id, l]) => ({ ...about(id), why: 'elsewhere' as const, who: membersOf(db, l).includes(who) ? one(db, 'SELECT name FROM lists WHERE id = ?', l)!.name as string : 'Another group', until: null })),
-        ...(alone ? [] : [...no].map(id => ({ ...about(id), why: 'not here' as const, who: names.get(who)!, until: null })))]
+          .map(([id, l]) => ({ ...about(id), why: 'elsewhere' as const, who: membersOf(db, l).includes(who) ? one(db, 'SELECT name FROM lists WHERE id = ?', l)!.name as string : 'Another group', until: null }))]
+        .filter((o, i, l) => l.findIndex(x => x.id === o.id) === i).map(o => ({ ...o, mine: o.why !== 'elsewhere' && o.who === names.get(who) }))   // one reason at a time
+      return [...why.filter(o => o.mine), ...why.filter(o => !o.mine)]
     })(),
     // A queue for each style the list watches; one with no series to its name yet stays away.
     queues: takesOf(db, list, 'series').filter(s => one(db, `SELECT 1 FROM titles t WHERE ${LIVE} AND kind = 'series' AND style = ?`, s)).map((style) => {
