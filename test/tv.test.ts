@@ -70,7 +70,8 @@ test('paused from a phone by anybody in the group, and it says who', async (t) =
   t.mock.timers.reset()
   f.tv.paused = true; await look(); assert.deepEqual([on().paused, on().pausedBy], [true, 'Connie'])
   assert.deepEqual(await pause('us', 'casey', last().id, true), { ok: true }); assert.equal(on().pausedBy, 'Connie')   // both pressed it: the first
-  f.tv.paused = false; await look(); assert.deepEqual([on().paused, on().pausedBy], [false, null])   // went on with the TV's own remote
+  f.tv.paused = false; await look(); assert.deepEqual([on().paused, on().pausedBy], [true, 'Connie'])   // a report from before, after the first right one
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() + 7000 }); await look(); assert.deepEqual([on().paused, on().pausedBy], [false, null])   // went on with the TV's own remote
   f.tv.paused = true; await look(); assert.deepEqual([on().paused, on().pausedBy], [true, null])   // and paused with it
   assert.deepEqual(await pause('us', 'casey', last().id, false), { ok: true }); assert.ok(!f.tv.paused); assert.equal(on().paused, false)
   assert.match((await pause('us', 'alice', last().id, true)).no, /not in this group/); assert.match((await pause('office', 'alice', last().id, true)).no, /not on/)
@@ -110,6 +111,18 @@ test('a TV that begins at the start all the same: one jump to where they were', 
   await ask('us', 'casey', s); await look(); await watch(0.5); f.tv.early = f.RUN; await ask('us', 'casey', s); await look(); await look(); assert.equal(jumps(), 0)
   t.mock.timers.enable({ apis: ['Date'], now: Date.now() + 6000 }); await look(); assert.equal(jumps(), 1); assert.equal(f.tv.ticks, f.RUN / 2 - 10 * 1e7)
   t.mock.timers.tick(6000); await look(); assert.equal(jumps(), 1)
+})
+test('subtitles: the whole of it when it is not spoken in English, also for the next episode', async (t) => {
+  const W = (l: [string, string?, boolean?][]) => l.map(([language, title = '', forced = false], n) => ({ index: n + 3, language, title, forced }))
+  const lost = W([['eng', 'Signs & Songs', true], ['eng', 'Full Subtitles [Lazy]']]); assert.equal(T.words(lost, 'jpn', 3, true), 4); assert.equal(T.words(lost, 'jpn', 3, false), 4); assert.equal(T.words(lost, 'eng', 3, true), null); assert.equal(T.words(lost, 'jpn', 4, true), null)
+  assert.equal(T.words(lost, 'jpn', null, true), 4); assert.equal(T.words(lost, 'jpn', -1, false), null); assert.equal(T.words(lost, '', 3, true), null)   // switched off by somebody; a language nobody wrote down
+  assert.equal(T.words(W([['ara'], ['eng', 'S&S'], ['eng', 'English SDH'], ['eng', 'English']]), 'jpn', 3, true), 6); assert.equal(T.words(W([['spa'], ['eng']]), 'jpn', 3, false), null); assert.equal(T.words(W([['eng', 'Signs']]), 'jpn', 3, true), null)
+  assert.equal(T.words(W([['eng', 'Signs'], ['eng', 'Full (Dialogue + Signs)']]), 'jpn', 3, true), 4)
+  const { f, db, id, ask, watch, look } = await world(t); const s = id(3); votedIn(db, 'us', s); const both = { subbed: 3, subs: [['eng', 'Signs & Songs', true], ['eng', 'Full Subtitles']] as [string, string, boolean?][] }
+  f.sounds.set('i1', { made: 'ja', chosen: 0, tracks: [] }); for (const e of ['i1e0', 'i1e1', 'i1e2']) f.sounds.set(e, { chosen: 2, tracks: [['eng', 2], ['jpn', 2]], ...both })
+  await ask('us', 'casey', s); assert.equal(f.tv.words, 4); await look(); await look(); f.tv.words = null; await watch(1, 'i1e1'); await look(); assert.equal(f.tv.words, 4)   // asked for with Play; put right for the next one
+  f.tv.words = 3; await look(); await look(); assert.equal(f.tv.words, 3)   // somebody chose
+  f.tv.words = null; f.tv.sound = 1; await watch(1, 'i1e2'); await look(); assert.equal(f.tv.words, null)   // the English dub: signs are right
 })
 test('gone back on the TV just after a start at the right place: left alone', async (t) => {
   const { f, db, id, ask, watch, look } = await world(t); const s = id(3); votedIn(db, 'us', s)

@@ -100,6 +100,20 @@ export function sound(tracks: Track[], made: string | null, chosen: number | nul
   return best && best.index !== cur.index ? best.index : null
 }
 
+// Subtitles (owner, 2026-12-25: "just signs and songs, not the full subs"): not spoken in English, then the whole of it in English. Jellyfin takes the
+// track the file calls its default, which in a release with a dub is the one for the dub: signs and songs only. null: leave it as it is.
+// fresh: started here from the beginning; else no subtitles, or another language, is somebody's own choice.
+export interface Words { index: number, language: string, title: string, forced: boolean }
+const PART = /sign|song|forced|karaoke|lyric|comment|\bs ?& ?s\b|dubtitle/i; const WHOLE = /\bfull\b|dialog/i; const DEAF = /\bsdh\b|\bcc\b|hearing|impaired/i
+export function words(subs: Words[], spoken: string, chosen: number | null, fresh: boolean) {
+  const english = (t: Words) => t.language === 'eng' || (['', 'und'].includes(t.language) && /english/i.test(t.title))
+  if (!spoken || spoken === 'eng' || spoken === 'und') return null
+  const cur = subs.find(t => t.index === chosen); if (!fresh && (!cur || !english(cur))) return null
+  const whole = subs.filter(t => english(t) && (WHOLE.test(t.title) || (!t.forced && !PART.test(t.title))))
+  if (cur && whole.includes(cur)) return null
+  return (whole.find(t => !DEAF.test(t.title)) ?? whole[0])?.index ?? null
+}
+
 // ---------------------------------------------------------------- who gets it marked
 // Makes the marks what they should be: one for everybody who was there once it was watched to the end, none for the others. Only marks
 // Up Next made are taken back (the 'watched' task remembers what it changed).

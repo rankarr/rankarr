@@ -36,7 +36,9 @@ export function jellyfin(base: string, key: string) {
       const i = list((await get(`/Items?userId=${user}&Ids=${id}&Fields=MediaSources,OriginalLanguage`))?.Items)[0]
       const made = text(i?.OriginalLanguage) ?? (text(i?.SeriesId) ? text(list((await get(`/Items?userId=${user}&Ids=${i!.SeriesId}&Fields=OriginalLanguage`))?.Items)[0]?.OriginalLanguage) : null)
       const m = list(i?.MediaSources)[0]
-      return { made, chosen: num(m?.DefaultAudioStreamIndex), tracks: list(m?.MediaStreams).filter(s => s.Type === 'Audio' && num(s.Index) !== null).map(s => ({ index: num(s.Index)!, language: text(s.Language) ?? '', title: text(s.Title) ?? '', channels: num(s.Channels) ?? 0 })) }
+      return { made, chosen: num(m?.DefaultAudioStreamIndex), subbed: num(m?.DefaultSubtitleStreamIndex),
+        subs: list(m?.MediaStreams).filter(s => s.Type === 'Subtitle' && num(s.Index) !== null).map(s => ({ index: num(s.Index)!, language: text(s.Language) ?? '', title: text(s.Title) ?? '', forced: s.IsForced === true })),
+        tracks: list(m?.MediaStreams).filter(s => s.Type === 'Audio' && num(s.Index) !== null).map(s => ({ index: num(s.Index)!, language: text(s.Language) ?? '', title: text(s.Title) ?? '', channels: num(s.Channels) ?? 0 })) }
     },
     async setPlayed(user: string, item: string, on: boolean) {
       await call('Jellyfin watched mark', `${base}/UserPlayedItems/${item}?userId=${user}`, { method: on ? 'POST' : 'DELETE', headers })
@@ -48,7 +50,7 @@ export function jellyfin(base: string, key: string) {
     async sessions() { return list(await get('/Sessions')) },
     // Says for the TV what it says itself when it starts: Jellyfin forgets that in its own restart, every night, though the TV stays connected.
     async listens(session: string) { await call('Jellyfin capabilities', `${base}/Sessions/Capabilities?id=${session}&playableMediaTypes=Audio,Video&supportsMediaControl=true`, { method: 'POST', headers }) },
-    async playNow(session: string, item: string, sound: number | null, ticks = 0) { await call('Jellyfin play', `${base}/Sessions/${session}/Playing?playCommand=PlayNow&itemIds=${item}${sound === null ? '' : `&audioStreamIndex=${sound}`}${ticks ? `&startPositionTicks=${ticks}` : ''}`, { method: 'POST', headers }) },
+    async playNow(session: string, item: string, sound: number | null, ticks = 0, words: number | null = null) { await call('Jellyfin play', `${base}/Sessions/${session}/Playing?playCommand=PlayNow&itemIds=${item}${sound === null ? '' : `&audioStreamIndex=${sound}`}${words === null ? '' : `&subtitleStreamIndex=${words}`}${ticks ? `&startPositionTicks=${ticks}` : ''}`, { method: 'POST', headers }) },
     async seek(session: string, ticks: number) { await call('Jellyfin jump', `${base}/Sessions/${session}/Playing/Seek?seekPositionTicks=${ticks}`, { method: 'POST', headers }) },
     async pause(session: string, on: boolean) { await call('Jellyfin pause', `${base}/Sessions/${session}/Playing/${on ? 'Pause' : 'Unpause'}`, { method: 'POST', headers }) },
     // Where the intro is, in ticks: from the Intro Skipper plugin, for most episodes.
@@ -57,6 +59,7 @@ export function jellyfin(base: string, key: string) {
       return from !== null && to !== null && to > from ? { from, to } : null
     },
     async setSound(session: string, index: number) { await call('Jellyfin sound', `${base}/Sessions/${session}/Command`, { method: 'POST', headers, body: JSON.stringify({ Name: 'SetAudioStreamIndex', Arguments: { Index: String(index) } }) }) },
+    async setWords(session: string, index: number) { await call('Jellyfin subtitles', `${base}/Sessions/${session}/Command`, { method: 'POST', headers, body: JSON.stringify({ Name: 'SetSubtitleStreamIndex', Arguments: { Index: String(index) } }) }) },
     async fullScreen(session: string) { await call('Jellyfin full screen', `${base}/Sessions/${session}/Command/ToggleFullscreen`, { method: 'POST', headers }) },
     async poster(item: string) {
       return Buffer.from(await (await call('Jellyfin poster', `${base}/Items/${item}/Images/Primary?maxWidth=500&format=Jpg`, { headers })).arrayBuffer())
