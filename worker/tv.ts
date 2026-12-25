@@ -29,9 +29,10 @@ export function tv(db: DB, jf: Jellyfin, write: Set<string>, log: (m: string) =>
     const id = (await jf.users()).find(u => u.name.toLowerCase() === TV_USER)?.id
     user = id ? { id, at: Date.now() } : null; return id
   }
-  // The TV itself: signed in as its own user. A browser that is signed in as the TV comes second.
+  // The TV itself: signed in as its own user. A browser that is signed in as the TV comes second. What Up Next does with its key to that
+  // user's marks shows up in Jellyfin as a session of the TV's user as well, on the device "Jellyfin Server" (seen 2026-12-25): that is no TV.
   async function screen() {
-    const s = (await jf.sessions()).filter(s => String(s.UserName).toLowerCase() === TV_USER && text(s.Id))
+    const s = (await jf.sessions()).filter(s => String(s.UserName).toLowerCase() === TV_USER && text(s.Id) && s.DeviceName !== 'Jellyfin Server')
     return s.sort((a, b) => Number(!!b.NowPlayingItem) - Number(!!a.NowPlayingItem) || Number(b.Client === 'Jellium Desktop') - Number(a.Client === 'Jellium Desktop') || String(b.LastActivityDate).localeCompare(String(a.LastActivityDate)))[0]
   }
   async function soundOf(u: string, item: string) {   // never a reason not to play
