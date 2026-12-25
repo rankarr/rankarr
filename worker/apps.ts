@@ -44,11 +44,11 @@ export function jellyfin(base: string, key: string) {
     async setPosition(user: string, item: string, ticks: number) {
       await call('Jellyfin position', `${base}/UserItems/${item}/UserData?userId=${user}`, { method: 'POST', headers, body: JSON.stringify({ PlaybackPositionTicks: ticks }) })
     },
-    // --- the TV. A start position with PlayNow is ignored by Jellium Desktop (tested 2026-12-24), so a resume is a jump after it has begun.
+    // --- the TV. Jellium Desktop begins at the start position or up to about 20 s before it, never after (tested 2026-12-25).
     async sessions() { return list(await get('/Sessions')) },
     // Says for the TV what it says itself when it starts: Jellyfin forgets that in its own restart, every night, though the TV stays connected.
     async listens(session: string) { await call('Jellyfin capabilities', `${base}/Sessions/Capabilities?id=${session}&playableMediaTypes=Audio,Video&supportsMediaControl=true`, { method: 'POST', headers }) },
-    async playNow(session: string, item: string, sound: number | null) { await call('Jellyfin play', `${base}/Sessions/${session}/Playing?playCommand=PlayNow&itemIds=${item}${sound === null ? '' : `&audioStreamIndex=${sound}`}`, { method: 'POST', headers }) },
+    async playNow(session: string, item: string, sound: number | null, ticks = 0) { await call('Jellyfin play', `${base}/Sessions/${session}/Playing?playCommand=PlayNow&itemIds=${item}${sound === null ? '' : `&audioStreamIndex=${sound}`}${ticks ? `&startPositionTicks=${ticks}` : ''}`, { method: 'POST', headers }) },
     async seek(session: string, ticks: number) { await call('Jellyfin jump', `${base}/Sessions/${session}/Playing/Seek?seekPositionTicks=${ticks}`, { method: 'POST', headers }) },
     async pause(session: string, on: boolean) { await call('Jellyfin pause', `${base}/Sessions/${session}/Playing/${on ? 'Pause' : 'Unpause'}`, { method: 'POST', headers }) },
     async setSound(session: string, index: number) { await call('Jellyfin sound', `${base}/Sessions/${session}/Command`, { method: 'POST', headers, body: JSON.stringify({ Name: 'SetAudioStreamIndex', Arguments: { Index: String(index) } }) }) },

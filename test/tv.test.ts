@@ -90,10 +90,18 @@ test('one episode runs into the next, and both are marked', async (t) => {
   assert.equal(has('connie'), '1000'); assert.equal(has('tv'), '1000'); assert.deepEqual([last().item, last().list, last().asked], ['i1e1', 'us', 0])
   await watch(1); assert.equal(has('connie'), '1100'); assert.equal(f.calls.filter(c => c.includes('Fullscreen')).length, 1)
 })
-test('stopped halfway: nobody is marked, and Play jumps back to there', async (t) => {
+test('stopped halfway: nobody is marked, and Play goes on from there', async (t) => {
   const { f, db, id, ask, has, watch, look } = await world(t); const s = id(3); votedIn(db, 'us', s)
   await ask('us', 'casey', s); await look(); await watch(0.5); assert.equal(has('casey'), '0000'); assert.equal(T.tvView(db, 'us', 'casey').next[s], 'S1 E1, from 12 min')
-  assert.equal((await ask('us', 'casey', s)).name, 'S1 E1'); await look(); assert.equal(f.tv.ticks, f.RUN / 2); assert.ok(f.tv.full)
+  f.tv.early = 16 * 1e7   // as the real one does
+  assert.equal((await ask('us', 'casey', s)).name, 'S1 E1'); await look(); assert.equal(f.tv.ticks, f.RUN / 2 - 16 * 1e7); assert.ok(f.tv.full)
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() + 6000 }); await look(); await look(); assert.ok(!f.calls.some(c => c.includes('Seek')))
+})
+test('a TV that begins at the start all the same: one jump to where they were', async (t) => {
+  const { f, db, id, ask, watch, look } = await world(t); const s = id(3); votedIn(db, 'us', s); const jumps = () => f.calls.filter(c => c.includes('Seek')).length
+  await ask('us', 'casey', s); await look(); await watch(0.5); f.tv.early = f.RUN; await ask('us', 'casey', s); await look(); await look(); assert.equal(jumps(), 0)
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() + 6000 }); await look(); assert.equal(jumps(), 1); assert.equal(f.tv.ticks, f.RUN / 2)
+  t.mock.timers.tick(6000); await look(); assert.equal(jumps(), 1)
 })
 test('who is not there: unticked for the evening, and taken back from exactly what was marked', async (t) => {
   const { f, db, id, ask, has, mark, watch, look, work, last } = await world(t); const s = id(3); votedIn(db, 'office', s); mark('alice', 'i1e1', 7 * MIN)

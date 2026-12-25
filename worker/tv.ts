@@ -130,7 +130,7 @@ export function tv(db: DB, jf: Jellyfin, write: Set<string>, log: (m: string) =>
     if (!/^\w[\w-]*$/.test(item)) throw new Error('odd item')
     if (cur) await close(u, cur)   // ended while nobody looked
     const want = resume ? null : await soundOf(u, item)   // going on: with what they had
-    await jf.playNow(String(s.Id), item, want)
+    await jf.playNow(String(s.Id), item, want, resume)
     track = want === null ? null : { item, index: want, until: Date.now() + START + 30_000 }
     run(db, "INSERT INTO plays (item, title, name, list, person, people, away, was, state, start, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'starting', ?, ?)",
       item, title, name, list, who, JSON.stringify(membersOf(db, list)), JSON.stringify(awayTonight(db, list)), JSON.stringify(had), resume, Date.now())
@@ -196,15 +196,14 @@ export function tv(db: DB, jf: Jellyfin, write: Set<string>, log: (m: string) =>
       if (p.state === 'starting') {
         run(db, "UPDATE plays SET state = 'on', at = ? WHERE id = ?", Date.now(), p.id)
         const id = String(s!.Id); log(`tv: began after ${((Date.now() - p.at) / 1000).toFixed(1)} s`)
-        // Both at once, straight away (owner). Full screen is a switch, so once only; the TV leaves it by itself at the end.
-        const r = await Promise.allSettled([jf.fullScreen(id), p.start ? jf.seek(id, p.start) : null])
-        for (const x of r) if (x.status === 'rejected') log(`tv: ${x.reason instanceof Error ? x.reason.message : x.reason}`)
+        // Straight away (owner). Full screen is a switch, so once only; the TV leaves it by itself at the end.
+        try { await jf.fullScreen(id) } catch (e) { log(`tv: ${e instanceof Error ? e.message : e}`) }
         at = { play: p.id, ticks: p.start, runtime: num(i!.RunTimeTicks) ?? 0, saved: Date.now(), jump: p.start ? Date.now() : 0 }
         return
       }
       follow(p, s!); await checkSound(s!)
-      // Not where it should be after a while: the jump came too early for the player. Once more, no oftener.
-      if (at!.jump && Date.now() - at!.jump > 12_000) { at!.jump = 0; if (at!.ticks < p.start - 20 * SECOND) { log('tv: jumps once more'); await jf.seek(String(s!.Id), p.start) } }
+      // The TV begins a little before where they were, which is fine. Much too early: it didn't take the start position, so a jump, once only.
+      if (at!.jump && Date.now() - at!.jump > 5_000) { at!.jump = 0; if (at!.ticks < p.start - 30 * SECOND) { log('tv: began too early, jumps'); await jf.seek(String(s!.Id), p.start) } }
       return
     }
     if (p?.state === 'starting' && !i) { if (Date.now() - p.at > START) await close(u, p); return }
