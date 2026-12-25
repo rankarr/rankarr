@@ -23,7 +23,7 @@ async function world(t: any, writes = 'stars,seen,requests,tv') {
   const jf = jellyfin(base, 'jk'); const sr = seerr(`${base}/api/v1`, 'sk'); const w = new Set(writes.split(','))
   const told: any[] = []; const make = () => tv(db, jf, w, m => log.push(m), 0, (who, m) => told.push({ who, ...m })); let lounge = make()
   await sync(db, dir, jf, sr); const id = (n: number) => one(db, 'SELECT id FROM titles WHERE tmdb = ?', n)!.id as number
-  const work = () => doTasks(db, jf, sr, w, () => {})
+  const work = () => doTasks(db, jf, sr, w, () => {}); const read = () => sync(db, dir, jf, sr)
   const others = () => answer(db, dir, sr, {} as any, () => {}, new Set())   // who answers the searches: not for them
   // As the web app does it: checked there, then asked of the worker.
   const ask = async (list: string, who: string, title: number, at = Date.now()) => {
@@ -49,7 +49,7 @@ async function world(t: any, writes = 'stars,seen,requests,tv') {
   const has = (who: string, series = 1) => [0, 1, 2, 3].map(n => f.played.get(`u-${who}/i${series}e${n}`)?.Played ? 1 : 0).join('')
   const mark = (who: string, item: string, ticks = 0) => f.played.set(`u-${who}/${item}`, { Played: !ticks, PlaybackPositionTicks: ticks })
   const watch = async (share: number, then: string | null = null) => { f.tv.ticks = f.RUN * share; await lounge.look(); f.show(then); await lounge.look(); await work() }
-  return { f, db, log, id, work, ask, browse, pause, skip, stop, has, mark, watch, look: () => lounge.look(), told, wait: () => lounge.wait(), again: () => { lounge = make() }, last: () => one<T.Play>(db, 'SELECT * FROM plays ORDER BY id DESC LIMIT 1')! }
+  return { f, db, log, id, work, read, ask, browse, pause, skip, stop, has, mark, watch, look: () => lounge.look(), told, wait: () => lounge.wait(), again: () => { lounge = make() }, last: () => one<T.Play>(db, 'SELECT * FROM plays ORDER BY id DESC LIMIT 1')! }
 }
 const votedIn = (db: any, list: string, title: number) => { run(db, "INSERT INTO queue VALUES (?, 'western', 0, ?, ?)", list, title, Date.now()); run(db, "INSERT INTO history (list, title, what, detail, at) VALUES (?, ?, 'voted in', '{}', ?)", list, title, Date.now()) }
 
@@ -188,6 +188,21 @@ test('a film: from the beginning, or on where the same group stopped', async (t)
   const { f, db, id, ask, mark, watch, look } = await world(t); const o = id(1); mark('tv', 'i0', 30 * MIN); run(db, "INSERT INTO tonight VALUES ('us', ?, ?)", o, Date.now())
   await ask('us', 'casey', o); assert.ok(!f.played.get('u-tv/i0')!.PlaybackPositionTicks); await look(); assert.equal(f.tv.ticks, 0); await watch(0.4)
   await ask('us', 'casey', o); await look(); assert.ok(f.tv.ticks > 0); await watch(1); assert.ok(f.played.get('u-casey/i0')!.Played); assert.ok(!f.played.has('u-alice/i0'))
+})
+test('a film watched to the end: no longer tonight\'s, and seen as soon as that is read; chosen again it stays', async (t) => {
+  const { f, db, id, ask, work, read, look, watch, last } = await world(t); const o = id(1); const tonight = () => one(db, "SELECT title FROM tonight WHERE list = 'us'")?.title
+  const choose = () => run(db, "INSERT OR REPLACE INTO tonight VALUES ('us', ?, ?)", o, Date.now()); choose(); run(db, "INSERT INTO tonight VALUES ('office', ?, ?)", o, Date.now())
+  await ask('us', 'casey', o); await look(); await watch(0.5); assert.equal(tonight(), o)   // stopped halfway: still tonight's
+  await ask('us', 'casey', o); await look(); f.tv.ticks = f.RUN * 0.95; await look(); f.show(null); await look()
+  assert.equal(tonight(), undefined); assert.equal(T.tvView(db, 'us', 'casey').done!.title, o); assert.ok(one(db, "SELECT 1 FROM tonight WHERE list = 'office'"))   // who wasn't there is still to be said; another group's stays
+  assert.equal(await work(), true); assert.equal(await work(), false); await read()   // true: the worker reads at once
+  assert.deepEqual(all(db, 'SELECT person FROM seen WHERE title = ? ORDER BY person', o).map(r => r.person), ['casey', 'connie'])
+  T.setHere(db, 'casey', last().id, 'connie', false); assert.equal(await work(), true); await read(); assert.equal(one(db, 'SELECT COUNT(*) n FROM seen WHERE title = ?', o)!.n, 1)
+  await new Promise(r => setTimeout(r, 5)); choose(); await look(); assert.equal(tonight(), o)   // the worker goes over what was watched today again and again
+})
+test('a series chosen for tonight stays after an episode', async (t) => {
+  const { db, id, ask, look, watch } = await world(t); const s = id(3); run(db, "INSERT INTO tonight VALUES ('us', ?, ?)", s, Date.now())
+  await ask('us', 'casey', s); await look(); await watch(1); assert.equal(one(db, "SELECT title FROM tonight WHERE list = 'us'")?.title, s)
 })
 test('played by hand: marks nobody until somebody says who it was', async (t) => {
   const { f, db, id, has, watch, look, work, ask, last } = await world(t); const s = id(3); votedIn(db, 'office', s); run(db, "UPDATE lists SET owner = 'connie' WHERE id = 'office'"); await look()

@@ -129,6 +129,8 @@ export function settle(db: DB, id: number) {
       if (h.state === 'waiting') run(db, "UPDATE tasks SET state = 'dropped' WHERE id = ?", h.id)
       else run(db, "INSERT INTO tasks (kind, person, title, ref, at) VALUES ('unwatched', ?, ?, ?, ?)", h.person, p.title, h.id, Date.now())
     }
+    // Watched, so no longer tonight's film (found by the owner, 2026-12-25). Chosen again since: that one stays. A series is on for longer than one episode.
+    if (p.state === 'done' && !p.asked && p.list) run(db, "DELETE FROM tonight WHERE list = ? AND title = ? AND at <= ? AND title IN (SELECT id FROM titles WHERE kind = 'film')", p.list, p.title, p.at)
   })
 }
 // "Not there": for this one and what follows it tonight. Anybody on the list may say so, for anybody.

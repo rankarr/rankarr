@@ -27,13 +27,14 @@ let syncError: string | null = null
 let stop = false
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms))
 
-let reading = false; let readNow = () => {}
+let reading = false; let readNow = () => {}; let again = false
+const readAgain = () => { if (reading) again = true; else readNow() }   // the read that is going on may have been there already
 async function syncLoop() {
   while (!stop) {
-    reading = true
+    reading = true; again = false
     try { const r = await sync(db, dir, jf, sr); syncError = null; moveOn(db); log(`read: ${r.onDisk} titles on disk, ${r.stars} stars, ${r.missingPosters} posters missing, ${r.seconds} s`) }
     catch (e) { syncError = e instanceof Error ? e.message : String(e); log(`reading failed: ${syncError}`) }
-    reading = false
+    reading = false; if (again && !syncError) continue
     await Promise.race([sleep(syncError ? Math.min(every, 60_000) : every), new Promise<void>((r) => { readNow = r })])
   }
 }
@@ -81,7 +82,7 @@ async function tvLoop() {
 async function taskLoop() {
   while (!stop) {
     answers(); plays()
-    try { await doTasks(db, jf, sr, write, log) } catch (e) { log(`tasks: ${e instanceof Error ? e.message : e}`) }
+    try { if (await doTasks(db, jf, sr, write, log)) readAgain() } catch (e) { log(`tasks: ${e instanceof Error ? e.message : e}`) }
     await sleep(2000)
   }
 }

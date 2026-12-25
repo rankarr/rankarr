@@ -65,4 +65,11 @@ await fetch('http://127.0.0.1:8091/tv?play=')
 // Put forward, by anybody, without a favourite.
 const group = connie.getByRole('group', { name: 'Put forward for' }).getByRole('button').first(); await group.click(); await connie.locator('[aria-label="Put forward for"] [aria-pressed="true"]').waitFor(); await wide(connie); await shot(connie, 'tv-9-forward')
 assert.equal((await api(connie, 'library')).find(t => t.id === other.id).star, other.stars.includes('Connie')); assert.ok((await api(connie, `forward?title=${other.id}`))[0].mine)
+// Tonight's film, watched to the end: off the page and seen within seconds, not at the next read. Who wasn't there can still be unticked.
+const film = (await api(casey, 'list/us')).films.flatMap(f => f.top).find(c => c.onDisk && !c.seenBy.length); assert.ok(film)
+await api(casey, 'list/us', { do: 'choose', title: film.id }); await casey.goto(`${base}/?list=us`); await casey.getByRole('button', { name: /^Tonight's film/ }).click(); const pick = casey.locator('.tonight', { hasText: film.name })
+await pick.getByRole('button', { name: 'Play on TV' }).click(); await pick.getByText('On the TV now').waitFor(); await fetch('http://127.0.0.1:8091/tv?at=1320&speed=1'); await casey.waitForTimeout(4500); await fetch('http://127.0.0.1:8091/tv?play=')
+await pick.waitFor({ state: 'detached' }); await casey.getByRole('region', { name: 'On the TV' }).getByText('Marked as watched').waitFor()
+for (const end = Date.now() + 8000; ;) { if ((await api(casey, 'library')).find(t => t.id === film.id).seenBy.length === 2) break; assert.ok(Date.now() < end, 'not seen yet'); await casey.waitForTimeout(500) }
+await casey.locator('li.film', { hasText: film.name }).waitFor({ state: 'detached' }); await wide(casey); await shot(casey, 'tv-10-watched')
 assert.deepEqual(problems, []); await browser.close(); console.log('tv: fine')

@@ -9,7 +9,9 @@ export const REQUESTS = 20   // "Get it now", per person in a day
 const NEEDS: Record<string, string> = { star: 'stars', unstar: 'stars', seen: 'seen', unseen: 'seen', request: 'requests', watched: 'seen', unwatched: 'seen' }   // watched: one episode or film from the TV, ref is the play
 class No extends Error {}   // an answer, not a fault: trying again won't help
 
+// True: the TV's marks went to Jellyfin or came off it. Up Next itself only knows them once it has read them there.
 export async function doTasks(db: DB, jf: Jellyfin, sr: Seerr, write: Set<string>, log: (m: string) => void) {
+  let marks = false
   for (const t of all(db, "SELECT * FROM tasks WHERE state = 'waiting' ORDER BY id LIMIT 100")) {
     const wait = t.tries ? 2 ** t.tries * 15_000 : 0
     if (t.finished && Date.now() < t.finished + wait) continue
@@ -43,7 +45,7 @@ export async function doTasks(db: DB, jf: Jellyfin, sr: Seerr, write: Set<string
         if (!user) throw new Error(`${who} is not in Jellyfin`)
         result = t.kind === 'seen' ? await seen(jf, user, title) : t.kind === 'watched' ? await watched(db, jf, user, t.ref) : await unseen(db, jf, user, t)
       }
-      log(line); end('done', result)
+      log(line); end('done', result); if (t.kind === 'watched' || t.kind === 'unwatched') marks = true
     } catch (e) {
       const error = e instanceof Error ? e.message : String(e)
       if (e instanceof No) { log(`refused: ${line}: ${error}`); end('refused', { error }); continue }
@@ -51,6 +53,7 @@ export async function doTasks(db: DB, jf: Jellyfin, sr: Seerr, write: Set<string
       end(t.tries + 1 >= TRIES ? 'failed' : 'waiting', { error })
     }
   }
+  return marks
 }
 // Marks what isn't marked yet and remembers exactly that, with the place in a half-watched one, for undo.
 async function seen(jf: Jellyfin, user: string, title: Record<string, any>) {
