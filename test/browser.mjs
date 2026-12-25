@@ -6,7 +6,7 @@ import assert from 'node:assert/strict'
 import { chromium, devices } from 'playwright'
 const [base, shots, adminAt] = process.argv.slice(2)
 const browser = await chromium.launch({ channel: 'chromium' })   // the full one: the cut-down default refuses notifications
-const pushAt = 'http://172.31.99.2:8092'   // as the worker sees it (PUSH_DEMO in demo-up.sh)
+const pushAt = process.env.PUSH_AT ?? 'http://172.31.99.2:8092'   // as the worker sees it (PUSH_DEMO in demo-up.sh)
 const phone = await (await fetch(`${pushAt}/phone`)).json()
 const reached = async who => (await (await fetch(`${pushAt}/sent`)).json()).filter(s => s.to === who).map(s => s.message)
 const problems = []
@@ -95,7 +95,7 @@ step('seasons: a deck for each, no empty ones, a no that nobody else notices', a
   for (let i = 0; i < 7; i++) { const was = await top.innerText(); await p.getByRole('button', { name: 'Leave' }).click(); await p.waitForFunction(w => document.querySelector('article:not(.under) h1')?.textContent !== w, was) }
   // whoever is quicker than the answer about what is left doesn't get the card back that they have just answered
   let slow = 0; await p.route(u => u.pathname === '/api/season', async (r) => { if (r.request().method() !== 'GET' || slow++) return r.continue(); const got = await r.fetch(); await new Promise(x => setTimeout(x, 1500)); await r.fulfill({ response: got }) })
-  { const was = await top.innerText(); assert.equal(was, 'The Quiet Exorcist'); await p.getByRole('button', { name: 'Leave' }).click() }
+  { const was = await top.innerText(); assert.equal(was, 'The Quiet Exorcist'); const asking = p.waitForRequest(r => r.method() === 'GET' && new URL(r.url()).pathname === '/api/season'); await p.getByRole('button', { name: 'Leave' }).click(); await asking }   // it only asks once this one is saved
   await p.getByRole('heading', { name: '10 done!' }).waitFor(); await p.getByRole('button', { name: '2 more' }).click(); await top.getByText('Tram Line Nine').waitFor(); await p.getByRole('button', { name: 'Leave' }).click(); const back = p.locator('article:not(.under)', { hasText: 'Returning: Pocket Planet 3 Season 2' }); await back.waitFor(); await p.waitForTimeout(2000); assert.equal(slow > 0, true); await back.waitFor(); await p.unrouteAll({ behavior: 'ignoreErrors' }); await p.getByRole('button', { name: 'Leave' }).click()
   await p.getByText(`You have been through ${names[q]} ${now.getFullYear()}.`).waitFor(); await shot(p, 'season-done')
   const nextYear = await p.getByLabel('Year').locator('option').allInnerTexts(); assert.equal(nextYear.includes(String(now.getFullYear() + 1)), q === 3); assert.ok(nextYear.includes('1990'))
@@ -327,7 +327,7 @@ await step('seen by everybody: it leaves the vote', async () => {
   const ask = w.locator('[data-ask]'); const now = ask.locator('h3'); await now.waitFor(); const what = await now.innerText()
   const change = t => casey.waitForFunction(x => document.querySelector('[data-ask] h3')?.textContent !== x, t)
   await ask.getByRole('button', { name: 'Not now' }).click(); await casey.getByText(`${what}: not before`).waitFor(); await change(what)
-  await casey.locator('.toast').getByRole('button', { name: 'Undo' }).click(); await ask.getByText(what).waitFor()
+  await casey.locator('.toast').getByRole('button', { name: 'Undo' }).click(); await casey.getByText(`Undone: ${what}`).waitFor(); await ask.getByText(what).waitFor()   // Undo's own message comes last, and would replace the next one
   await ask.getByRole('button', { name: 'Seen it' }).click(); await casey.getByText(`${what}: watched. It stays`).waitFor()
   for (let n = 0; await now.innerText() !== what; n++) { const t = await now.innerText(); await ask.getByRole('button', { name: 'Recommend' }).click(); await change(t); assert.ok(n < 5) }
   await ask.scrollIntoViewIfNeeded(); await shot(casey, 'propose-seen'); await ask.getByRole('button', { name: 'Done with it' }).click()

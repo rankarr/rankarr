@@ -1,0 +1,43 @@
+#!/bin/bash
+# Builds Up Next (type checks and unit tests are part of the build), then clicks through it in a browser: browser.mjs and
+# browser-tv.mjs at the same time, each with a made-up house of its own.
+# test/all.sh OUTDIR [STORY...]   STORY: browser.mjs or browser-tv.mjs, twice to see if one fails now and then; without: both once.
+# (OUTDIR: logs and screenshots; the run before stays in OUTDIR.before). Exit 0: everything passed.
+set -uo pipefail
+cd "$(dirname "$0")/.."
+out=$(realpath "${1:?a folder for logs and screenshots}"); shift; [ $# -gt 0 ] || set -- browser.mjs browser-tv.mjs; pw=1.66.1
+node=$(sed -n 's/^FROM \(node:[^ ]*\) AS build$/\1/p' Dockerfile)   # the version Renovate keeps
+rm -rf "$out.before"; [ ! -e "$out" ] || mv "$out" "$out.before"; mkdir -p "$out/npm"
+
+docker build --pull --progress plain -t upnext:test . > "$out/build.log" 2>&1 || { tail -40 "$out/build.log"; echo "FAILED: the build (type checks and unit tests are in it)"; exit 1; }
+grep -E "ℹ (tests|pass|fail) " "$out/build.log" | sed 's/^#[0-9]* [0-9.]* //' | paste -sd' '
+# Playwright's own code: its image has the browsers only.
+docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -v "$out/npm":/t -w /t "$node" \
+  npm install --ignore-scripts --no-audit --no-fund --silent "playwright@$pw" > "$out/npm.log" 2>&1 || { tail "$out/npm.log"; echo "FAILED: fetching playwright"; exit 1; }
+
+story() { # test file, DEMO ("", 2, 3...)
+  local u=upnext$2 name=${1%.mjs}$2 data; data=$(mktemp -d); chmod 777 "$data"
+  local all=("$u-demo" "$u-web" "$u-work" "$u-adm")
+  docker rm -f "${all[@]}" >/dev/null 2>&1
+  mkdir -p "$out/$name"
+  {
+    DEMO=$2 ORIGIN=http://localhost:8090 ADMIN_ORIGIN=http://localhost:8093 test/demo-up.sh "$data" &&
+    { for _ in $(seq 60); do docker logs "$u-work" 2>&1 | grep -q "read:" && break; sleep 0.5; done; true; } &&
+    # The TV story starts with everybody's email there; browser.mjs fills them in itself, on the admin page.
+    { [ "$1" != browser-tv.mjs ] || docker exec "$u-adm" node -e "import('/app/lib/db.ts').then(({ open, run }) => run(open('/data'), \"UPDATE people SET email = id || '@example.com' WHERE email IS NULL\"))"; } &&
+    docker run --rm --ipc host --user "$(id -u):$(id -g)" -e HOME=/tmp -e "PUSH_AT=http://172.31.$((100 - ${2:-1})).2:8092" --network "container:$u-demo" \
+      -v "$out/npm/node_modules":/t/node_modules:ro -v "$PWD/test/$1":/t/$1:ro -v "$out/$name":/shots -w /t \
+      "mcr.microsoft.com/playwright:v$pw-noble" node "$1" http://localhost:8090 /shots http://localhost:8093
+  } > "$out/$name.log" 2>&1
+  local r=$?
+  if [ $r -ne 0 ]; then
+    for c in "${all[@]}"; do docker logs "$c" > "$out/$name-$c.log" 2>&1; done
+    echo "FAILED: $1"; tail -25 "$out/$name.log"
+  else echo "passed: $1, $(find "$out/$name" -name '*.png' | wc -l) screenshots"; fi
+  docker rm -f "${all[@]}" >/dev/null 2>&1
+  return $r
+}
+n=""; jobs=(); bad=0
+for t in "$@"; do story "$t" "$n" & jobs+=($!); n=$((${n:-1} + 1)); done
+for j in "${jobs[@]}"; do wait "$j" || bad=1; done
+exit $bad
