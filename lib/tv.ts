@@ -1,0 +1,127 @@
+// The lounge TV: who may play what there, whose evening it is, and who gets it marked as watched (README "Who is watching").
+// Only the database; the worker does what is decided here (worker/tv.ts).
+import { all, one, run, tx, type DB } from './db.ts'
+import { decides, membersOf, person, Refused } from './lists.ts'
+
+const DAY = 86_400_000
+export const EVENING = 4 * 3_600_000   // who isn't there stays so for what the same list plays next, this long
+export interface Play { id: number, item: string, title: number, name: string, list: string | null, person: string | null, people: string, away: string, was: string, state: 'starting' | 'on' | 'done' | 'part' | 'failed', start: number, ticks: number, paused: number, asked: number, back: number, at: number, ended: number | null }
+export const names = (json: string) => JSON.parse(json) as string[]
+export const playing = (db: DB) => one<Play>(db, "SELECT * FROM plays WHERE state IN ('starting', 'on') ORDER BY id DESC LIMIT 1")
+const alone = (db: DB, list: string) => membersOf(db, list).length === 1
+const listName = (db: DB, list: string) => (one(db, 'SELECT name FROM lists WHERE id = ?', list)?.name ?? list) as string
+
+// ---------------------------------------------------------------- whose place in a series the TV keeps
+// A list is on a series while it is anywhere in its queue, or chosen for tonight (a hate watch).
+export const isOn = (db: DB, list: string, title: number) => !!one(db, 'SELECT 1 FROM queue WHERE list = :l AND title = :t UNION SELECT 1 FROM tonight WHERE list = :l AND title = :t', { l: list, t: title })
+// The decision it began with. Voted in: from the first episode. Set by hand: `from` was partway already, so it goes on where they are.
+export function runOf(db: DB, list: string, title: number): { run: string, from: string | null } {
+  const h = one(db, "SELECT id, what, detail FROM history WHERE list = ? AND title = ? AND what IN ('voted in', 'current', 'hate watch') ORDER BY id DESC LIMIT 1", list, title)
+  if (h?.what === 'hate watch') return { run: 'hate', from: null }
+  return { run: String(h?.id ?? 0), from: h?.what === 'current' ? JSON.parse(h.detail).by ?? null : null }
+}
+export interface Run { title: number, list: string, run: string, saved: string | null, next: string | null }
+export const tvRun = (db: DB, title: number) => one<Run>(db, 'SELECT * FROM tv_runs WHERE title = ?', title)
+// May this list have the TV's marks for that series? Not while another group is on it; somebody's own list gives way to a group.
+export function mayHave(db: DB, list: string, title: number) {
+  const r = tvRun(db, title)
+  return !r || r.list === list || r.saved !== null || !isOn(db, r.list, title) || (alone(db, r.list) && !alone(db, list) && playing(db)?.title !== title)
+}
+// What the groups are on now and the TV isn't ready for yet. Somebody's own list gets there when they press Play.
+export const toPrepare = (db: DB) => all<{ list: string, title: number }>(db, `SELECT q.list, q.title FROM queue q JOIN titles t ON t.id = q.title WHERE q.slot = 0 AND t.on_disk = 1
+  UNION SELECT o.list, o.title FROM tonight o JOIN titles t ON t.id = o.title WHERE t.kind = 'series' AND t.on_disk = 1`)
+  .filter(a => !alone(db, a.list) && !isReady(db, a.list, a.title) && mayHave(db, a.list, a.title))
+export function isReady(db: DB, list: string, title: number) { const r = tvRun(db, title); return !!r && r.list === list && r.saved === null && r.run === runOf(db, list, title).run }
+
+// ---------------------------------------------------------------- Play on TV
+// Anybody on the list may press it, for the series it is on or for tonight's choice. Checked by the web app and once more by the worker.
+export function mayPlay(db: DB, list: string, who: string, title: number) {
+  if (!membersOf(db, list).includes(who)) throw new Refused('You are not in this group.', 403)
+  const t = one(db, 'SELECT id, kind, name, on_disk, jellyfin FROM titles WHERE id = ?', title)
+  if (!t || !one(db, 'SELECT 1 FROM queue WHERE list = :l AND title = :t AND slot = 0 UNION SELECT 1 FROM tonight WHERE list = :l AND title = :t', { l: list, t: title })) throw new Refused('That is not on now. Look again.', 409)
+  if (!t.on_disk || !t.jellyfin) throw new Refused(`${t.name} is not downloaded yet.`, 409)
+  if (t.kind === 'series' && !mayHave(db, list, title)) throw new Refused(`${listName(db, tvRun(db, title)!.list)} is watching ${t.name} on the TV. They finish it or drop it first.`, 409)
+  return t as { id: number, kind: 'film' | 'series', name: string, jellyfin: string }
+}
+export function awayTonight(db: DB, list: string, now = Date.now()) {
+  const p = one<Play>(db, "SELECT * FROM plays WHERE list = ? AND state <> 'failed' AND COALESCE(ended, at) > ? ORDER BY id DESC LIMIT 1", list, now - EVENING)
+  return p ? names(p.away) : []
+}
+
+// ---------------------------------------------------------------- who gets it marked
+// Makes the marks what they should be: one for everybody who was there once it was watched to the end, none for the others. Only marks
+// Up Next made are taken back (the 'watched' task remembers what it changed).
+export function settle(db: DB, id: number) {
+  tx(db, () => {
+    const p = one<Play>(db, 'SELECT * FROM plays WHERE id = ?', id)
+    if (!p || !p.title) return
+    const away = names(p.away); const want = p.state === 'done' && !p.asked ? names(p.people).filter(w => !away.includes(w)) : []
+    const has = all<{ id: number, person: string, state: string }>(db, `SELECT k.id, k.person, k.state FROM tasks k WHERE k.kind = 'watched' AND k.ref = ? AND k.state <> 'dropped'
+      AND NOT EXISTS (SELECT 1 FROM tasks u WHERE u.kind = 'unwatched' AND u.ref = k.id)`, id)
+    for (const who of want) if (!has.some(h => h.person === who)) run(db, "INSERT INTO tasks (kind, person, title, ref, at) VALUES ('watched', ?, ?, ?, ?)", who, p.title, id, Date.now())
+    for (const h of has) if (!want.includes(h.person)) {
+      if (h.state === 'waiting') run(db, "UPDATE tasks SET state = 'dropped' WHERE id = ?", h.id)
+      else run(db, "INSERT INTO tasks (kind, person, title, ref, at) VALUES ('unwatched', ?, ?, ?, ?)", h.person, p.title, h.id, Date.now())
+    }
+  })
+}
+// "Not there": for this one and what follows it tonight. Anybody on the list may say so, for anybody.
+export function setHere(db: DB, who: string, id: number, whom: string, here: boolean) {
+  tx(db, () => {
+    const p = one<Play>(db, 'SELECT * FROM plays WHERE id = ? AND at > ?', id, Date.now() - DAY)
+    if (!p || !p.list || !membersOf(db, p.list).includes(who) || !names(p.people).includes(whom)) throw new Refused('That has changed. Look again.', 409)
+    // The next episode may have begun since the page was drawn.
+    for (const q of all<Play>(db, 'SELECT * FROM plays WHERE list = ? AND id >= ? AND at > ?', p.list, id, Date.now() - DAY)) {
+      const away = names(q.away).filter(x => x !== whom)
+      run(db, 'UPDATE plays SET away = ? WHERE id = ?', JSON.stringify(here ? away : [...away, whom]), q.id); settle(db, q.id)
+    }
+  })
+}
+
+// ---------------------------------------------------------------- played on the TV, but not from Up Next
+// It marks nobody until the owner of the group that is on it, or the house's owner, says who watched it.
+const admin = (db: DB, who: string) => person(db, who)?.admin === 1
+const groupsOn = (db: DB, title: number) => all(db, 'SELECT list FROM queue WHERE title = :t AND slot = 0 UNION SELECT list FROM tonight WHERE title = :t', { t: title }).map(r => r.list as string)
+const mayAnswer = (db: DB, who: string, title: number) => admin(db, who) || groupsOn(db, title).some(l => decides(db, l, who))
+const mayName = (db: DB, who: string) => all(db, 'SELECT id, name FROM people ORDER BY sort').map(p => ({ id: p.id as string, name: p.name as string }))
+  .filter(p => admin(db, who) || all(db, 'SELECT id FROM lists').some(l => decides(db, l.id, who) && membersOf(db, l.id).includes(p.id)))
+export function checks(db: DB, who: string) {
+  const open = all<Play & { called: string | null }>(db, "SELECT p.*, t.name AS called FROM plays p LEFT JOIN titles t ON t.id = p.title WHERE p.asked = 1 AND p.state IN ('on', 'done', 'part') ORDER BY p.id")
+  return [...new Set(open.map(p => p.title))].filter(t => mayAnswer(db, who, t)).map((t) => {
+    const l = open.filter(p => p.title === t); const on = groupsOn(db, t).filter(x => tvRun(db, t)?.list === x || !tvRun(db, t))[0]
+    return { title: t, called: l[0]!.called ?? 'Something new', at: l[0]!.at, on: l.some(p => p.state === 'on'), plays: l.map(p => ({ id: p.id, name: p.name, done: p.state === 'done' })),
+      people: mayName(db, who).map(p => ({ ...p, likely: !!on && membersOf(db, on).includes(p.id) })) }
+  })
+}
+// Nobody named: it was an accident, and the TV's own marks go back to how they were. That happens too when it wasn't the group
+// whose series it is, so that their place stays right.
+export function answerCheck(db: DB, who: string, ids: number[], people: string[]) {
+  tx(db, () => {
+    const l = ids.map(id => one<Play>(db, "SELECT * FROM plays WHERE id = ? AND asked = 1 AND state IN ('on', 'done', 'part')", id))
+    if (!l.length || !l.every(p => p && p.title === l[0]!.title && mayAnswer(db, who, p.title))) throw new Refused('Somebody has answered that already. Look again.', 409)
+    const may = mayName(db, who).map(p => p.id); if (!people.every(p => may.includes(p))) throw new Refused('Unknown person.', 404)
+    const title = l[0]!.title
+    const theirs = groupsOn(db, title).find(g => mayHave(db, g, title) && people.every(p => membersOf(db, g).includes(p)) && people.length >= Math.min(2, membersOf(db, g).length)) ?? null
+    for (const p of l) {
+      const all = theirs ? membersOf(db, theirs) : people   // the others of the group weren't there
+      run(db, 'UPDATE plays SET asked = 0, list = ?, person = ?, people = ?, away = ?, back = ? WHERE id = ?', theirs, who, JSON.stringify(all), JSON.stringify(all.filter(x => !people.includes(x))), Number(!theirs && p!.state !== 'on'), p!.id)
+      settle(db, p!.id)
+    }
+  })
+}
+
+// ---------------------------------------------------------------- what the Vote page shows
+export function tvView(db: DB, list: string, who: string) {
+  const name = new Map(all(db, 'SELECT id, name FROM people').map(p => [p.id as string, p.name as string])); const now = Date.now()
+  const show = (p: Play) => ({ id: p.id, title: p.title, name: p.name, state: p.state, paused: !!p.paused, resumed: p.start > 0, people: names(p.people).map(w => ({ id: w, name: name.get(w) ?? w, here: !names(p.away).includes(w) })) })
+  const on = playing(db); const mine = on?.list === list
+  const last = one<Play>(db, 'SELECT * FROM plays WHERE list = ? AND at > ? ORDER BY id DESC LIMIT 1', list, now - DAY)
+  const done = one<Play>(db, "SELECT * FROM plays WHERE list = ? AND state = 'done' AND ended > ? ORDER BY id DESC LIMIT 1", list, now - DAY / 2)
+  return {
+    on: on && mine ? show(on) : null, busy: !!on && !mine,   // what other people watch is theirs
+    failed: last?.state === 'failed' && now - (last.ended ?? 0) < 120_000 ? last.title : null,
+    done: done ? show(done) : null,
+    next: Object.fromEntries(all(db, 'SELECT title, next FROM tv_runs WHERE list = ? AND saved IS NULL AND next IS NOT NULL', list).map(r => [r.title, r.next as string])) as Record<number, string>,
+    checks: checks(db, who),
+  }
+}

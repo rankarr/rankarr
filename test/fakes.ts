@@ -8,15 +8,28 @@ export function fakes(made: Made[], notOnDisk: Made[], people: string[]) {
   const played = new Map<string, { Played: boolean, PlaybackPositionTicks: number }>()   // "user/item"
   const stars = new Map<string, Made[]>(people.map(p => [p, []]))
   const items = made.map((m, i) => ({ m, id: `i${i}` }))
-  const eps = () => items.flatMap(({ m, id }) => Array.from({ length: m.episodes ?? 0 }, (_, n) => ({ Id: `${id}e${n}`, Type: 'Episode', SeriesId: id, ParentIndexNumber: 1 + Math.floor(n / 12) }))
-    .concat(m.episodes ? [{ Id: `${id}special`, Type: 'Episode', SeriesId: id, ParentIndexNumber: 0 }] : []))
+  const eps = () => items.flatMap(({ m, id }) => Array.from({ length: m.episodes ?? 0 }, (_, n) => ({ Id: `${id}e${n}`, Type: 'Episode', SeriesId: id, ParentIndexNumber: 1 + Math.floor(n / 12), IndexNumber: 1 + n % 12 }))
+    .concat(m.episodes ? [{ Id: `${id}special`, Type: 'Episode', SeriesId: id, ParentIndexNumber: 0, IndexNumber: 1 }] : []))
   const calls: string[] = []; const requests: { by: string, tmdb: number, seasons?: number[] }[] = []; const seasons = new Map<string, Aired[]>(); let may = ['casey', 'connie']
   let down = false
+  // The TV: Jellium Desktop signed in as `user`. speed: how much faster than real time it plays; 0 (tests): a test moves it.
+  const tv = { on: true, hears: true, connected: true, user: 'tv', item: null as string | null, ticks: 0, since: 0, speed: 0, paused: false, full: false, slow: 0, ready: 0 }; const RUN = 144e8
+  const where = () => tv.ticks + (tv.item && !tv.paused ? (Date.now() - tv.since) * 1e4 * tv.speed : 0)
+  const show = (id: string | null, ticks = 0) => {   // what plays now ends, and Jellyfin writes down how far it was
+    if (tv.item) { const p = where() / RUN; const u = `u-${tv.user}`; played.set(`${u}/${tv.item}`, p >= 0.9 ? { Played: true, PlaybackPositionTicks: 0 } : { Played: data(u, tv.item).Played, PlaybackPositionTicks: p < 0.05 ? 0 : where() }) }
+    if (!id) tv.full = false; Object.assign(tv, { item: id, ticks, since: Date.now(), paused: false })
+  }
+  const playing = () => {
+    if (!tv.item || Date.now() < tv.ready) return null
+    if (tv.speed && where() >= RUN) { const l = eps(); const n = l.findIndex(e => e.Id === tv.item); const next = l[n + 1]; show(n >= 0 && next?.SeriesId === l[n]!.SeriesId && next.ParentIndexNumber ? next.Id : null) }
+    return tv.item && { ...(eps().find(e => e.Id === tv.item) ?? { Type: 'Movie' }), Id: tv.item, RunTimeTicks: RUN }
+  }
   const data = (u: string, i: string) => played.get(`${u}/${i}`) ?? { Played: false, PlaybackPositionTicks: 0 }
   const server = createServer(async (req, res) => {
     let raw = ''; for await (const c of req) raw += c
     const url = new URL(req.url!, 'http://x'); const q = url.searchParams; const p = url.pathname
     const send = (v: unknown, code = 200) => res.writeHead(code, { 'Content-Type': 'application/json' }).end(v === undefined ? '' : JSON.stringify(v))
+    if (p === '/tv') { show(q.get('play') || null); return send({}) }   // the TV's own remote control
     if (down) return send({}, 503)
     if (p === '/anilist') {
       const v = JSON.parse(raw).variables; const l = seasons.get(`${v.y} ${v.s}`) ?? []
@@ -47,7 +60,14 @@ export function fakes(made: Made[], notOnDisk: Made[], people: string[]) {
     }
     if (req.headers.authorization !== 'MediaBrowser Token="jk"') return send({}, 401)
     let m
-    if (p === '/Users') return send(['seerr-admin', ...people].map(n => ({ Name: n, Id: `u-${n}` })))
+    if (p === '/Users') return send(['seerr-admin', 'tv', ...people].map(n => ({ Name: n, Id: `u-${n}` })))
+    if (p === '/Sessions') { const i = playing(); return send([{ Id: 'web', UserName: 'casey', Client: 'Jellyfin Web', SupportsRemoteControl: true }, ...(tv.on ? [{ Id: 'lounge', UserName: tv.user, Client: 'Jellium Desktop', SupportsRemoteControl: tv.hears, NowPlayingItem: i ?? undefined, PlayState: { PositionTicks: Math.round(where()), IsPaused: tv.paused } }] : [])]) }
+    if (p === '/Sessions/Capabilities') { if (q.get('id') !== 'lounge') return send({}, 404); tv.hears = tv.connected && q.get('supportsMediaControl') === 'true'; res.writeHead(204).end(); return }
+    if ((m = p.match(/^\/Sessions\/lounge\/(.+)$/))) {
+      if (m[1] === 'Playing') { show(q.get('itemIds')); tv.ready = Date.now() + tv.slow } else if (m[1] === 'Playing/Seek') Object.assign(tv, { ticks: Number(q.get('seekPositionTicks')), since: Date.now() })
+      else if (m[1] === 'Command/ToggleFullscreen') tv.full = !tv.full; else return send({}, 404)
+      res.writeHead(204).end(); return
+    }
     if ((m = p.match(/^\/UserPlayedItems\/(\w+)$/))) { played.set(`${q.get('userId')}/${m[1]}`, { Played: req.method === 'POST', PlaybackPositionTicks: 0 }); return send({}) }
     if ((m = p.match(/^\/UserItems\/(\w+)\/UserData$/))) { const k = `${q.get('userId')}/${m[1]}`; played.set(k, { ...data(q.get('userId')!, m[1]!), ...JSON.parse(raw) }); return send({}) }
     if (p === '/Items') {
@@ -59,7 +79,7 @@ export function fakes(made: Made[], notOnDisk: Made[], people: string[]) {
     }
     return send({}, 404)   // posters too: the pages then draw their own
   })
-  return { requests, seasons, setMay: (m: string[]) => { may = m }, server, played, stars, calls, items, known: notOnDisk, setDown: (v: boolean) => { down = v }, remove: (id: string) => items.splice(items.findIndex(i => i.id === id), 1)[0]!, putBack: (i: typeof items[0]) => items.push(i),
+  return { tv, show, RUN, requests, seasons, setMay: (m: string[]) => { may = m }, server, played, stars, calls, items, known: notOnDisk, setDown: (v: boolean) => { down = v }, remove: (id: string) => items.splice(items.findIndex(i => i.id === id), 1)[0]!, putBack: (i: typeof items[0]) => items.push(i),
     start: (port = 0, host = '127.0.0.1') => new Promise<string>(r => server.listen(port, host, () => r(`http://127.0.0.1:${(server.address() as any).port}`))) }
 }
 

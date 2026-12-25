@@ -6,7 +6,7 @@ import { DATA } from './ctx'
 
 // Asks the worker something and waits for it: this container faces the internet, holds no keys and calls no other app. The question goes
 // into the database and a touched file wakes the worker. The same question within ten minutes has its answer already.
-export async function ask<T>(db: DB, kind: 'search' | 'season', q: object, seconds: number): Promise<T> {
+export async function ask<T>(db: DB, kind: 'search' | 'season' | 'play', q: object, seconds: number): Promise<T> {
   const text = JSON.stringify(q); const now = Date.now()
   const had = one(db, "SELECT answer FROM asks WHERE kind = ? AND q = ? AND at > ? AND answer IS NOT NULL AND answer NOT LIKE '%error%' ORDER BY id DESC LIMIT 1", kind, text, now - 600_000)
   if (had && kind === 'search') return JSON.parse(had.answer)
@@ -17,7 +17,7 @@ export async function ask<T>(db: DB, kind: 'search' | 'season', q: object, secon
   while (Date.now() - now < seconds * 1000) {
     await new Promise(r => setTimeout(r, 50))
     const a = one(db, 'SELECT answer FROM asks WHERE id = ?', id)?.answer
-    if (a) { const v = JSON.parse(a); if (v.error) break; return v }
+    if (a) { const v = JSON.parse(a); if (v.no) throw new Refused(v.no, 409); if (v.error) break; return v }
   }
-  throw new Refused(kind === 'search' ? 'Seerr is not answering. Try again in a moment.' : 'That season could not be fetched. Try again in a moment.', 503)
+  throw new Refused(kind === 'play' ? 'The TV did not answer. Look whether it is on, then try again.' : kind === 'search' ? 'Seerr is not answering. Try again in a moment.' : 'That season could not be fetched. Try again in a moment.', 503)
 }

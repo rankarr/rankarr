@@ -1,7 +1,7 @@
 // Reads Jellyfin and Seerr into the database. Changes nothing in either.
 import { existsSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { all, one, run, tx, LIVE, type DB } from '../lib/db.ts'
+import { all, one, run, tx, LIVE, TV_USER, type DB } from '../lib/db.ts'
 import { caughtUp, finishedAiring, isSequel, newSeason } from '../lib/lists.ts'
 import { airingOf, isNewSeason, list, num, styleOf, text, tmdbPoster, type Jellyfin, type Json, type Seerr } from './apps.ts'
 
@@ -86,7 +86,7 @@ export async function sync(db: DB, dir: string, jf: Jellyfin, sr: Seerr) {
 
   // --- Jellyfin: who has watched what
   const users = new Map((await jf.users()).map(u => [u.name.toLowerCase(), u.id]))
-  run(db, "INSERT OR REPLACE INTO meta VALUES ('jellyfin-users', ?)", JSON.stringify([...users.keys()].filter(n => n !== 'seerr-admin').sort()))   // for the admin page
+  run(db, "INSERT OR REPLACE INTO meta VALUES ('jellyfin-users', ?)", JSON.stringify([...users.keys()].filter(n => n !== 'seerr-admin' && n !== TV_USER).sort()))   // for the admin page
   const more: { who: string, had: number, id: number }[] = []   // had seen it all, and now there is a season they haven't begun
   for (const who of people) {
     const user = users.get(who)

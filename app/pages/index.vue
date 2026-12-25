@@ -90,11 +90,13 @@ const leftOut = computed(() => v.value?.leftOut.filter(o => queue.value ? o.kind
     <template v-if="v">
       <h1 class="unseen">{{ v.name }}</h1>   <!-- the chosen button says it already -->
       <div class="with"><p class="muted small">{{ group ? and(v.members) : 'Just you' }}{{ hating ? ' · hate watching' : '' }}</p><NotifyPanel at="bell" /></div>
+      <TvCheck v-for="c in v.tv.checks" :key="`${c.title} ${c.plays.map(p => p.id).join()}`" :c="c" :busy="busy" @act="act" />
       <section v-if="v.tonight && (hating ? v.tonight.hates.length : at === 'films')" class="panel tonight">
         <PosterImg :c="v.tonight" open />
         <div class="stack">
           <p class="tag gold">{{ v.tonight.kind === 'film' ? 'Tonight\'s film' : 'Tonight' }}</p><h2>{{ v.tonight.name }}</h2><p class="muted small">{{ facts(v.tonight) }}</p>
-          <button v-if="v.decides" :disabled="busy" @click="act({ do: 'choose', title: null })">Clear</button>
+          <PlayTv :title="v.tonight.id" :tv="v.tv" :on-disk="v.tonight.onDisk" :busy="busy" @act="act" />
+          <button v-if="v.decides" class="plain" :disabled="busy" @click="act({ do: 'choose', title: null })">Clear</button>
         </div>
       </section>
       <section v-if="hating" class="stack" aria-label="Hate watch">
@@ -107,7 +109,7 @@ const leftOut = computed(() => v.value?.leftOut.filter(o => queue.value ? o.kind
       <KindSwitch v-if="sections.length" v-model:kind="sort" v-model:part="type" :kinds="sorts" :parts="types" />
       <button v-if="v.tonight && at !== 'films'" class="film-tonight" @click="v.films.length ? show = 'films' : openTitle(v.tonight.id)"><span class="tag gold">{{ v.tonight.kind === 'film' ? 'Tonight\'s film' : 'Tonight' }}</span> {{ v.tonight.name }}</button>
 
-      <SoloSeries v-if="queue && !group" :key="`solo ${v.id} ${queue.style}`" :q="queue" :busy="busy" @act="act" />
+      <SoloSeries v-if="queue && !group" :key="`solo ${v.id} ${queue.style}`" :tv="v.tv" :q="queue" :busy="busy" @act="act" />
       <SeriesQueue v-else-if="queue" :key="`${v.id} ${queue.style}`" :v="v" :q="queue" :busy="busy" :me="me!.name" @act="act" />
 
       <template v-if="films">
@@ -130,8 +132,8 @@ const leftOut = computed(() => v.value?.leftOut.filter(o => queue.value ? o.kind
       </section>
       <details v-if="leftOut.length">
         <summary class="muted">Left out for now: {{ leftOut.length }}</summary>
-        <ul><li v-for="o in leftOut" :key="o.id" class="row spread"><span>{{ o.name }} <span class="muted small">{{ o.why === 'airing' ? 'is still airing, it waits for the last episode' : o.why === 'not here' ? 'not for this group, you said' : o.why === 'stopped' ? `has more to come on ${until(o.until!)}. Nobody here has said "Watch now" yet` : `${o.who} has seen it, ${o.until ? `not again before ${until(o.until)}` : 'and is done with it'}` }}</span></span>
-          <button v-if="o.who === me!.name" class="plain small" :disabled="busy" @click="act({ do: o.why === 'stopped' ? 'now' : o.why === 'not here' ? 'here' : o.until ? 'wake' : 'shelf', title: o.id })">{{ o.why === 'stopped' ? 'Watch now' : 'Bring it back' }}</button></li></ul>
+        <ul><li v-for="o in leftOut" :key="o.id" class="row spread"><span>{{ o.name }} <span class="muted small">{{ o.why === 'elsewhere' ? `can't come up now: ${o.who} is watching it` : o.why === 'airing' ? 'is still airing, it waits for the last episode' : o.why === 'not here' ? 'not for this group, you said' : o.why === 'stopped' ? `has more to come on ${until(o.until!)}. Nobody here has said "Watch now" yet` : `${o.who} has seen it, ${o.until ? `not again before ${until(o.until)}` : 'and is done with it'}` }}</span></span>
+          <button v-if="o.who === me!.name && o.why !== 'elsewhere'" class="plain small" :disabled="busy" @click="act({ do: o.why === 'stopped' ? 'now' : o.why === 'not here' ? 'here' : o.until ? 'wake' : 'shelf', title: o.id })">{{ o.why === 'stopped' ? 'Watch now' : 'Bring it back' }}</button></li></ul>
       </details>
       </template>
       <NotifyPanel at="bottom" />

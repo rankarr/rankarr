@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // Watching alone (owner, 2026-12-24): no queue and no vote, just your best five and "Watch this", like the films.
-const props = defineProps<{ q: Queue, busy: boolean }>()
+const props = defineProps<{ q: Queue, tv: TvView, busy: boolean }>()
 const emit = defineEmits<{ act: [body: Record<string, unknown>] }>()
 const now = computed(() => props.q.queue[0])
 const known = ref<{ id: number, name: string, year: number | null, style: string }[]>([])
@@ -17,6 +17,7 @@ function pickOther() { if (other.value) start(other.value); other.value = '' }
     <section v-if="now" class="panel now">
       <PosterImg :c="now" open />
       <div class="stack"><p class="tag gold">Watching now</p><h2>{{ now.name }}</h2><p class="muted small">{{ facts(now) }}</p>
+        <PlayTv :title="now.id" :tv="tv" :on-disk="now.onDisk" :busy="busy" @act="b => emit('act', b)" />
         <div class="row"><button :disabled="busy" @click="emit('act', { do: 'finished', style: q.style })">Finished it</button><button class="plain" :disabled="busy" @click="emit('act', { do: 'dropped', style: q.style })">Drop it</button></div></div>
     </section>
     <UndoLast :u="q.undo" :r="q.redo" :busy="busy" @act="b => emit('act', b)" />

@@ -10,6 +10,7 @@ import { doTasks } from './tasks.ts'
 import { moveOn } from '../lib/lists.ts'
 import { notify } from './notify.ts'
 import { pushKeys, send } from './push.ts'
+import { tv } from './tv.ts'
 
 const E = process.env
 const dir = E.DATA_DIR ?? '/data'
@@ -52,7 +53,9 @@ async function starLoop() {
 // time; the task loop asks too, should a touch get lost.
 const answering = new Set<number>()
 const answers = () => answer(db, dir, sr, al, log, answering).catch(e => log(`questions: ${e instanceof Error ? e.message : e}`))
-watch(join(dir, 'bell'), () => { answers() }).on('error', e => log(`bell: ${e.message}`))
+const lounge = tv(db, jf, write, log); let lookNow = () => {}
+const plays = () => lounge.answer().then((some) => { if (some) lookNow() }).catch(e => log(`tv: ${e instanceof Error ? e.message : e}`))
+watch(join(dir, 'bell'), () => { answers(); plays() }).on('error', e => log(`bell: ${e.message}`))
 async function seasonLoop() {
   let tidied = 0
   while (!stop) {
@@ -65,9 +68,17 @@ async function seasonLoop() {
     }
   }
 }
+// What plays on the TV. Jellyfin not answering (its restart, the nightly backup) says nothing about the TV: only said once.
+async function tvLoop() {
+  let wrong = ''
+  while (!stop) {
+    try { await lounge.look(); wrong = '' } catch (e) { const m = e instanceof Error ? e.message : String(e); if (m !== wrong) log(`tv: ${m}`); wrong = m }
+    await Promise.race([sleep(wrong ? 10_000 : lounge.wait()), new Promise<void>((r) => { lookNow = r })])
+  }
+}
 async function taskLoop() {
   while (!stop) {
-    answers()
+    answers(); plays()
     try { await doTasks(db, jf, sr, write, log) } catch (e) { log(`tasks: ${e instanceof Error ? e.message : e}`) }
     await sleep(2000)
   }
@@ -96,4 +107,4 @@ createServer((req, res) => {
 }).listen(Number(E.PORT ?? 8080))
 for (const s of ['SIGTERM', 'SIGINT'] as const) process.on(s, () => { stop = true; db.close(); process.exit(0) })
 log(`started; writes: ${[...write].join(', ') || 'none (dry run)'}`)
-syncLoop(); starLoop(); taskLoop(); notifyLoop(); seasonLoop()
+syncLoop(); starLoop(); taskLoop(); notifyLoop(); seasonLoop(); tvLoop()

@@ -1,6 +1,7 @@
 // Who gets a notification, and when (README "Notifications"). Each thing is said once, in the daytime, and never repeated.
 import { all, one, run, tx, PARTS, type DB, type Style } from '../lib/db.ts'
 import { cameUp, isSequel, justFinished, lateOnes, membersOf, questions, rankings, reviewsOf, roundOf, takesOf } from '../lib/lists.ts'
+import { checks } from '../lib/tv.ts'
 import { type Message, type Phone } from './push.ts'
 
 const MINUTE = 60_000
@@ -34,6 +35,8 @@ export async function notify(db: DB, send: Send, log: (m: string) => void, now =
     if (a) await tell(theirs, a)
     const s = tx(db, () => seasonMessage(db, who, now))
     if (s) await tell(theirs, s)
+    const c = tx(db, () => tvMessage(db, who, now))
+    if (c) await tell(theirs, c)
     const w = h >= 18 && h < 21 ? tx(db, () => weekly(db, who, now)) : null
     if (w) await tell(theirs, w)
   }
@@ -90,6 +93,13 @@ function askMessage(db: DB, who: string, now: number): Message | null {
   const rest = q.next ? ` ${q.half ? 'The second half' : 'More'} starts on ${new Date(q.next).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })}.` : ''
   if (q.back !== null) return { title: `${name(q.id)}: ${q.half ? 'half a new season' : 'a new season'} ${q.anime ? 'has finished airing' : 'is out'}`, body: `You have watched the rest.${rest} Carry on with it?`, ...m }
   return { title: `${name(q.id)}: ${q.half ? 'the first half has finished' : 'finished for now'}`, body: `${rest.trim()} Watch it now, or wait for the rest?`, ...m }
+}
+// Played on the TV without Up Next: whoever can say who watched it hears of it, once it is over.
+function tvMessage(db: DB, who: string, now: number): Message | null {
+  const c = checks(db, who).filter(c => !c.on).map(c => ({ ...c, what: `tv ${c.plays.at(-1)!.id}` })).find(c => !told(db, who, c.what))
+  if (!c) return null
+  mark(db, who, c.what, now)
+  return { title: `${c.called} was played on the TV`, body: 'Not from Up Next, so nobody has it as watched yet. Who was it?', url: '/', tag: 'tv' }
 }
 // New in a season they have already swiped in (owner, 2026-12-24). A coming season grows by a few every day, so at most every three days.
 export const SEASON_WAIT = 3 * 24 * 60 * MINUTE

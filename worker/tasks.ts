@@ -6,7 +6,7 @@ import { learn } from './find.ts'
 
 export const TRIES = 5
 export const REQUESTS = 20   // "Get it now", per person in a day
-const NEEDS: Record<string, string> = { star: 'stars', unstar: 'stars', seen: 'seen', unseen: 'seen', request: 'requests' }
+const NEEDS: Record<string, string> = { star: 'stars', unstar: 'stars', seen: 'seen', unseen: 'seen', request: 'requests', watched: 'seen', unwatched: 'seen' }   // watched: one episode or film from the TV, ref is the play
 class No extends Error {}   // an answer, not a fault: trying again won't help
 
 export async function doTasks(db: DB, jf: Jellyfin, sr: Seerr, write: Set<string>, log: (m: string) => void) {
@@ -41,7 +41,7 @@ export async function doTasks(db: DB, jf: Jellyfin, sr: Seerr, write: Set<string
       } else {
         const user = (await jf.users()).find(u => u.name.toLowerCase() === who)?.id
         if (!user) throw new Error(`${who} is not in Jellyfin`)
-        result = t.kind === 'seen' ? await seen(jf, user, title) : await unseen(db, jf, user, t)
+        result = t.kind === 'seen' ? await seen(jf, user, title) : t.kind === 'watched' ? await watched(db, jf, user, t.ref) : await unseen(db, jf, user, t)
       }
       log(line); end('done', result)
     } catch (e) {
@@ -64,8 +64,13 @@ async function seen(jf: Jellyfin, user: string, title: Record<string, any>) {
   }
   return { marked }
 }
+async function watched(db: DB, jf: Jellyfin, user: string, play: number) {
+  const item = one(db, 'SELECT item FROM plays WHERE id = ?', play)?.item as string | undefined; const i = item && await jf.item(user, item)
+  if (!i || i.UserData?.Played === true) return { marked: [] }   // watching along on their own screen, say
+  await jf.setPlayed(user, item, true); return { marked: [[item, Number(i.UserData?.PlaybackPositionTicks) || 0]] }
+}
 async function unseen(db: DB, jf: Jellyfin, user: string, t: Record<string, any>) {
-  const was = one(db, "SELECT result FROM tasks WHERE id = ? AND kind = 'seen' AND person = ? AND title = ? AND state = 'done'", t.ref, t.person, t.title)
+  const was = one(db, "SELECT result FROM tasks WHERE id = ? AND kind IN ('seen', 'watched') AND person = ? AND title = ? AND state = 'done'", t.ref, t.person, t.title)
   const marked: [string, number][] = was ? JSON.parse(was.result ?? '{}').marked ?? [] : []
   for (const [id, ticks] of marked) {
     await jf.setPlayed(user, id, false)

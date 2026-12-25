@@ -434,7 +434,7 @@ test('really want to watch this: first of everything and the first question, unt
   L.act(db, 'casey', 14, 'want'); L.act(db, 'casey', 14, 'unstar'); assert.equal(t(14).want, false); L.undo(db, 'casey'); assert.ok(t(14).want); L.act(db, 'casey', 14, 'seen'); assert.throws(() => L.act(db, 'casey', 14, 'want'), refused(409))
 })
 test('not for this group: out of that person\'s questions there, and nothing else changes', () => {
-  const db = world(); star(db, 'casey', 11, 12, 13); star(db, 'connie', 12); rankAll(db, 'casey', 'series'); L.setCurrent(db, 'us', 'casey', 20); L.setCurrent(db, 'office', 'casey', 20)
+  const db = world(); star(db, 'casey', 11, 12, 13); star(db, 'connie', 12); rankAll(db, 'casey', 'series'); L.setCurrent(db, 'us', 'casey', 20); L.setCurrent(db, 'office', 'casey', 19)
   const mine = (l = 'us', who = 'casey') => L.candidates(db, l, who, 'anime'); const order = JSON.stringify(L.rankingOf(db, 'casey', 'series')); const before = JSON.stringify(state(db))
   L.propose(db, 'us', 'casey', 'anime', [11, 12], false); L.forGroup(db, 'us', 'casey', 11, false); L.forGroup(db, 'us', 'casey', 12, false)
   assert.deepEqual([mine(), mine('office'), mine('us', 'connie')], [[13], [11, 12, 13], [12]]); assert.equal(JSON.stringify(L.rankingOf(db, 'casey', 'series')), order)   // its place stays, connie can still put 12 forward

@@ -1,4 +1,5 @@
 import type { askCards, cards, card, fancy, library, seasonCards, view, Kind } from '../../lib/lists'
+import type { tvView } from '../../lib/tv'
 
 // Types only: "import type" and these lines disappear when the pages are built, nothing of lib/ reaches the browser.
 export type Card = ReturnType<typeof card>
@@ -6,7 +7,8 @@ export type AskCard = ReturnType<typeof askCards>[number]
 export type Cards = ReturnType<typeof cards> & { asks: AskCard[], more: { deck: 'mine' | 'new' | 'watched', kind: Kind, left: number }[] }
 export type Fancy = ReturnType<typeof fancy>[number]
 export type Title = ReturnType<typeof library>[number]
-export type ListView = ReturnType<typeof view>
+export type TvView = ReturnType<typeof tvView>
+export type ListView = ReturnType<typeof view> & { tv: TvView }
 export interface PickPart { part: PartName, settled: number, total: number, want: number, untried: number, placing: string | null, ask: Card[] | null, skipped: boolean, cameUp: string[], finished: string | null, season: string | null, order: Named[], backlog: Named[] }
 export interface SeasonAt { year: number, season: 'winter' | 'spring' | 'summer' | 'autumn' }
 export type SeasonDeck = ReturnType<typeof seasonCards> & SeasonAt & { years: { year: number, seasons: SeasonAt['season'][] }[] }

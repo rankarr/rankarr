@@ -37,6 +37,13 @@ export function jellyfin(base: string, key: string) {
     async setPosition(user: string, item: string, ticks: number) {
       await call('Jellyfin position', `${base}/UserItems/${item}/UserData?userId=${user}`, { method: 'POST', headers, body: JSON.stringify({ PlaybackPositionTicks: ticks }) })
     },
+    // --- the TV. A start position with PlayNow is ignored by Jellium Desktop (tested 2026-12-24), so a resume is a jump after it has begun.
+    async sessions() { return list(await get('/Sessions')) },
+    // Says for the TV what it says itself when it starts: Jellyfin forgets that in its own restart, every night, though the TV stays connected.
+    async listens(session: string) { await call('Jellyfin capabilities', `${base}/Sessions/Capabilities?id=${session}&playableMediaTypes=Audio,Video&supportsMediaControl=true`, { method: 'POST', headers }) },
+    async playNow(session: string, item: string) { await call('Jellyfin play', `${base}/Sessions/${session}/Playing?playCommand=PlayNow&itemIds=${item}`, { method: 'POST', headers }) },
+    async seek(session: string, ticks: number) { await call('Jellyfin jump', `${base}/Sessions/${session}/Playing/Seek?seekPositionTicks=${ticks}`, { method: 'POST', headers }) },
+    async fullScreen(session: string) { await call('Jellyfin full screen', `${base}/Sessions/${session}/Command/ToggleFullscreen`, { method: 'POST', headers }) },
     async poster(item: string) {
       return Buffer.from(await (await call('Jellyfin poster', `${base}/Items/${item}/Images/Primary?maxWidth=500&format=Jpg`, { headers })).arrayBuffer())
     },

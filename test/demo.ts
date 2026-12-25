@@ -37,6 +37,7 @@ const season: Made[] = ['Lantern Alley', 'Princess of Paperwork', 'Harbour of Fo
 elsewhere.push(...season)
 const PEOPLE = ['casey', 'connie', 'alice', 'cooper', 'jude']
 const f = fakes(made, elsewhere, PEOPLE)
+Object.assign(f.tv, { speed: 60, slow: 2500 })   // an episode in 24 seconds, after a disk that has to wake up
 const byName = (n: string) => [...made, ...elsewhere].find(t => t.name.includes(n))!
 f.seasons.set(quarter(0), [...season.slice(0, 11).map((t, i) => ({ id: 1000 + i, name: t.name, tmdb: t.tmdb, day: day(-40 + i) })), { id: 1100, name: 'Pocket Planet 3 Season 2', day: day(-20), after: [1101] }, { id: 1199, name: 'Nobody Has Linked This', day: day(-10) }])
 f.seasons.set('1999 SPRING', [{ id: 1101, name: 'Pocket Planet 3', tmdb: byName('Pocket Planet 3').tmdb, day: '1999-04-01' }])

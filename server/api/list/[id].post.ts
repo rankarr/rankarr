@@ -1,7 +1,8 @@
 // Everything that can happen on a list. Who may do it is checked in lib/lists.ts.
 import { STYLES } from '../../../lib/db.ts'
 import * as L from '../../../lib/lists.ts'
-export default route(({ db, who, event, body }) => {
+import { answerCheck, mayPlay, setHere, tvView } from '../../../lib/tv.ts'
+export default route(async ({ db, who, event, body }) => {
   const list = getRouterParam(event, 'id')!
   const title = () => int(body.title)
   let until: number | null = null
@@ -20,9 +21,12 @@ export default route(({ db, who, event, body }) => {
     case 'choose': L.choose(db, list, who, body.title === null ? null : title()); break
     case 'confirm': L.confirm(db, list, who, title()); break
     case 'current': L.setCurrent(db, list, who, title()); break
+    case 'play': mayPlay(db, list, who, title()); await ask(db, 'play', { list, who, title: title() }, 25); break
+    case 'here-tonight': setHere(db, who, int(body.id), String(body.person), body.here === true); break
+    case 'watched-by': answerCheck(db, who, ints(body.plays), Array.isArray(body.people) ? body.people.slice(0, 50).map(String) : []); break
     case 'finished': case 'dropped': L.endCurrent(db, list, who, oneOf(body.style, ...STYLES), body.do); break
     case 'seen': case 'unseen': case 'rest': case 'wake': case 'done': case 'shelf': case 'rate': until = L.act(db, who, title(), body.do, body.score, body.months); break   // only ever your own
     default: throw new L.Refused('Unknown action.')
   }
-  return { ...L.view(db, list, who), until }   // until: how long a "Not now" lasts this time
+  return { ...L.view(db, list, who), tv: tvView(db, list, who), until }   // until: how long a "Not now" lasts this time
 })

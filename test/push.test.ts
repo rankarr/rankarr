@@ -60,7 +60,7 @@ test('a new round and its final are announced once each, by day, to those it wai
   L.vote(w.db, 'office', 'connie', 'anime', { order: [2], no: [] }); await w.go(at(12)); assert.match(w.p.sent[0]!.message.body, /^T\d, T\d and T\d\. Put them in order\.$/)
   assert.deepEqual(w.took(), ['casey', 'alice'].map(p => [p, 'Office: the final is on', url])); await w.go(at(13)); assert.deepEqual(w.took(), [])
   // two at once are one message; a list of one person never is
-  run(w.db, "DELETE FROM queue WHERE list IN ('us', 'students')"); L.setCurrent(w.db, 'students', 'casey', 3)   // with nothing on, and with one on
+  run(w.db, "DELETE FROM queue WHERE list IN ('us', 'students')"); L.setCurrent(w.db, 'students', 'casey', 27)   // with nothing on, and with one on
   for (const l of ['us', 'students', 'casey']) L.roundOf(w.db, l, 'anime')
   run(w.db, "UPDATE rounds SET at = ? WHERE list <> 'office'", at(1)); await w.go(at(14)); const got = w.took()
   assert.deepEqual(got.map(g => [g[0], g[1]]), [['casey', 'Votes are waiting'], ['connie', 'Votes are waiting']])
@@ -107,4 +107,10 @@ test('new anime in a season somebody has swiped in: said once, together, at most
   assert.deepEqual(await about(10), []); joins(22, at(2)); joins(23, at(2))
   assert.deepEqual(await about(8), []); assert.deepEqual(await about(11), [['casey', '2 new anime in Winter 2027', '/swipe?year=2027&season=winter']]); assert.deepEqual(await about(12), [])
   joins(24, at(13)); assert.deepEqual(await about(14, 7), []); assert.deepEqual(await about(14, 10), [['casey', '1 new anime in Winter 2027', '/swipe?year=2027&season=winter']])
+})
+test('played on the TV without Up Next: said once, when it is over, to whoever can say who it was', async (t) => {
+  const w = await world(t); w.phone('casey'); w.phone('alice'); w.phone('jude'); quiet(w.db, 'us', 'office', 'students'); w.took()
+  const play = (state: string) => run(w.db, "INSERT INTO plays (item, title, name, was, state, asked, at, ended) VALUES ('x', 28, 'S1 E1', '{}', ?, 1, ?, ?)", state, at(9), at(9))
+  play('on'); await w.go(at(10)); assert.deepEqual(w.took(), []); run(w.db, "UPDATE plays SET state = 'done'")
+  await w.go(at(11)); await w.go(at(12)); assert.deepEqual(w.took(), [['casey', 'T28 was played on the TV', '/']])
 })

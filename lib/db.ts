@@ -4,6 +4,7 @@ import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 
 export type DB = DatabaseSync
+export const TV_USER = 'tv'   // the lounge TV's own Jellyfin user: nobody's marks, and nobody to add
 
 // One queue per list and style (anime, asian, western): each has its own current series, vote and turns.
 const QUEUES = `
@@ -172,6 +173,24 @@ CREATE TABLE IF NOT EXISTS tasks (  -- what the web app asks of the worker
   tries INTEGER NOT NULL DEFAULT 0, result TEXT, at INTEGER NOT NULL, finished INTEGER
 );
 CREATE INDEX IF NOT EXISTS tasks_state ON tasks(state);
+CREATE TABLE IF NOT EXISTS plays (  -- every video that began on the TV (README "Who is watching")
+  id INTEGER PRIMARY KEY, item TEXT NOT NULL,   -- Jellyfin's id of the film or episode
+  title INTEGER NOT NULL, name TEXT NOT NULL,   -- 0: Up Next doesn't know it; 'S1 E4', empty for a film
+  list TEXT, person TEXT,                       -- who it is for and who pressed Play; empty: nobody did, or they said it was not a group's
+  people TEXT NOT NULL DEFAULT '[]', away TEXT NOT NULL DEFAULT '[]',   -- who gets it marked as watched, and which of them are not there
+  was TEXT NOT NULL,                            -- the TV's own mark before: {played, ticks}
+  state TEXT NOT NULL,                          -- starting, on, done (watched to the end), part, failed (never began)
+  start INTEGER NOT NULL DEFAULT 0, ticks INTEGER NOT NULL DEFAULT 0, paused INTEGER NOT NULL DEFAULT 0,
+  asked INTEGER NOT NULL DEFAULT 0,             -- 1: not started from Up Next, somebody has to say who watched it
+  back INTEGER NOT NULL DEFAULT 0,              -- 1: put the TV's own mark back as it was; 2: done
+  at INTEGER NOT NULL, ended INTEGER
+);
+CREATE INDEX IF NOT EXISTS plays_item ON plays(item); CREATE INDEX IF NOT EXISTS plays_state ON plays(state);
+CREATE TABLE IF NOT EXISTS tv_runs (  -- whose place in a series the TV's own marks are: one list at a time
+  title INTEGER PRIMARY KEY, list TEXT NOT NULL, run TEXT NOT NULL,   -- run: the decision it began with
+  saved TEXT,                          -- no longer watched there: the marks that were taken off, for when that is undone
+  next TEXT, at INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS season_titles (  -- one anime season as AniList lists it, only what Seerr knows too
   year INTEGER NOT NULL, season TEXT NOT NULL, title INTEGER NOT NULL,
   place INTEGER NOT NULL, label TEXT NOT NULL, sequel INTEGER NOT NULL,   -- by popularity; AniList's name for it ("... Season 3"); not its first season

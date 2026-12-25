@@ -980,13 +980,17 @@ function styleFor(db: DB, list: string, id: number): Style {
 export function setCurrent(db: DB, list: string, who: string, id: number) {
   tx(db, () => {
     mustDecide(db, list, who); const style = styleFor(db, list, id)
+    if (elsewhere(db, list).has(id)) throw new Refused('Another group is watching that now.', 409)
     const before = standing(db, list, style, id)
     run(db, 'DELETE FROM queue WHERE list = ? AND title = ?', list, id)
     run(db, 'INSERT OR REPLACE INTO queue VALUES (?, ?, 0, ?, ?)', list, style, id, Date.now())
     record(db, list, id, 'current', { by: who, before })
   })
 }
-const canChoose = (db: DB, list: string, style: Style) => { const q = new Set(queueOf(db, list, style).values()); return groupOrder(db, list, 'series', style).filter(id => !q.has(id)) }
+// Two groups never watch the same series at the same time (owner, 2026-12-25): the TV keeps one place in it. Somebody's own list is free.
+const elsewhere = (db: DB, list: string) => membersOf(db, list).length === 1 ? new Map<number, string>()
+  : new Map(all(db, 'SELECT title, list FROM queue WHERE slot = 0 AND list <> ? AND (SELECT COUNT(*) FROM members m WHERE m.list = queue.list) > 1', list).map(r => [r.title as number, r.list as string]))
+const canChoose = (db: DB, list: string, style: Style) => { const q = new Set([...queueOf(db, list, style).values(), ...elsewhere(db, list).keys()]); return groupOrder(db, list, 'series', style).filter(id => !q.has(id)) }
 // What somebody can put forward here, their best first: their favourites by rank, and what they have seen and somebody else
 // here still wants to see. What they have seen and nobody is asking for comes last.
 export function candidates(db: DB, list: string, who: string, style: Style): number[] {
@@ -1232,6 +1236,8 @@ export function view(db: DB, list: string, who: string) {
         ...(['series', 'film'] as const).flatMap(kind => { const inVote = new Set(groupOrder(db, list, kind)); return groupOrder(db, list, kind, undefined, true).filter(id => !inVote.has(id)) }).filter(id => out.has(id) || airing(db, id) || stopped(db, id)).map(id => out.has(id)
           ? { ...about(id), why: 'seen' as const, who: names.get(out.get(id)!.who)!, until: out.get(id)!.until } : airing(db, id) ? { ...about(id), why: 'airing' as const, who: '', until: null }
           : { ...about(id), why: 'stopped' as const, who: held(db, who).has(id) ? names.get(who)! : '', until: Date.parse(title(db, id).air_next) }),
+        ...[...elsewhere(db, list)].filter(([id]) => title(db, id).kind === 'series' && groupOrder(db, list, 'series').includes(id))   // its name only to who is in it
+          .map(([id, l]) => ({ ...about(id), why: 'elsewhere' as const, who: membersOf(db, l).includes(who) ? one(db, 'SELECT name FROM lists WHERE id = ?', l)!.name as string : 'Another group', until: null })),
         ...(alone ? [] : [...no].map(id => ({ ...about(id), why: 'not here' as const, who: names.get(who)!, until: null })))]
     })(),
     // A queue for each style the list watches; one with no series to its name yet stays away.

@@ -1,0 +1,145 @@
+// The lounge TV: Play on TV, following what plays, who gets it marked (README "Who is watching").
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { mkdtempSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { all, one, open, run } from '../lib/db.ts'
+import * as L from '../lib/lists.ts'
+import * as T from '../lib/tv.ts'
+import { jellyfin, seerr } from '../worker/apps.ts'
+import { sync } from '../worker/sync.ts'
+import { doTasks } from '../worker/tasks.ts'
+import { tv } from '../worker/tv.ts'
+import { fakes, type Made } from './fakes.ts'
+
+const film = (name: string, tmdb: number): Made => ({ type: 'Movie', name, tmdb, year: 2020, rating: 7, genres: ['Action'] })
+const MIN = 60 * 1e7
+async function world(t: any, writes = 'stars,seen,requests,tv') {
+  const f = fakes([film('One', 1), { ...film('Show', 3), type: 'Series', episodes: 4 }, { ...film('Other', 4), type: 'Series', episodes: 2 }], [], ['casey', 'connie', 'alice', 'cooper', 'jude'])
+  const base = await f.start(); t.after(() => f.server.close())
+  const dir = mkdtempSync(join(tmpdir(), 'upnext-tv-')); const db = open(dir); const log: string[] = []
+  const jf = jellyfin(base, 'jk'); const sr = seerr(`${base}/api/v1`, 'sk'); const w = new Set(writes.split(','))
+  let lounge = tv(db, jf, w, m => log.push(m), 0)
+  await sync(db, dir, jf, sr); const id = (n: number) => one(db, 'SELECT id FROM titles WHERE tmdb = ?', n)!.id as number
+  const work = () => doTasks(db, jf, sr, w, () => {})
+  // As the web app does it: checked there, then asked of the worker.
+  const ask = async (list: string, who: string, title: number, at = Date.now()) => {
+    const n = run(db, "INSERT INTO asks (kind, q, at) VALUES ('play', ?, ?)", JSON.stringify({ list, who, title }), at).lastInsertRowid
+    await Promise.all([lounge.answer(), lounge.answer()]); return JSON.parse(one(db, 'SELECT answer FROM asks WHERE id = ?', n)!.answer)   // the bell and the clock at once
+  }
+  const has = (who: string, series = 1) => [0, 1, 2, 3].map(n => f.played.get(`u-${who}/i${series}e${n}`)?.Played ? 1 : 0).join('')
+  const mark = (who: string, item: string, ticks = 0) => f.played.set(`u-${who}/${item}`, { Played: !ticks, PlaybackPositionTicks: ticks })
+  const watch = async (share: number, then: string | null = null) => { f.tv.ticks = f.RUN * share; await lounge.look(); f.show(then); await lounge.look(); await work() }
+  return { f, db, log, id, work, ask, has, mark, watch, look: () => lounge.look(), again: () => { lounge = tv(db, jf, w, m => log.push(m), 0) }, last: () => one<T.Play>(db, 'SELECT * FROM plays ORDER BY id DESC LIMIT 1')! }
+}
+const votedIn = (db: any, list: string, title: number) => { run(db, "INSERT INTO queue VALUES (?, 'western', 0, ?, ?)", list, title, Date.now()); run(db, "INSERT INTO history (list, title, what, detail, at) VALUES (?, ?, 'voted in', '{}', ?)", list, title, Date.now()) }
+
+test('voted in: from the first episode, whatever was watched before; full screen at once; marked for everybody', async (t) => {
+  const { f, db, id, ask, has, mark, watch, look } = await world(t); const s = id(3)
+  mark('tv', 'i1e0'); mark('tv', 'i1e1', 5 * MIN); mark('casey', 'i1e3'); votedIn(db, 'us', s)
+  assert.deepEqual(await ask('us', 'connie', s), { ok: true, name: 'S1 E1' })   // anybody in the group
+  assert.equal(f.tv.item, 'i1e0'); assert.equal(T.tvView(db, 'us', 'casey').on!.state, 'starting')
+  await look(); assert.ok(f.tv.full); assert.equal(f.tv.ticks, 0); assert.ok(!f.calls.some(c => c.includes('Seek')))
+  await look(); assert.equal(f.calls.filter(c => c.includes('Fullscreen')).length, 1)   // it is a switch
+  await watch(0.95); assert.equal(has('casey'), '1001'); assert.equal(has('connie'), '1000'); assert.equal(has('alice'), '0000'); assert.equal(has('tv'), '1000')
+  assert.equal(T.tvView(db, 'us', 'casey').next[s], 'S1 E2'); assert.equal((await ask('us', 'casey', s)).name, 'S1 E2')
+})
+test('one episode runs into the next, and both are marked', async (t) => {
+  const { f, db, id, ask, has, watch, look, last } = await world(t); const s = id(3); votedIn(db, 'us', s)
+  await ask('us', 'casey', s); await look(); await watch(0.85, 'i1e1')   // on during the credits
+  assert.equal(has('connie'), '1000'); assert.equal(has('tv'), '1000'); assert.deepEqual([last().item, last().list, last().asked], ['i1e1', 'us', 0])
+  await watch(1); assert.equal(has('connie'), '1100'); assert.equal(f.calls.filter(c => c.includes('Fullscreen')).length, 1)
+})
+test('stopped halfway: nobody is marked, and Play jumps back to there', async (t) => {
+  const { f, db, id, ask, has, watch, look } = await world(t); const s = id(3); votedIn(db, 'us', s)
+  await ask('us', 'casey', s); await look(); await watch(0.5); assert.equal(has('casey'), '0000'); assert.equal(T.tvView(db, 'us', 'casey').next[s], 'S1 E1, from 12 min')
+  assert.equal((await ask('us', 'casey', s)).name, 'S1 E1'); await look(); assert.equal(f.tv.ticks, f.RUN / 2); assert.ok(f.tv.full)
+})
+test('who is not there: unticked for the evening, and taken back from exactly what was marked', async (t) => {
+  const { f, db, id, ask, has, mark, watch, look, work, last } = await world(t); const s = id(3); votedIn(db, 'office', s); mark('alice', 'i1e1', 7 * MIN)
+  await ask('office', 'casey', s); await look(); T.setHere(db, 'connie', last().id, 'alice', false); await watch(1, 'i1e1')
+  assert.deepEqual([has('casey'), has('connie'), has('alice')], ['1000', '1000', '0000']); await watch(1); assert.equal(has('alice'), '0000')
+  T.setHere(db, 'casey', last().id, 'alice', true); await work(); assert.equal(has('alice'), '0100')
+  T.setHere(db, 'casey', last().id, 'alice', false); await work(); assert.equal(has('alice'), '0000'); assert.equal(f.played.get('u-alice/i1e1')!.PlaybackPositionTicks, 7 * MIN)
+  assert.throws(() => T.setHere(db, 'jude', last().id, 'alice', true), L.Refused)
+  T.setHere(db, 'casey', last().id, 'alice', true); T.setHere(db, 'casey', last().id, 'alice', false); await work(); assert.equal(has('alice'), '0000')   // before it was sent
+})
+test('somebody who watched along on their own screen keeps their own mark', async (t) => {
+  const { db, id, ask, has, mark, watch, look, work, last } = await world(t); const s = id(3); votedIn(db, 'office', s)
+  await ask('office', 'casey', s); await look(); mark('alice', 'i1e0'); await watch(1); T.setHere(db, 'casey', last().id, 'alice', false); await work(); assert.equal(has('alice'), '1000')
+})
+test('partway through one: the TV goes on where whoever set it is', async (t) => {
+  const { db, id, ask, has, mark } = await world(t); const s = id(3); mark('casey', 'i1e0'); mark('casey', 'i1e1')
+  L.setCurrent(db, 'us', 'casey', s); assert.equal((await ask('us', 'connie', s)).name, 'S1 E3'); assert.equal(has('tv'), '1100'); assert.equal(has('connie'), '0000')
+})
+test('dropped: off the TV and still everybody\'s own; taken back: on it again', async (t) => {
+  const { db, id, ask, has, watch, look } = await world(t); const s = id(3); L.setCurrent(db, 'us', 'casey', s)
+  await ask('us', 'casey', s); await look(); await watch(1)
+  L.endCurrent(db, 'us', 'casey', 'western', 'dropped'); await look(); assert.equal(has('tv'), '0000'); assert.equal(has('connie'), '1000')
+  L.takeBack(db, 'us', 'casey', one(db, "SELECT id FROM history WHERE what = 'dropped'")!.id as number); await look()
+  assert.equal(has('tv'), '1000'); assert.equal((await ask('us', 'casey', s)).name, 'S1 E2')
+})
+test('two groups are never on the same series', async (t) => {
+  const { db, id, ask, look } = await world(t); const s = id(3); votedIn(db, 'us', s); await look()
+  run(db, "INSERT INTO takes VALUES ('office', 'series', 'western')"); assert.throws(() => L.setCurrent(db, 'office', 'casey', s), /Another group/)
+  run(db, 'INSERT INTO stars VALUES (?, ?, 0)', 'alice', s); const v = L.view(db, 'office', 'alice'); assert.ok(!v.queues.some(q => q.round?.next.some(c => c.id === s)))
+  assert.deepEqual(v.leftOut.map(o => [o.id, o.why, o.who]), [[s, 'elsewhere', 'Another group']]); assert.equal(L.view(db, 'office', 'casey').leftOut[0]!.who, 'Us')
+  L.setCurrent(db, 'connie', 'connie', s); assert.match((await ask('connie', 'connie', s)).no, /Us is watching/)   // alone, somewhere else, is fine; on the TV it isn't
+})
+test('a list of one gives way to a group', async (t) => {
+  const { db, id, ask, has, mark, watch, look } = await world(t); const s = id(3); mark('connie', 'i1e0'); L.setCurrent(db, 'connie', 'connie', s)
+  await look(); assert.equal(has('tv'), '0000'); assert.equal((await ask('connie', 'connie', s)).name, 'S1 E2'); await look()
+  votedIn(db, 'us', s); await look(); assert.equal(T.tvRun(db, s)!.list, 'connie')   // not under their nose
+  await watch(1); assert.equal(has('connie'), '1100'); await look(); assert.equal(T.tvRun(db, s)!.list, 'us'); assert.equal(has('tv'), '0000')
+})
+test('a film: from the beginning, or on where the same group stopped', async (t) => {
+  const { f, db, id, ask, mark, watch, look } = await world(t); const o = id(1); mark('tv', 'i0', 30 * MIN); run(db, "INSERT INTO tonight VALUES ('us', ?, ?)", o, Date.now())
+  await ask('us', 'casey', o); assert.ok(!f.played.get('u-tv/i0')!.PlaybackPositionTicks); await look(); assert.equal(f.tv.ticks, 0); await watch(0.4)
+  await ask('us', 'casey', o); await look(); assert.ok(f.tv.ticks > 0); await watch(1); assert.ok(f.played.get('u-casey/i0')!.Played); assert.ok(!f.played.has('u-alice/i0'))
+})
+test('played by hand: marks nobody until somebody says who it was', async (t) => {
+  const { f, db, id, has, watch, look, work, ask, last } = await world(t); const s = id(3); votedIn(db, 'office', s); run(db, "UPDATE lists SET owner = 'connie' WHERE id = 'office'"); await look()
+  f.show('i1e0'); await look(); await watch(1); assert.equal(has('casey'), '0000'); assert.equal(has('tv'), '1000')
+  assert.equal(T.checks(db, 'alice').length, 0); assert.equal(T.checks(db, 'connie').length, 1); assert.equal(T.checks(db, 'casey')[0]!.called, 'Show')
+  assert.deepEqual(T.checks(db, 'connie')[0]!.people.filter(p => p.likely).map(p => p.id), ['casey', 'connie', 'alice'])
+  assert.throws(() => T.answerCheck(db, 'alice', [last().id], ['alice']), L.Refused); assert.throws(() => T.answerCheck(db, 'connie', [last().id], ['jude']), L.Refused)
+  T.answerCheck(db, 'connie', [last().id], ['casey', 'connie']); await look(); await work()
+  assert.deepEqual([has('casey'), has('connie'), has('alice'), has('tv')], ['1000', '1000', '0000', '1000']); assert.equal((await ask('office', 'casey', s)).name, 'S1 E2')
+})
+test('played by mistake: the TV is as it was, with the place in a half-watched one', async (t) => {
+  const { f, db, id, has, watch, look, work, ask, last } = await world(t); const s = id(3); votedIn(db, 'us', s)
+  await ask('us', 'casey', s); await look(); await watch(0.5); run(db, 'UPDATE plays SET ended = 0')   // another evening
+  f.show('i1e0'); await look(); await watch(1); assert.equal(has('tv'), '1000'); assert.equal(last().asked, 1); T.answerCheck(db, 'casey', [last().id], []); await look(); await work()
+  assert.equal(has('tv'), '0000'); assert.equal(has('casey'), '0000'); assert.equal(f.played.get('u-tv/i1e0')!.PlaybackPositionTicks, f.RUN / 2); assert.equal(T.checks(db, 'casey').length, 0)
+  f.show('i2e0'); await look(); await watch(0.01); assert.equal(T.checks(db, 'casey').length, 0)   // opened and closed: nobody is bothered
+})
+test('watched by somebody else than the group: marked for them, and the group\'s place stays', async (t) => {
+  const { f, db, id, has, watch, look, work, last } = await world(t); const s = id(3); votedIn(db, 'us', s); await look()
+  f.show('i1e0'); await look(); T.answerCheck(db, 'casey', [last().id], ['jude']); await watch(1); await work(); await look()   // said while it was on
+  assert.deepEqual([has('jude'), has('casey'), has('tv')], ['1000', '0000', '0000'])
+})
+test('no TV, a busy TV, a late wish, writing off, a stranger: nothing starts', async (t) => {
+  const { f, db, id, ask, look, last } = await world(t); const s = id(3); votedIn(db, 'us', s)
+  f.tv.on = false; assert.match((await ask('us', 'casey', s)).no, /not on/); f.tv.on = true; f.tv.hears = f.tv.connected = false; assert.match((await ask('us', 'casey', s)).no, /not listening/); f.tv.connected = true; f.tv.user = 'casey'; assert.match((await ask('us', 'casey', s)).no, /not on/); f.tv.user = 'tv'
+  assert.match((await ask('us', 'jude', s)).no, /not in this group/); assert.match((await ask('us', 'casey', id(4))).no, /not on now/)
+  assert.ok((await ask('us', 'casey', s, Date.now() - 30_000)).error); f.setDown(true); assert.ok((await ask('us', 'casey', s)).error); f.setDown(false); assert.equal(f.tv.item, null)
+  f.show('i2e0'); assert.match((await ask('us', 'casey', s)).no, /Something else/); assert.equal(f.tv.item, 'i2e0'); f.show(null)
+  assert.ok((await ask('us', 'casey', s)).ok); assert.match((await ask('us', 'casey', s)).no, /already/)
+  f.show(null); run(db, 'UPDATE plays SET at = at - 100000'); await look(); assert.equal(last().state, 'failed'); assert.equal(T.tvView(db, 'us', 'casey').failed, s)
+  const off = await world(t, 'stars,seen'); votedIn(off.db, 'us', off.id(3)); assert.match((await off.ask('us', 'casey', off.id(3))).no, /switched off/); await off.look(); assert.deepEqual(off.f.calls, [])
+})
+test('the worker starts again, or Jellyfin is away, while something plays', async (t) => {
+  const { f, db, id, ask, has, watch, look, again } = await world(t); const s = id(3); votedIn(db, 'us', s)
+  await ask('us', 'casey', s); await look(); f.tv.ticks = f.RUN * 0.6; await look(); f.setDown(true); await assert.rejects(look(), /503/); f.setDown(false)
+  again(); await watch(0.95); assert.equal(has('connie'), '1000'); assert.equal(all(db, 'SELECT id FROM plays').length, 1)
+})
+test('after Jellyfin\'s nightly restart, which forgets that the TV can be controlled', async (t) => {
+  const { f, db, id, ask, has, watch, look } = await world(t); const s = id(3); votedIn(db, 'us', s); f.tv.hears = false
+  f.show('i2e0'); await look(); assert.equal(T.checks(db, 'casey').length, 1); f.show(null); await look()   // it is still followed
+  assert.ok((await ask('us', 'casey', s)).ok); await look(); assert.ok(f.tv.full); await watch(1); assert.equal(has('connie'), '1000')
+})
+test('the last episode: Play says so', async (t) => {
+  const { db, id, ask, mark } = await world(t); const s = id(4); votedIn(db, 'us', s); await ask('us', 'casey', id(3)); run(db, "INSERT OR REPLACE INTO tv_runs VALUES (?, 'us', ?, NULL, NULL, 0)", s, T.runOf(db, 'us', s).run)
+  mark('tv', 'i2e0'); mark('tv', 'i2e1'); assert.match((await ask('us', 'casey', s)).no, /all there is/)
+})
