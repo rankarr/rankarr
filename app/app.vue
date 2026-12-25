@@ -15,11 +15,14 @@ onMounted(async () => {
   if (location.pathname.startsWith('/admin')) return
   try { await refreshMe(true) } catch (e) { error.value = (e as Error).message; return }
   navigator.serviceWorker?.addEventListener('message', (e) => { if (typeof e.data?.go === 'string' && e.data.go.startsWith('/')) navigateTo(e.data.go) })
+  // A phone keeps the app open for days: back to it after an update, it loads the new one.
+  const build = useRuntimeConfig().app.buildId
+  const newest = () => fetch('/_nuxt/builds/latest.json', { cache: 'no-store' }).then(r => r.ok ? r.json() : null).then((x) => { if (typeof x?.id === 'string' && x.id !== build) location.reload() }).catch(() => {})
   const clear = () => { if (!document.hidden) navigator.clearAppBadge?.().catch(() => {}) }
   // Back from Seerr, say: the worker looks there as soon as somebody is here, so what is on the screen is asked for again a little later.
   const all = useState<Title[] | null>('library', () => null)
   const look = () => { if (document.hidden) return; useTitleChanged().value++; if (all.value) loadLibrary().catch(() => {}) }
-  document.addEventListener('visibilitychange', () => { clear(); if (!document.hidden) { navigator.serviceWorker?.getRegistration().then(r => r?.update()).catch(() => {}); refreshMe(true).catch(() => {}); setTimeout(look, 6000) } }); clear(); setTimeout(look, 6000)
+  document.addEventListener('visibilitychange', () => { clear(); if (!document.hidden) { newest(); navigator.serviceWorker?.getRegistration().then(r => r?.update()).catch(() => {}); refreshMe(true).catch(() => {}); setTimeout(look, 6000) } }); clear(); setTimeout(look, 6000)
   await checkNotify(me.value!.pushKey).catch(() => { useNotify().value = 'off' })
 })
 const waiting = computed(() => me.value ? me.value.reviews + Number(me.value.pick.film) + Number(me.value.pick.series) : 0)

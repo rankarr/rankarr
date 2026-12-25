@@ -5,7 +5,7 @@ import { decides, membersOf, person, Refused } from './lists.ts'
 
 const DAY = 86_400_000
 export const EVENING = 4 * 3_600_000   // who isn't there stays so for what the same list plays next, this long
-export interface Play { id: number, item: string, title: number, name: string, list: string | null, person: string | null, people: string, away: string, was: string, state: 'starting' | 'on' | 'done' | 'part' | 'failed', start: number, ticks: number, paused: number, paused_by: string | null, intro: number, asked: number, back: number, at: number, ended: number | null }
+export interface Play { id: number, item: string, title: number, name: string, list: string | null, person: string | null, people: string, away: string, was: string, state: 'starting' | 'on' | 'done' | 'part' | 'failed', start: number, ticks: number, paused: number, paused_by: string | null, intro: number, clock: string, asked: number, back: number, at: number, ended: number | null }
 export const names = (json: string) => JSON.parse(json) as string[]
 export const playing = (db: DB) => one<Play>(db, "SELECT * FROM plays WHERE state IN ('starting', 'on') ORDER BY id DESC LIMIT 1")
 const alone = (db: DB, list: string) => membersOf(db, list).length === 1
@@ -58,6 +58,16 @@ export function startDirect(db: DB, list: string, who: string, title: number) {
 }
 export const endDirect = (db: DB, title: number, keep = '') => run(db, 'DELETE FROM direct WHERE title = ? AND list <> ?', title, keep)
 export const isDirect = (db: DB, list: string, title: number) => !decided(db, list, title) && !!direct(db, list, title)
+// Where the intro is and where the video was at some moment, all in ms. The TV says where it is only now and then, so in between it is counted on.
+export interface Clock { from: number, to: number, pos: number, at: number, still: boolean }
+export const place = (c: Clock, now: number) => c.still ? c.pos : c.pos + now - c.at
+export const SOON = 15_000   // a phone hears of it this long before, and counts down the last 5 s itself
+export const LEAST = 5_000   // with less than this left there is nothing to skip any more
+export function introOf(p: Play, now = Date.now()) {
+  if (p.state !== 'on' || !p.intro || !p.clock) return null
+  const c = JSON.parse(p.clock) as Clock; const pos = place(c, now); const left = c.to - LEAST - pos
+  return left > 0 && c.from - pos < SOON ? { in: Math.max(0, c.from - pos), left, still: c.still } : null
+}
 // Skip intro (owner, 2026-12-25): only whoever decides for the group; from Browse that is whoever plays it, their list being their own.
 export function maySkip(db: DB, list: string, who: string, id: number) {
   const p = mayPause(db, list, who, id); if (!decides(db, list, who)) throw new Refused('Only the group\'s owner skips the intro.', 403)
@@ -155,7 +165,7 @@ export function answerCheck(db: DB, who: string, ids: number[], people: string[]
 // ---------------------------------------------------------------- what the Vote page shows
 export function tvView(db: DB, list: string, who: string) {
   const name = new Map(all(db, 'SELECT id, name FROM people').map(p => [p.id as string, p.name as string])); const now = Date.now()
-  const show = (p: Play) => ({ id: p.id, title: p.title, called: (one(db, 'SELECT name FROM titles WHERE id = ?', p.title)?.name ?? '') as string, name: p.name, state: p.state, paused: !!p.paused, pausedBy: p.paused && p.paused_by ? name.get(p.paused_by) ?? p.paused_by : null, resumed: p.start > 0, intro: p.state === 'on' && !!p.intro && !!p.list && decides(db, p.list, who), people: names(p.people).map(w => ({ id: w, name: name.get(w) ?? w, here: !names(p.away).includes(w) })) })
+  const show = (p: Play) => ({ id: p.id, title: p.title, called: (one(db, 'SELECT name FROM titles WHERE id = ?', p.title)?.name ?? '') as string, name: p.name, state: p.state, paused: !!p.paused, pausedBy: p.paused && p.paused_by ? name.get(p.paused_by) ?? p.paused_by : null, resumed: p.start > 0, intro: p.list && decides(db, p.list, who) ? introOf(p, now) : null, people: names(p.people).map(w => ({ id: w, name: name.get(w) ?? w, here: !names(p.away).includes(w) })) })
   const on = playing(db); const mine = on?.list === list
   const last = one<Play>(db, 'SELECT * FROM plays WHERE list = ? AND at > ? ORDER BY id DESC LIMIT 1', list, now - DAY)
   const done = one<Play>(db, "SELECT * FROM plays WHERE list = ? AND state = 'done' AND ended > ? ORDER BY id DESC LIMIT 1", list, now - DAY / 2)

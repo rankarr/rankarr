@@ -198,17 +198,22 @@ test('the last episode: Play says so', async (t) => {
   const { db, id, ask, mark } = await world(t); const s = id(4); votedIn(db, 'us', s); await ask('us', 'casey', id(3)); run(db, "INSERT OR REPLACE INTO tv_runs VALUES (?, 'us', ?, NULL, NULL, 0)", s, T.runOf(db, 'us', s).run)
   mark('tv', 'i2e0'); mark('tv', 'i2e1'); assert.match((await ask('us', 'casey', s)).no, /all there is/)
 })
-test('skip intro: only while it is on, only by the group\'s owner, whose phone says so, and only forward', async (t) => {
-  const { f, db, id, ask, browse, skip, watch, look, last, told } = await world(t); const s = id(3); votedIn(db, 'us', s); f.intros.set('i1e0', [60 * 1e7, 150 * 1e7]); f.intros.set('i2e0', [0, 90 * 1e7]); const on = (who = 'casey') => T.tvView(db, 'us', who).on!.intro
+test('skip intro: counted down to, only by the group\'s owner, whose phone says so, and only forward', async (t) => {
+  const { f, db, id, ask, browse, skip, pause, watch, look, last, told } = await world(t); const s = id(3); votedIn(db, 'us', s); f.intros.set('i1e0', [60 * 1e7, 150 * 1e7]); f.intros.set('i2e0', [0, 90 * 1e7])
+  const view = (who = 'casey') => T.tvView(db, 'us', who).on!.intro; const near = (a: number, b: number) => assert.ok(Math.abs(a - b) < 1500, `${a} is not about ${b}`)
   const at = async (sec: number) => { f.tv.ticks = sec * 1e7; await look() }; const jumps = () => f.calls.filter(c => c.includes('Seek')).length
-  await ask('us', 'casey', s); await look(); await look(); assert.equal(on(), false); assert.equal(told.length, 0); await at(61); assert.equal(on(), true); assert.equal(on('connie'), false)
-  assert.deepEqual([told[0].who, told[0].body, told[0].url, told[0].skip], ['casey', 'Show S1 E1: tap to skip', '/?list=us', { list: 'us', id: last().id }]); assert.ok(told[0].until - Date.now() > 85_000)
-  assert.match((await skip('us', 'alice', last().id)).no, /not in this group/); assert.match((await skip('us', 'connie', last().id)).no, /owner/); assert.equal((await skip('us', 'casey', last().id)).ok, true); assert.equal(f.tv.ticks, 150 * 1e7); assert.equal(on(), false)
-  await at(100); assert.equal(on(), false)   // the TV still says the old place
-  t.mock.timers.enable({ apis: ['Date'], now: Date.now() + 16_000 }); await look(); assert.equal(on(), true); await at(148); assert.equal(on(), false)   // gone back by hand; too late to be of use
-  await at(200); await skip('us', 'casey', last().id); assert.equal(jumps(), 1); assert.equal(told.length, 1); await watch(1, 'i1e1'); await look(); assert.equal(on(), false)   // no intro known there
+  await ask('us', 'casey', s); await look(); await look(); assert.equal(view(), null); assert.equal(told.length, 0); assert.match((await skip('us', 'casey', last().id)).no, /still to come/); await at(40); assert.equal(view(), null)
+  await at(48); near(view()!.in, 12_000); near(view()!.left, 97_000); assert.equal(view('connie'), null); assert.equal(told.length, 0)   // their phone counts from here
+  // The TV said so 5 s ago: it is further by now. Paused: it isn't.
+  f.tv.heard = 5000; await look(); near(view()!.in, 7000); assert.equal(told.length, 1); near(told[0].from - Date.now(), 7000); near(told[0].until - Date.now(), 97_000)
+  assert.deepEqual([told[0].who, told[0].body, told[0].url, told[0].skip], ['casey', 'Show S1 E1: tap to skip', '/?list=us', { list: 'us', id: last().id }])
+  await pause('us', 'connie', last().id, true); await look(); near(view()!.in, 12_000); assert.equal(view()!.still, true); await pause('us', 'connie', last().id, false); f.tv.heard = 0; await at(61); assert.equal(view()!.in, 0); assert.equal(view()!.still, false)
+  assert.match((await skip('us', 'alice', last().id)).no, /not in this group/); assert.match((await skip('us', 'connie', last().id)).no, /owner/); assert.equal((await skip('us', 'casey', last().id)).ok, true); assert.equal(f.tv.ticks, 150 * 1e7); assert.equal(view(), null)
+  await at(100); assert.equal(view(), null)   // the TV still says the old place
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() + 16_000 }); await look(); assert.equal(view()!.in, 0); await at(148); assert.equal(view(), null)   // gone back by hand; too late to be of use
+  await at(200); await skip('us', 'casey', last().id); assert.equal(jumps(), 1); assert.equal(told.length, 1); await watch(1, 'i1e1'); await look(); assert.equal(view(), null)   // no intro known there
   f.show(null); await look(); run(db, "UPDATE people SET direct = 1 WHERE id = 'connie'"); await browse('connie', 'connie', id(4)); await look(); await look()   // from Browse: whoever plays it
-  assert.equal(told[1]?.who, 'connie'); assert.equal(T.tvView(db, 'connie', 'connie').on!.intro, true); assert.ok((await skip('connie', 'connie', last().id)).ok)
+  assert.equal(told[1]?.who, 'connie'); assert.equal(T.tvView(db, 'connie', 'connie').on!.intro!.in, 0); assert.ok((await skip('connie', 'connie', last().id)).ok)
 })
 test('from Browse: only who may, only for themselves; goes on where they are, and what they are on stays', async (t) => {
   const { f, db, id, browse, has, mark, watch, look, last } = await world(t); const s = id(3); const o = id(1); mark('casey', 'i1e0')

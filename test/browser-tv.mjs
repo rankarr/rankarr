@@ -30,16 +30,22 @@ await connie.locator('.who button', { hasText: 'Casey' }).click(); await casey.l
 const v = await api(casey, 'list/us'); assert.equal(v.tv.done.name, 'S1 E1'); assert.equal(v.tv.done.people.find(p => p.id === 'casey').here, false)
 assert.match((await api(connie, 'list/us', { do: 'play', title: series.id })).message, /already/)
 assert.equal((await api(connie, 'list/connie')).tv.busy, true); assert.equal((await api(connie, 'list/connie')).tv.on, null)
-await casey.getByRole('button', { name: 'Skip intro' }).waitFor(); assert.equal(await connie.getByRole('button', { name: 'Skip intro' }).count(), 0); await wide(casey); await shot(casey, 'tv-3b-intro'); 
+// 12 s before the intro, at real speed: it counts down, then it can be pressed.
+await fetch('http://127.0.0.1:8091/tv?at=48&speed=1'); const soon = casey.getByRole('button', { name: /Skip intro in [1-5]/ }); await soon.waitFor(); assert.ok(await soon.isDisabled()); await wide(casey); await shot(casey, 'tv-3a-countdown')
+await casey.getByRole('button', { name: 'Skip intro', exact: true }).waitFor(); assert.ok(await casey.getByRole('button', { name: 'Skip intro', exact: true }).isEnabled()); assert.equal(await connie.getByRole('button', { name: 'Skip intro' }).count(), 0); await wide(casey); await shot(casey, 'tv-3b-intro'); 
 // His phone said so too, and a tap on that does it.
 const m = (await (await fetch(`${pushAt}/sent`)).json()).filter(s => s.to === 'casey').map(s => s.message).find(m => m.skip); assert.match(m.body, /Kestrel Station S1 E2: tap to skip/)
 const cdp = await casey.context().newCDPSession(casey); let reg; cdp.on('ServiceWorker.workerRegistrationUpdated', e => { reg = e.registrations.at(-1)?.registrationId ?? reg }); await cdp.send('ServiceWorker.enable'); await casey.waitForTimeout(300)
 const push = async (x) => { await cdp.send('ServiceWorker.deliverPushMessage', { origin: base, registrationId: reg, data: JSON.stringify(x) }); await casey.waitForTimeout(400) }; const sw = casey.context().serviceWorkers()[0]; const shown = () => sw.evaluate(async () => (await registration.getNotifications()).map(n => n.title))
+await push({ ...m, from: Date.now() + 1500 }); assert.deepEqual(await shown(), []); await casey.waitForTimeout(1500); assert.deepEqual(await shown(), ['Skip the intro?']); await sw.evaluate(async () => (await registration.getNotifications()).forEach(n => n.close()))   // comes early, shown when the intro begins
 await push({ ...m, until: Date.now() + 1500 }); assert.deepEqual(await shown(), ['Skip the intro?']); await casey.waitForTimeout(1700); assert.deepEqual(await shown(), [])   // goes by itself when the intro is over
 await push(m); await sw.evaluate(async () => { const [n] = await registration.getNotifications(); dispatchEvent(new NotificationEvent('notificationclick', { notification: n })) })
 await casey.getByRole('button', { name: 'Skip intro' }).waitFor({ state: 'detached' }); assert.equal(casey.url().includes('list='), false)
 assert.equal(await casey.evaluate(async () => (await fetch('/sw.js?v=2')).headers.get('cache-control')), 'no-store')
 await push({ ...m, skip: { ...m.skip, id: 9999 } }); await sw.evaluate(async () => { const [n] = await registration.getNotifications(); dispatchEvent(new NotificationEvent('notificationclick', { notification: n })) }); await casey.waitForURL(/list=us/)   // it can't: the page instead
+// Up Next was updated meanwhile: back to it, it loads the new one.
+await casey.route('**/_nuxt/builds/latest.json', r => r.fulfill({ json: { id: 'newer' } })); await casey.evaluate(() => { window.old = true; document.dispatchEvent(new Event('visibilitychange')) }); await casey.waitForFunction(() => !window.old); await casey.unroute('**/_nuxt/builds/latest.json'); await casey.waitForLoadState('networkidle')
+await fetch('http://127.0.0.1:8091/tv?at=200&speed=60')
 // Started with the TV's own remote: casey, who owns the group, says who it was. (The pretend TV is told directly.)
 await fetch('http://127.0.0.1:8091/tv?play=i10e0'); await casey.getByText('Not started from Up Next').waitFor(); await wide(casey); await shot(casey, 'tv-4-check')
 assert.equal(await connie.getByText('Not started from Up Next').count(), 0)

@@ -8,6 +8,16 @@ const next = computed(() => props.tv.next[props.title])
 const pressed = ref(false)   // the answer comes when the TV has been told; a disk that sleeps takes a little longer
 watch(() => props.busy, (b) => { if (!b) pressed.value = false })
 const state = computed(() => !on.value ? '' : on.value.state === 'starting' ? 'Starting on the TV…' : on.value.paused ? on.value.pausedBy ? `Paused by ${on.value.pausedBy}` : 'Paused on the TV' : 'On the TV now')
+// Skip intro: 5 s before it begins, counting down (owner, 2026-12-25). In between two answers of the server the phone counts itself.
+const now = ref(Date.now()); const got = ref(now.value)
+watch(() => on.value?.intro, () => { got.value = now.value = Date.now() })
+const intro = computed(() => {
+  const i = on.value?.intro; if (!i) return null
+  const gone = i.still ? 0 : now.value - got.value; const wait = i.in - gone
+  return i.left - gone > 0 && wait <= 5000 ? Math.max(0, Math.ceil(wait / 1000)) : null
+})
+let tick: ReturnType<typeof setInterval>
+onMounted(() => { tick = setInterval(() => { if (on.value?.intro) now.value = Date.now() }, 200) }); onUnmounted(() => clearInterval(tick))
 </script>
 
 <template>
@@ -15,7 +25,7 @@ const state = computed(() => !on.value ? '' : on.value.state === 'starting' ? 'S
     <template v-if="on">
       <p class="small gold" role="status">{{ state }}{{ on.name ? `: ${on.name}` : '' }}</p>
       <div v-if="on.state === 'on'" class="row"><button :class="{ main: on.paused }" :disabled="busy" @click="emit('act', { do: 'pause', id: on.id, on: !on.paused })">{{ on.paused ? 'Resume' : 'Pause' }}</button>
-        <button v-if="on.intro" class="main" :disabled="busy" @click="emit('act', { do: 'skip-intro', id: on.id })">Skip intro</button></div>
+        <button v-if="intro !== null" class="main" :disabled="busy || intro > 0" @click="emit('act', { do: 'skip-intro', id: on.id })">Skip intro{{ intro ? ` in ${intro}` : '' }}</button></div>
     </template>
     <template v-else-if="!beside">
       <button class="main" :disabled="busy" @click="pressed = true; emit('act', { do: 'play', title })">{{ pressed && busy ? 'Starting on the TV…' : 'Play on TV' }}</button>

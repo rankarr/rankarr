@@ -183,7 +183,8 @@ CREATE TABLE IF NOT EXISTS plays (  -- every video that began on the TV (README 
   state TEXT NOT NULL,                          -- starting, on, done (watched to the end), part, failed (never began)
   start INTEGER NOT NULL DEFAULT 0, ticks INTEGER NOT NULL DEFAULT 0, paused INTEGER NOT NULL DEFAULT 0,
   paused_by TEXT,                               -- who pressed Pause in Up Next; empty: the TV's own remote or keyboard
-  intro INTEGER NOT NULL DEFAULT 0,             -- 1: the intro is on now, so it can be skipped
+  intro INTEGER NOT NULL DEFAULT 0,             -- 1: the intro is still to come, or on
+  clock TEXT NOT NULL DEFAULT '',               -- then where it is and where the video was when, for the countdown: {from, to, pos, at, still}, in ms
   asked INTEGER NOT NULL DEFAULT 0,             -- 1: not started from Up Next, somebody has to say who watched it
   back INTEGER NOT NULL DEFAULT 0,              -- 1: put the TV's own mark back as it was; 2: done
   at INTEGER NOT NULL, ended INTEGER
@@ -271,6 +272,7 @@ export function open(dir: string, ownerEmail?: string): DB {
     }
     if (!db.prepare("SELECT 1 FROM pragma_table_info('plays') WHERE name = 'paused_by'").get()) db.exec('ALTER TABLE plays ADD COLUMN paused_by TEXT')
     if (!db.prepare("SELECT 1 FROM pragma_table_info('plays') WHERE name = 'intro'").get()) db.exec('ALTER TABLE plays ADD COLUMN intro INTEGER NOT NULL DEFAULT 0')
+    if (!db.prepare("SELECT 1 FROM pragma_table_info('plays') WHERE name = 'clock'").get()) db.exec("ALTER TABLE plays ADD COLUMN clock TEXT NOT NULL DEFAULT ''")
     if (!db.prepare("SELECT 1 FROM pragma_table_info('people') WHERE name = 'direct'").get()) db.exec('ALTER TABLE people ADD COLUMN direct INTEGER NOT NULL DEFAULT 0')
     if (!db.prepare("SELECT 1 FROM pragma_table_info('lists') WHERE name = 'icon'").get()) db.exec('ALTER TABLE lists ADD COLUMN icon TEXT')
     if (!db.prepare("SELECT 1 FROM pragma_table_info('lists') WHERE name = 'owner'").get()) db.exec('ALTER TABLE lists ADD COLUMN owner TEXT')
