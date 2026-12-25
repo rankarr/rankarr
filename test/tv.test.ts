@@ -42,10 +42,14 @@ async function world(t: any, writes = 'stars,seen,requests,tv') {
     const n = run(db, "INSERT INTO asks (kind, q, at) VALUES ('skip', ?, ?)", JSON.stringify({ list, who, id }), Date.now()).lastInsertRowid
     await others(); await lounge.answer(); return JSON.parse(one(db, 'SELECT answer FROM asks WHERE id = ?', n)!.answer)
   }
+  const stop = async (list: string, who: string, id: number) => {
+    const n = run(db, "INSERT INTO asks (kind, q, at) VALUES ('stop', ?, ?)", JSON.stringify({ list, who, id }), Date.now()).lastInsertRowid
+    await others(); await lounge.answer(); return JSON.parse(one(db, 'SELECT answer FROM asks WHERE id = ?', n)!.answer)
+  }
   const has = (who: string, series = 1) => [0, 1, 2, 3].map(n => f.played.get(`u-${who}/i${series}e${n}`)?.Played ? 1 : 0).join('')
   const mark = (who: string, item: string, ticks = 0) => f.played.set(`u-${who}/${item}`, { Played: !ticks, PlaybackPositionTicks: ticks })
   const watch = async (share: number, then: string | null = null) => { f.tv.ticks = f.RUN * share; await lounge.look(); f.show(then); await lounge.look(); await work() }
-  return { f, db, log, id, work, ask, browse, pause, skip, has, mark, watch, look: () => lounge.look(), told, wait: () => lounge.wait(), again: () => { lounge = make() }, last: () => one<T.Play>(db, 'SELECT * FROM plays ORDER BY id DESC LIMIT 1')! }
+  return { f, db, log, id, work, ask, browse, pause, skip, stop, has, mark, watch, look: () => lounge.look(), told, wait: () => lounge.wait(), again: () => { lounge = make() }, last: () => one<T.Play>(db, 'SELECT * FROM plays ORDER BY id DESC LIMIT 1')! }
 }
 const votedIn = (db: any, list: string, title: number) => { run(db, "INSERT INTO queue VALUES (?, 'western', 0, ?, ?)", list, title, Date.now()); run(db, "INSERT INTO history (list, title, what, detail, at) VALUES (?, ?, 'voted in', '{}', ?)", list, title, Date.now()) }
 
@@ -111,6 +115,16 @@ test('a TV that begins at the start all the same: one jump to where they were', 
   await ask('us', 'casey', s); await look(); await watch(0.5); f.tv.early = f.RUN; await ask('us', 'casey', s); await look(); await look(); assert.equal(jumps(), 0)
   t.mock.timers.enable({ apis: ['Date'], now: Date.now() + 6000 }); await look(); assert.equal(jumps(), 1); assert.equal(f.tv.ticks, f.RUN / 2 - 10 * 1e7)
   t.mock.timers.tick(6000); await look(); assert.equal(jumps(), 1)
+})
+test('stopped from a phone; and something else of their own started over it', async (t) => {
+  const { f, db, id, ask, browse, stop, look, last, has, work } = await world(t); const s = id(3); const o = id(4); votedIn(db, 'us', s); run(db, "UPDATE people SET direct = 1 WHERE id IN ('casey', 'connie')")
+  await ask('us', 'casey', s); await look(); f.tv.ticks = f.RUN * 0.4; await look()
+  assert.match((await stop('us', 'alice', last().id)).no, /not in this group/); assert.match((await stop('us', 'connie', last().id - 1)).no, /not on any more/); assert.ok(f.tv.item)
+  assert.match((await browse('connie', 'connie', o)).no, /Something else/); assert.equal(f.tv.item, 'i1e0')   // the group's, not hers
+  assert.deepEqual(await stop('us', 'connie', last().id), { ok: true }); assert.equal(f.tv.item, null); assert.deepEqual([last().state, last().ticks], ['part', f.RUN * 0.4]); assert.equal(T.tvView(db, 'us', 'casey').on, null); await work(); assert.equal(has('casey'), '0000')
+  await ask('us', 'casey', s); await look(); assert.equal(f.tv.ticks, f.RUN * 0.4 - 10 * 1e7); await stop('us', 'casey', last().id)   // goes on from there
+  assert.ok((await browse('connie', 'connie', o)).ok); await look(); f.tv.ticks = f.RUN * 0.3; await look(); const first = last().id; const film = id(1); assert.match((await browse('connie', 'connie', o)).no, /already/); assert.match((await browse('casey', 'casey', film)).no, /Something else/)
+  assert.ok((await browse('connie', 'connie', film)).ok); await look(); assert.equal(last().title, film); const was = one<T.Play>(db, 'SELECT * FROM plays WHERE id = ?', first)!; assert.deepEqual([was.state, was.ticks], ['part', f.RUN * 0.3])
 })
 test('subtitles: the whole of it when it is not spoken in English, also for the next episode', async (t) => {
   const W = (l: [string, string?, boolean?][]) => l.map(([language, title = '', forced = false], n) => ({ index: n + 3, language, title, forced }))

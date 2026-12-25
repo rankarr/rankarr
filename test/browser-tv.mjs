@@ -21,6 +21,7 @@ await api(casey, 'list/us', { do: 'current', title: series.id }); await casey.re
 await connie.getByRole('button', { name: 'Play on TV' }).click(); await connie.getByText('Starting on the TV…').first().waitFor(); await shot(connie, 'tv-1-starting')
 await casey.getByText('On the TV now: S1 E1').waitFor(); await wide(casey); await shot(casey, 'tv-2-on')
 // Paused on one phone: it says who, on both.
+await connie.getByRole('button', { name: 'Stop' }).click(); await connie.getByRole('button', { name: 'Play on TV' }).waitFor(); await casey.getByRole('button', { name: 'Play on TV' }).waitFor(); await connie.getByRole('button', { name: 'Play on TV' }).click(); await connie.getByText('On the TV now: S1 E1').waitFor()   // stopped, and started again
 await connie.getByRole('button', { name: 'Pause' }).click(); await connie.getByText('Paused by Connie').waitFor(); await casey.getByText('Paused by Connie: S1 E1').waitFor(); await wide(casey); await shot(casey, 'tv-2b-paused')
 await casey.getByRole('button', { name: 'Resume' }).click(); await connie.getByRole('button', { name: 'Pause' }).waitFor(); await connie.getByText('On the TV now: S1 E1').waitFor()
 await connie.locator('.who button', { hasText: 'Casey' }).click(); await casey.locator('.who button[aria-pressed="false"]', { hasText: 'Casey' }).waitFor(); await shot(casey, 'tv-3-away')

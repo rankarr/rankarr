@@ -117,7 +117,7 @@ export async function readSeason(db: DB, dir: string, sr: Seerr, al: AniList, ye
 // It faces the internet, so what it asks is checked here once more. An answer is only numbers of titles, never anything Seerr said.
 export async function answer(db: DB, dir: string, sr: Seerr, al: AniList, log: (m: string) => void, busy: Set<number>) {
   run(db, 'DELETE FROM asks WHERE at < ?', Date.now() - DAY)
-  await Promise.all(all(db, 'SELECT * FROM asks WHERE answer IS NULL AND kind NOT IN (\'play\', \'pause\', \'skip\') AND at > ? ORDER BY id LIMIT 20', Date.now() - 60_000).filter(a => !busy.has(a.id)).map(async (a) => {
+  await Promise.all(all(db, 'SELECT * FROM asks WHERE answer IS NULL AND kind NOT IN (\'play\', \'pause\', \'skip\', \'stop\') AND at > ? ORDER BY id LIMIT 20', Date.now() - 60_000).filter(a => !busy.has(a.id)).map(async (a) => {
     busy.add(a.id)
     let said: object
     try {

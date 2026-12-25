@@ -69,6 +69,7 @@ export function fakes(made: Made[], notOnDisk: Made[], people: string[]) {
     if ((m = p.match(/^\/Sessions\/lounge\/(.+)$/))) {
       if (m[1] === 'Playing') { tv.sound = q.get('audioStreamIndex') && !tv.deaf ? Number(q.get('audioStreamIndex')) : null; tv.words = q.get('subtitleStreamIndex') && !tv.deaf ? Number(q.get('subtitleStreamIndex')) : null; show(q.get('itemIds'), Math.max(0, Number(q.get('startPositionTicks') ?? 0) - tv.early)); tv.ready = Date.now() + tv.slow } else if (m[1] === 'Playing/Seek') Object.assign(tv, { ticks: Number(q.get('seekPositionTicks')), since: Date.now() })
       else if (m[1] === 'Playing/Pause' || m[1] === 'Playing/Unpause') Object.assign(tv, { ticks: where(), since: Date.now(), paused: m[1] === 'Playing/Pause' })
+      else if (m[1] === 'Playing/Stop') show(null)
       else if (m[1] === 'Command') { const c = JSON.parse(raw); tv[c.Name === 'SetSubtitleStreamIndex' ? 'words' : 'sound'] = Number(c.Arguments.Index) }
       else if (m[1] === 'Command/ToggleFullscreen') tv.full = !tv.full; else return send({}, 404)
       res.writeHead(204).end(); return

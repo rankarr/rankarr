@@ -52,6 +52,7 @@ export function jellyfin(base: string, key: string) {
     async listens(session: string) { await call('Jellyfin capabilities', `${base}/Sessions/Capabilities?id=${session}&playableMediaTypes=Audio,Video&supportsMediaControl=true`, { method: 'POST', headers }) },
     async playNow(session: string, item: string, sound: number | null, ticks = 0, words: number | null = null) { await call('Jellyfin play', `${base}/Sessions/${session}/Playing?playCommand=PlayNow&itemIds=${item}${sound === null ? '' : `&audioStreamIndex=${sound}`}${words === null ? '' : `&subtitleStreamIndex=${words}`}${ticks ? `&startPositionTicks=${ticks}` : ''}`, { method: 'POST', headers }) },
     async seek(session: string, ticks: number) { await call('Jellyfin jump', `${base}/Sessions/${session}/Playing/Seek?seekPositionTicks=${ticks}`, { method: 'POST', headers }) },
+    async stop(session: string) { await call('Jellyfin stop', `${base}/Sessions/${session}/Playing/Stop`, { method: 'POST', headers }) },
     async pause(session: string, on: boolean) { await call('Jellyfin pause', `${base}/Sessions/${session}/Playing/${on ? 'Pause' : 'Unpause'}`, { method: 'POST', headers }) },
     // Where the intro is, in ticks: from the Intro Skipper plugin, for most episodes.
     async intro(item: string): Promise<{ from: number, to: number } | null> {
