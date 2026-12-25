@@ -13,7 +13,7 @@ export function fakes(made: Made[], notOnDisk: Made[], people: string[]) {
   const calls: string[] = []; const requests: { by: string, tmdb: number, seasons?: number[] }[] = []; const seasons = new Map<string, Aired[]>(); let may = ['casey', 'connie']
   let down = false
   // The TV: Jellium Desktop signed in as `user`. speed: how much faster than real time it plays; 0 (tests): a test moves it.
-  const tv = { on: true, hears: true, connected: true, user: 'tv', item: null as string | null, ticks: 0, since: 0, speed: 0, paused: false, full: false, slow: 0, early: 0, heard: 0, ready: 0, sound: null as number | null, deaf: false }; const RUN = 144e8
+  const tv = { on: true, hears: true, connected: true, user: 'tv', item: null as string | null, ticks: 0, since: 0, speed: 0, paused: false, full: false, slow: 0, early: 0, ready: 0, sound: null as number | null, deaf: false }; const RUN = 144e8
   const where = () => tv.ticks + (tv.item && !tv.paused ? (Date.now() - tv.since) * 1e4 * tv.speed : 0)
   const show = (id: string | null, ticks = 0) => {   // what plays now ends, and Jellyfin writes down how far it was
     if (tv.item) { const p = where() / RUN; const u = `u-${tv.user}`; played.set(`${u}/${tv.item}`, p >= 0.9 ? { Played: true, PlaybackPositionTicks: 0 } : { Played: data(u, tv.item).Played, PlaybackPositionTicks: p < 0.05 ? 0 : where() }) }
@@ -64,7 +64,7 @@ export function fakes(made: Made[], notOnDisk: Made[], people: string[]) {
     if (req.headers.authorization !== 'MediaBrowser Token="jk"') return send({}, 401)
     let m
     if (p === '/Users') return send(['seerr-admin', 'tv', ...people].map(n => ({ Name: n, Id: `u-${n}` })))
-    if (p === '/Sessions') { const i = playing(); return send([{ Id: 'web', UserName: 'casey', Client: 'Jellyfin Web', SupportsRemoteControl: true }, { Id: 'key', UserName: 'tv', Client: 'jellyfin-key-upnext', DeviceName: 'Jellyfin Server', SupportsRemoteControl: false }, ...(tv.on ? [{ Id: 'lounge', UserName: tv.user, Client: 'Jellium Desktop', SupportsRemoteControl: tv.hears, LastPlaybackCheckIn: new Date(Date.now() - tv.heard).toISOString(), NowPlayingItem: i ?? undefined, PlayState: { PositionTicks: Math.round(where()), IsPaused: tv.paused, ...(tv.item && { AudioStreamIndex: tv.sound ?? sounds.get(tv.item)?.chosen }) } }] : [])]) }
+    if (p === '/Sessions') { const i = playing(); return send([{ Id: 'web', UserName: 'casey', Client: 'Jellyfin Web', SupportsRemoteControl: true }, { Id: 'key', UserName: 'tv', Client: 'jellyfin-key-upnext', DeviceName: 'Jellyfin Server', SupportsRemoteControl: false }, ...(tv.on ? [{ Id: 'lounge', UserName: tv.user, Client: 'Jellium Desktop', SupportsRemoteControl: tv.hears, NowPlayingItem: i ?? undefined, PlayState: { PositionTicks: Math.round(where()), IsPaused: tv.paused, ...(tv.item && { AudioStreamIndex: tv.sound ?? sounds.get(tv.item)?.chosen }) } }] : [])]) }
     if (p === '/Sessions/Capabilities') { if (q.get('id') !== 'lounge') return send({}, 404); tv.hears = tv.connected && q.get('supportsMediaControl') === 'true'; res.writeHead(204).end(); return }
     if ((m = p.match(/^\/Sessions\/lounge\/(.+)$/))) {
       if (m[1] === 'Playing') { tv.sound = q.get('audioStreamIndex') && !tv.deaf ? Number(q.get('audioStreamIndex')) : null; show(q.get('itemIds'), Math.max(0, Number(q.get('startPositionTicks') ?? 0) - tv.early)); tv.ready = Date.now() + tv.slow } else if (m[1] === 'Playing/Seek') Object.assign(tv, { ticks: Number(q.get('seekPositionTicks')), since: Date.now() })

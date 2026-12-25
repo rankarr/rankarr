@@ -111,6 +111,11 @@ test('a TV that begins at the start all the same: one jump to where they were', 
   t.mock.timers.enable({ apis: ['Date'], now: Date.now() + 6000 }); await look(); assert.equal(jumps(), 1); assert.equal(f.tv.ticks, f.RUN / 2 - 10 * 1e7)
   t.mock.timers.tick(6000); await look(); assert.equal(jumps(), 1)
 })
+test('gone back on the TV just after a start at the right place: left alone', async (t) => {
+  const { f, db, id, ask, watch, look } = await world(t); const s = id(3); votedIn(db, 'us', s)
+  await ask('us', 'casey', s); await look(); await watch(0.5); await ask('us', 'casey', s); await look(); f.tv.ticks = 20 * 1e7; await look()
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() + 6000 }); await look(); await look(); assert.ok(!f.calls.some(c => c.includes('Seek'))); assert.equal(f.tv.ticks, 20 * 1e7)
+})
 test('who is not there: unticked for the evening, and taken back from exactly what was marked', async (t) => {
   const { f, db, id, ask, has, mark, watch, look, work, last } = await world(t); const s = id(3); votedIn(db, 'office', s); mark('alice', 'i1e1', 7 * MIN)
   await ask('office', 'casey', s); await look(); T.setHere(db, 'connie', last().id, 'alice', false); await watch(1, 'i1e1')
@@ -204,10 +209,9 @@ test('skip intro: counted down to, only by the group\'s owner, whose phone says 
   const at = async (sec: number) => { f.tv.ticks = sec * 1e7; await look() }; const jumps = () => f.calls.filter(c => c.includes('Seek')).length
   await ask('us', 'casey', s); await look(); await look(); assert.equal(view(), null); assert.equal(told.length, 0); assert.match((await skip('us', 'casey', last().id)).no, /still to come/); await at(40); assert.equal(view(), null)
   await at(48); near(view()!.in, 12_000); near(view()!.left, 97_000); assert.equal(view('connie'), null); assert.equal(told.length, 0)   // their phone counts from here
-  // The TV said so 5 s ago: it is further by now. Paused: it isn't.
-  f.tv.heard = 5000; await look(); near(view()!.in, 7000); assert.equal(told.length, 1); near(told[0].from - Date.now(), 7000); near(told[0].until - Date.now(), 97_000)
+  await at(53); near(view()!.in, 7000); assert.equal(told.length, 1); near(told[0].from - Date.now(), 7000); near(told[0].until - Date.now(), 97_000)   // sent ahead, for when it begins
   assert.deepEqual([told[0].who, told[0].body, told[0].url, told[0].skip], ['casey', 'Show S1 E1: tap to skip', '/?list=us', { list: 'us', id: last().id }])
-  await pause('us', 'connie', last().id, true); await look(); near(view()!.in, 12_000); assert.equal(view()!.still, true); await pause('us', 'connie', last().id, false); f.tv.heard = 0; await at(61); assert.equal(view()!.in, 0); assert.equal(view()!.still, false)
+  await pause('us', 'connie', last().id, true); await look(); near(view()!.in, 7000); assert.equal(view()!.still, true); await pause('us', 'connie', last().id, false); await at(61); assert.equal(view()!.in, 0); assert.equal(view()!.still, false)
   assert.match((await skip('us', 'alice', last().id)).no, /not in this group/); assert.match((await skip('us', 'connie', last().id)).no, /owner/); assert.equal((await skip('us', 'casey', last().id)).ok, true); assert.equal(f.tv.ticks, 150 * 1e7); assert.equal(view(), null)
   await at(100); assert.equal(view(), null)   // the TV still says the old place
   t.mock.timers.enable({ apis: ['Date'], now: Date.now() + 16_000 }); await look(); assert.equal(view()!.in, 0); await at(148); assert.equal(view(), null)   // gone back by hand; too late to be of use
