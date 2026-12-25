@@ -945,16 +945,20 @@ function record(db: DB, list: string, id: number, what: string, detail: object) 
 
 // ---------------------------------------------------------------- hate watches: a vote of their own
 // Films and series together (owner, 2026-12-25): what somebody here marked and hasn't watched yet. A mark is a yes, the others can join in or
-// say no; most yeses first, then the worst rated. A no costs nobody's ranking anything.
-export function hateWatches(db: DB, list: string): { id: number, yes: string[], no: string[] }[] {
+// say no; most yeses first, then the worst rated. A no costs nobody's ranking anything. `later`: marked, but it can't be watched here yet, and
+// why; the page has to say so, or it looks as if nobody marked anything (owner, 2026-12-25: all three were still airing).
+interface Hated { id: number, yes: string[], no: string[], later: { why: 'airing' | 'seen', who: string, until: number | null } | null }
+function hated(db: DB, list: string): Hated[] {
   const m = membersOf(db, list); const out = leftOut(db, list); const by = new Map<number, Map<string, boolean>>()
   for (const r of all(db, `SELECT d.title, d.person FROM members m JOIN deck d ON d.person = m.person AND d.choice = 'hate' LEFT JOIN seen s ON s.person = d.person AND s.title = d.title
     WHERE m.list = ? AND (s.person IS NULL OR NOT (${SEEN}))`, list)) by.set(r.title, (by.get(r.title) ?? new Map()).set(r.person, true))
   for (const r of all(db, 'SELECT title, person, yes FROM hate_votes WHERE list = ?', list)) if (m.includes(r.person)) by.get(r.title)?.set(r.person, !!r.yes)
   return [...by].map(([id, v]) => ({ id, t: title(db, id), yes: m.filter(p => v.get(p) === true), no: m.filter(p => v.get(p) === false) }))
-    .filter(({ id, t }) => !out.has(id) && t.airing !== 1 && fits(t.style, takesOf(db, list, t.kind)))
-    .sort((a, b) => b.yes.length - a.yes.length || a.no.length - b.no.length || (a.t.rating ?? 99) - (b.t.rating ?? 99) || a.t.name.localeCompare(b.t.name)).map(({ id, yes, no }) => ({ id, yes, no }))
+    .filter(({ t }) => fits(t.style, takesOf(db, list, t.kind)))
+    .sort((a, b) => b.yes.length - a.yes.length || a.no.length - b.no.length || (a.t.rating ?? 99) - (b.t.rating ?? 99) || a.t.name.localeCompare(b.t.name))
+    .map(({ id, t, yes, no }) => { const o = out.get(id); return { id, yes, no, later: o ? { why: 'seen', ...o } : t.airing === 1 ? { why: 'airing', who: '', until: null } : null } })
 }
+export const hateWatches = (db: DB, list: string) => hated(db, list).filter(h => !h.later)
 const mustBeHated = (db: DB, list: string, id: number) => { if (!hateWatches(db, list).some(h => h.id === id)) throw new Refused('That is no longer a hate watch here. Look again.', 409) }
 export function voteHate(db: DB, list: string, who: string, id: number, yes: boolean) {
   tx(db, () => { mustBeIn(db, list, who); mustBeHated(db, list, id); run(db, 'INSERT OR REPLACE INTO hate_votes VALUES (?, ?, ?, ?, ?)', list, id, who, yes ? 1 : 0, Date.now()) })
@@ -1265,6 +1269,7 @@ export function view(db: DB, list: string, who: string) {
       .map(id => ({ ...card(db, id, who), by: all(db, "SELECT m.person FROM members m JOIN deck d ON d.person = m.person JOIN people p ON p.id = m.person WHERE m.list = ? AND d.title = ? AND d.choice = 'rewatch' ORDER BY p.sort", list, id).map(r => names.get(r.person)!) }))
       .sort((a, b) => b.by.length - a.by.length || (b.rating ?? 0) - (a.rating ?? 0)),
     hate: hateWatches(db, list).map(h => ({ ...card(db, h.id, who), yes: h.yes.map(p => names.get(p)!), no: h.no.map(p => names.get(p)!), mine: h.yes.includes(who) ? true : h.no.includes(who) ? false : null, asked: title(db, h.id).on_disk ? null : asked(db, h.id) })),
+    hateLater: hated(db, list).filter(h => h.later).map(h => ({ ...card(db, h.id, who), by: h.yes.map(p => names.get(p)!), later: { ...h.later!, who: names.get(h.later!.who) ?? '' } })),
     waiting: waitingFor(db, who),
     // Would be in the votes, but: it is still airing, somebody who has seen it doesn't want it again yet, or you said it isn't
     // for this group. That last one is only shown to whoever said so.

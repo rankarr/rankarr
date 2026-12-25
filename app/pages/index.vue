@@ -8,7 +8,7 @@ watch(hating, (on) => { localStorage.setItem('hating', on ? '1' : ''); red(on) }
 function red(on: boolean) { document.documentElement.classList.toggle('hate', on); document.querySelector('meta[name=theme-color]')?.setAttribute('content', on ? '#250d14' : '#15121b') }
 onUnmounted(() => red(false))
 const hateKind = ref<'film' | 'series' | ''>('')   // chosen by hand; else where there is something
-const hates = computed(() => { const l = v.value?.hate ?? []; const kind = hateKind.value || (l.some(c => c.kind === 'film') || !l.length ? 'film' : 'series'); return { kind, list: l.filter(c => c.kind === kind) } })
+const hates = computed(() => { const l = v.value?.hate ?? []; const late = v.value?.hateLater ?? []; const kind = hateKind.value || (l[0] ? l.find(c => c.kind === 'film') ?? l[0] : late.find(c => c.kind === 'film') ?? late[0])?.kind || 'film'; return { kind, list: l.filter(c => c.kind === kind), later: late.filter(c => c.kind === kind) } })
 const route = useRoute()   // a notification opens its own group: /?list=office
 const show = useState('show', () => '')   // the section on screen; every start of the app begins with the first
 watch(() => route.query, (q) => { if (me.value!.lists.some(x => x.id === q.list)) { chosen.value = String(q.list); show.value = String(q.show ?? ''); hating.value = false; navigateTo('/', { replace: true }) } }, { immediate: true })
@@ -105,8 +105,14 @@ const leftOut = computed(() => v.value?.leftOut.filter(o => queue.value ? o.kind
       <section v-if="hating" class="stack" aria-label="Hate watch">
         <KindSwitch :kind="hates.kind" part="" :parts="[]" @update:kind="hateKind = $event" />
         <p v-if="hates.list.length" class="muted small">{{ group ? `So bad it's good, says somebody here. ${v.decides ? 'You choose' : `${v.owner} chooses`} when it's time for one.` : 'So bad it\'s good, you said.' }}</p>
-        <p v-else class="muted">No {{ hates.kind === 'film' ? 'films' : 'series' }} to hate watch here yet. Mark one with "Hate watch", in <NuxtLink to="/swipe">Swipe</NuxtLink> or in a title's own window.</p>
+        <p v-else-if="!hates.later.length" class="muted">No {{ hates.kind === 'film' ? 'films' : 'series' }} to hate watch here yet. Mark one with "Hate watch", in <NuxtLink to="/swipe">Swipe</NuxtLink> or in a title's own window.</p>
         <ul class="stack"><HateRow v-for="c in hates.list" :key="c.id" :c="c" :decides="v.decides" :group="group" :busy="busy" @act="act" /></ul>
+        <template v-if="hates.later.length">
+          <h2>Not yet</h2>
+          <ul class="stack"><li v-for="c in hates.later" :key="c.id" class="panel again later"><PosterImg :c="c" open />
+            <div class="stack"><div><h3>{{ c.name }}</h3><p class="muted small">{{ facts(c) }}</p><p v-if="group && c.by.length" class="muted small">Hate watch of {{ and(c.by) }}</p></div>
+              <p class="small">{{ c.later.why === 'airing' ? 'Still airing. You can vote on it after the last episode.' : `${c.later.who} has seen it and doesn't want to see it again${c.later.until ? ` until ${until(c.later.until)}` : ''}.` }}</p></div></li></ul>
+        </template>
       </section>
       <template v-else>
       <KindSwitch v-if="sections.length" v-model:kind="sort" v-model:part="type" :kinds="sorts" :parts="types" />

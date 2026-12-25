@@ -688,6 +688,11 @@ test('hate watch: no favourite, a vote of its own with the most wanted first, th
   // a new season of one they watched: a hate watch again, not a favourite
   L.act(db, 'connie', 5, 'seen'); run(db, 'UPDATE seen SET watched = 8, total = 8 WHERE title = 5'); assert.ok(!hate('us').includes(5)); L.newSeason(db, 5); assert.ok(hate('us').includes(5)); assert.equal(all(db, 'SELECT * FROM stars').length, 0)
   L.act(db, 'connie', 5, 'star'); assert.deepEqual([one1(5, 'connie')!.star, one1(5, 'connie')!.hate], [true, false]); L.act(db, 'connie', 2, 'unhate'); assert.equal(one1(2, 'connie')!.hate, false)
+  // still airing: no vote yet, but the page says that it is there and why; after the last episode it is in the vote by itself
+  const later = (list = 'us') => L.view(db, list, 'casey').hateLater.map(h => [h.id, h.by, h.later.why, h.later.who])
+  L.act(db, 'connie', 4, 'hate'); assert.deepEqual(later(), []); run(db, 'UPDATE titles SET airing = 1 WHERE id = 4'); assert.ok(!hate('us').includes(4)); assert.deepEqual([later(), later('casey')], [[[4, ['Connie'], 'airing', '']], []])
+  assert.throws(() => L.voteHate(db, 'us', 'casey', 4, true), refused(409)); assert.throws(() => L.chooseHate(db, 'us', 'casey', 4), refused(409)); run(db, 'UPDATE titles SET airing = 0 WHERE id = 4'); assert.ok(hate('us').includes(4)); assert.deepEqual(later(), [])
+  L.act(db, 'casey', 4, 'seen'); L.act(db, 'casey', 4, 'done'); assert.ok(!hate('us').includes(4)); assert.deepEqual(later(), [[4, ['Connie'], 'seen', 'Casey']])
 })
 test('taking back a film that was chosen or skipped brings the votes back; an answered review stays', () => {
   const db = world(); star(db, 'alice', 1, 2, 3, 4, 5, 6, 7); rankAll(db, 'alice', 'film'); run(db, "INSERT INTO noes VALUES ('alice', 2, 2)")

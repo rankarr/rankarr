@@ -441,6 +441,11 @@ await step('hate watch: from a swipe to a vote of its own, and the owner starts 
   // it stays on, only on Vote is the screen red, a group without any says so, and a notification about a vote opens the normal page
   await c.reload(); await row.waitFor(); await nav(c, 'Browse'); await c.waitForFunction(n => getComputedStyle(document.body).backgroundColor === n, normal); await nav(c, 'Vote'); await row.waitFor(); assert.notEqual(await red(), normal)
   await c.getByRole('tablist', { name: 'Films or series' }).getByRole('tab', { name: 'Series' }).click(); await c.getByText('No series to hate watch here yet.').waitFor(); await shot(c, 'hate-none')
+  // one that is still airing isn't in the vote, but it is there with the reason
+  const send = (what, id) => c.evaluate(async ([what, id]) => (await fetch('/api/title', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ do: what, title: id }) })).status, [what, id])
+  const air = await c.evaluate(async () => (await (await fetch('/api/season')).json()).cards.find(t => t.name === 'Nap Club')); assert.equal(await send('hate', air.id), 200); await c.reload(); await c.getByRole('tablist', { name: 'Films or series' }).getByRole('tab', { name: 'Series' }).click()
+  const late = c.locator('li.later', { hasText: air.name }); await late.getByText('Still airing.').waitFor(); await late.getByText('Hate watch of Casey').waitFor(); assert.equal(await c.getByText('to hate watch here yet').count(), 0); assert.equal(await late.getByRole('button', { name: 'Yes' }).count(), 0)
+  for (const w of [320, 412]) { await c.setViewportSize({ width: w, height: 640 }); await c.waitForTimeout(150); assert.ok(await c.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `not yet at ${w}`); await shot(c, `hate-later-${w}`) }; assert.equal(await send('unhate', air.id), 200)
   await c.goto(`${base}/?list=office`); await c.locator('[data-films], .queue, [role=tab]', { hasText: 'Series' }).first().waitFor(); assert.equal(await devil.getAttribute('aria-pressed'), 'false'); assert.equal(await red(), normal); await c.context().close()
 })
 await step('nothing overflows a small phone or looks lost on a wide screen', async () => {
