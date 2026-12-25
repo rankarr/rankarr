@@ -9,6 +9,13 @@ const LABELS: Record<Deck, Record<Way, string>> = {
   season: { left: 'Leave', right: 'Add', up: 'Seen it', down: 'Skip', hate: 'Hate watch' },
   watched: { left: 'Done with it', right: 'Rewatch someday', up: 'Rate', down: 'Skip', hate: '' },
 }
+// Afterwards, in the line under the buttons. "Passed on" as in Browse: "Left" would sound like the direction.
+const DID: Record<Deck, Record<Way, string>> = {
+  mine: { left: 'Removed', right: 'Kept', up: 'Seen', down: 'Skipped', hate: 'Hate watch' },
+  new: { left: 'Passed on', right: 'Added', up: 'Seen', down: 'Skipped', hate: 'Hate watch' },
+  season: { left: 'Passed on', right: 'Added', up: 'Seen', down: 'Skipped', hate: 'Hate watch' },
+  watched: { left: 'Done with it', right: 'Rewatch someday', up: 'Rated', down: 'Skipped', hate: '' },
+}
 const NAMES: Record<Deck, string> = { new: 'Everything', mine: 'Favourites', watched: 'Watched', season: 'Seasons' }
 const deck = useState<Deck>('deck', () => 'new')
 const kind = useState<'film' | 'series'>('deck-kind', () => localStorage.getItem('deck-kind') === 'series' ? 'series' : 'film')
@@ -36,9 +43,15 @@ const near = computed(() => togo.value <= 2 ? 'last' : togo.value <= 5 ? 'near' 
 // After an undo or a redo: a card that is back is one more to go.
 async function reload() { done.value += await load() }
 // Tapped right after a swipe: that has to be saved first, or there is nothing to undo yet, or something older.
-async function back() { await last.catch(() => {}); await turnBack('undo', reload) }
+async function back() { await last.catch(() => {}); did.value = null; await turnBack('undo', reload) }
 const goTo = (m: Cards['more'][number]) => { deck.value = m.deck; kind.value = m.kind; parts.value = { ...parts.value, [m.kind]: '' } }
 const rating = ref(false)
+// Which way did it go? (owner, 2026-12-25) The card takes on the colour of where it is going, the edge it left by glows for a moment with its button, and a line says what
+// happened to it until the next one.
+const did = ref<{ way: Way, text: string } | null>(null)
+const glow = ref<{ way: Way, n: number } | null>(null); let count = 0; let fade: ReturnType<typeof setTimeout> | undefined
+function show(way: Way, text: string) { did.value = { way, text }; glow.value = { way, n: ++count }; clearTimeout(fade); fade = setTimeout(() => { glow.value = null }, 600) }
+onUnmounted(() => clearTimeout(fade))
 const drag = reactive({ on: false, x: 0, y: 0, out: '' as '' | Way })
 // What has to be decided (a show that is back, or stopped halfway) lies on top of Everything, films or series, and doesn't count for the ten.
 const top = computed(() => cards.value?.[0]?.ask || done.value < ROUND ? cards.value?.[0] : undefined)
@@ -77,6 +90,7 @@ async function go(way: Way, score?: number) {
   const sent = c.ask ? api('ask', { title: c.id, way }) : deck.value === 'season' ? api('season', { title: c.id, ...season.value, way }) : api('swipe', { title: c.id, deck: deck.value, way, score })   // send while the card flies off
   swipes++; last = sent
   if (score) { try { await sent; c.score = score; say(`${c.name}: ${score}. Now keep it for a rewatch, or done?`) } catch (e) { say((e as Error).message) } return }
+  show(way, `${c.ask ? labels.value[way] : DID[deck.value][way]}: ${c.name}`)
   drag.out = way; useToast().value = ''   // what was said about the last card
   await new Promise(r => setTimeout(r, 180))
   // Skipped: behind all the others, those that aren't loaded yet included, and it doesn't count for the ten.
@@ -84,7 +98,7 @@ async function go(way: Way, score?: number) {
   else if (way === 'down') cards.value = [...cards.value!.slice(1), ...left.value === cards.value!.length ? [c] : []]
   else { cards.value = cards.value!.slice(1); left.value--; done.value++ }
   Object.assign(drag, { x: 0, y: 0, out: '' })
-  try { await sent } catch (e) { say((e as Error).message); return reload() }
+  try { await sent } catch (e) { did.value = null; say((e as Error).message); return reload() }
   if (c.ask) refreshMe().catch(() => {})   // the dot
   if (!top.value) await load()   // the next ones, or what else there is
 }
@@ -101,6 +115,14 @@ function down(e: PointerEvent) { if (rating.value || drag.out) return; from = { 
 function move(e: PointerEvent) { if (drag.on) { drag.x = e.clientX - from.x; drag.y = Math.min(150, e.clientY - from.y) } }
 function up() { if (!drag.on) return; drag.on = false; const w = way.value; if (w) go(w); else Object.assign(drag, { x: 0, y: 0 }) }
 const way = computed<Way | ''>(() => Math.abs(drag.x) > 90 ? drag.x < 0 ? 'left' : 'right' : drag.y < -100 ? 'up' : drag.y > 90 ? 'down' : '')
+// Where it is heading before it is far enough to count: 0 to 1.
+const lean = computed<{ way: Way, part: number } | null>(() => {
+  if (drag.out) return { way: drag.out, part: 1 }
+  if (way.value) return { way: way.value, part: 1 }
+  const [w, part] = ([[drag.x < 0 ? 'left' : 'right', Math.abs(drag.x) / 90], ['up', -drag.y / 100], ['down', drag.y / 90]] as [Way, number][]).reduce((a, b) => b[1] > a[1] ? b : a)
+  return part > .15 ? { way: w, part: Math.min(.99, part) } : null
+})
+const lit = (w: Way) => ({ lit: (drag.out || way.value || glow.value?.way) === w })
 const moved = computed(() => {
   const o = drag.out
   const [x, y] = o === 'left' ? [-600, 0] : o === 'right' ? [600, 0] : o === 'up' ? [0, -800] : o === 'down' ? [0, 150] : o === 'hate' ? [0, 800] : [drag.x, drag.y]
@@ -110,7 +132,7 @@ function key(e: KeyboardEvent) { const w = ({ ArrowLeft: 'left', ArrowRight: 'ri
 onMounted(() => addEventListener('keydown', key))
 onUnmounted(() => { removeEventListener('keydown', key); refreshMe().catch(() => {}) })
 let quiet = false   // the server has just said which season it is: the cards are there already
-watch([deck, kind, part, season], () => { if (quiet) { quiet = false; return } localStorage.setItem('deck-kind', kind.value); localStorage.setItem('deck-parts', JSON.stringify(parts.value)); cards.value = null; rating.value = false; load().catch(e => say(e.message)) }, { immediate: true })
+watch([deck, kind, part, season], () => { if (quiet) { quiet = false; return } localStorage.setItem('deck-kind', kind.value); localStorage.setItem('deck-parts', JSON.stringify(parts.value)); cards.value = null; rating.value = false; did.value = null; load().catch(e => say(e.message)) }, { immediate: true })
 </script>
 
 <template>
@@ -138,8 +160,8 @@ watch([deck, kind, part, season], () => { if (quiet) { quiet = false; return } l
               <p v-if="!c.onDisk && !c.airs" class="small">Not downloaded yet</p>
               <p class="overview small">{{ c.overview }}</p>
             </div>
-            <span v-if="c === top && !c.ask" class="count" :class="near" role="status">{{ togo }} left</span>
-            <span v-if="c === top && (way || drag.out)" class="stamp" :class="way || drag.out">{{ labels[(way || drag.out) as Way] }}</span>
+            <span v-if="c === top && !c.ask" class="count" :class="[near, { away: lean }]" role="status">{{ togo }} left</span>
+            <template v-if="c === top && lean"><i class="tint" :class="`to-${lean.way}`" :style="{ opacity: lean.part * .5 }" /><span class="stamp" :class="[`to-${lean.way}`, { sure: lean.part === 1 }]" :style="{ opacity: lean.part === 1 ? 1 : lean.part * .75 }">{{ labels[lean.way] }}</span></template>
           </article>
         </div>
         <div v-if="rating" class="panel stack">
@@ -148,7 +170,7 @@ watch([deck, kind, part, season], () => { if (quiet) { quiet = false; return } l
           <button class="plain" @click="rating = false">Cancel</button>
         </div>
         <div v-else class="grid main-three">
-          <button class="no" @click="go('left')">{{ labels.left }}</button><button @click="go('up')">{{ labels.up }}</button><button class="yes" @click="go('right')">{{ labels.right }}</button>
+          <button class="no to-left" :class="lit('left')" @click="go('left')">{{ labels.left }}</button><button class="to-up" :class="lit('up')" @click="go('up')">{{ labels.up }}</button><button class="yes to-right" :class="lit('right')" @click="go('right')">{{ labels.right }}</button>
         </div>
       </template>
       <div v-else class="panel stack done">
@@ -164,11 +186,13 @@ watch([deck, kind, part, season], () => { if (quiet) { quiet = false; return } l
       <!-- Two rows of three (owner, 2026-12-25), the lower one quieter. Undo is enough here: one swipe, one step back. -->
       <div class="grid lower" :class="{ one: !top || rating }">
         <template v-if="top && !rating">
-          <button :disabled="!!drag.out || (!top.ask && left < 2)" @click="go('down')">Skip</button>
-          <button v-if="deck === 'watched'" :disabled="!!drag.out" @click="rest">Not now</button><button v-else :disabled="!!drag.out" @click="go('hate')">Hate watch</button>
+          <button class="to-down" :class="lit('down')" :disabled="!!drag.out || (!top.ask && left < 2)" @click="go('down')">Skip</button>
+          <button v-if="deck === 'watched'" :disabled="!!drag.out" @click="rest">Not now</button><button v-else class="to-hate" :class="lit('hate')" :disabled="!!drag.out" @click="go('hate')">Hate watch</button>
         </template>
         <button @click="back">Undo</button>
       </div>
+      <p class="did small" :class="did && `to-${did.way}`" role="status">{{ did?.text }}</p>
+      <i v-if="glow" :key="glow.n" class="glow" :class="[`to-${glow.way}`, glow.way]" aria-hidden="true" />
     </template>
     <div v-else-if="trouble" class="panel stack done"><p>{{ trouble }}</p><button class="main" @click="load().catch(() => {})">Try again</button></div>
     <p v-else-if="deck === 'season' && slow" class="muted" role="status">Fetching {{ where }}, this takes a few seconds the first time.</p>
@@ -181,7 +205,7 @@ watch([deck, kind, part, season], () => { if (quiet) { quiet = false; return } l
 .lower button { padding: .3rem; min-height: 44px; font-size: .88rem; font-weight: 500; background: none; border-color: var(--line); color: var(--muted); }
 .tabs { display: grid; grid-template-columns: repeat(4, auto); margin: 0; padding: 3px 0; } .tabs button { position: relative; padding-inline: .3rem; font-size: clamp(.78rem, 3.75vw, 1rem); } .tabs i { position: absolute; top: .35rem; right: .45rem; width: 7px; height: 7px; border-radius: 50%; background: var(--gold); }
 .page { gap: .8rem; justify-items: stretch; }
-.deck { position: relative; width: min(100%, calc((100dvh - var(--edges) - 21rem) * .667)); min-width: 150px; aspect-ratio: 2 / 3; margin: 0 auto; }
+.deck { position: relative; width: min(100%, calc((100dvh - var(--edges) - 22.1rem) * .667)); min-width: 128px; aspect-ratio: 2 / 3; margin: 0 auto; }
 article { position: absolute; inset: 0; border-radius: 18px; overflow: hidden; touch-action: none; user-select: none; cursor: grab; background: var(--panel); }
 article.under { transform: scale(.95) translateY(12px); filter: brightness(.5); }
 article :deep(img) { height: 100%; border-radius: 0; }
@@ -191,7 +215,15 @@ article :deep(img) { height: 100%; border-radius: 0; }
 @media (max-height: 640px) { .asks { font-size: .92rem; } .about:has(.asks) > :not(h1, .asks) { display: none; } }   /* a small card: the name and the question */
 .overview { display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; margin-top: .4rem; }
 .stamp { position: absolute; top: 1.2rem; left: 50%; translate: -50% 0; padding: .4rem 1rem; border-radius: 10px; background: var(--text); color: var(--ink); font-weight: 800; font-size: 1.2rem; white-space: nowrap; }
-.stamp.left { background: var(--no); } .stamp.right { background: var(--yes); }
+.to-left { --to: var(--no); } .to-right { --to: var(--yes); } .to-up { --to: #8cc4ff; } .to-down { --to: #cbbfe0; } .to-hate { --to: #e5484d; }
+.stamp { background: var(--to); transition: scale .12s; scale: .9; } .stamp.sure { scale: 1.08; } .stamp.to-right { left: 1.1rem; translate: none; } .stamp.to-left { left: auto; right: 1.1rem; translate: none; }   /* on the side that leaves the screen last */
+.count.away { opacity: 0; }
+.tint { position: absolute; inset: 0; background: var(--to); pointer-events: none; }
+.grid button { transition: background-color .25s, color .25s, border-color .25s; } .grid button.lit { background: var(--to); border-color: var(--to); color: var(--ink); opacity: 1; transition: none; }
+.did { height: 1.3rem; margin-top: -.45rem; line-height: 1.3rem; text-align: center; font-weight: 600; color: var(--to); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.glow { position: fixed; z-index: 4; pointer-events: none; opacity: 0; animation: glow .6s ease-out; } @keyframes glow { 0% { opacity: 0; } 20% { opacity: .75; } 100% { opacity: 0; } }
+.glow.left { inset: 0 auto 0 0; width: 5.5rem; background: linear-gradient(to right, var(--to), transparent); } .glow.right { inset: 0 0 0 auto; width: 5.5rem; background: linear-gradient(to left, var(--to), transparent); }
+.glow.up { inset: 0 0 auto; height: 8rem; background: linear-gradient(var(--to), transparent); } .glow.down, .glow.hate { inset: auto 0 0; height: 12rem; background: linear-gradient(to top, var(--to), transparent); }
 .count { position: absolute; top: .8rem; right: .8rem; padding: .15rem .7rem; border-radius: 999px; background: #15121bd9; color: var(--text); font-weight: 700; font-size: .9rem; } .count.near { background: var(--gold); color: #241700; } .count.last { background: var(--yes); color: #06281a; }
 .done { justify-items: center; text-align: center; padding: 1.6rem 1rem; } .others { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .6rem; width: 100%; max-width: 22rem; } .others button { display: grid; justify-items: center; border-radius: 14px; line-height: 1.3; }
 .cheer { font-size: 3rem; line-height: 1; }
