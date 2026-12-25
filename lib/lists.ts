@@ -470,14 +470,18 @@ function rankNow(db: DB, who: string, id: number, ops: Op[]) {
 // ---------------------------------------------------------------- swiping
 const quoted = (kind: Kind, part: Part) => stylesOf(kind, part).map(s => `'${s}'`).join() || 'NULL'   // our own words, never a visitor's
 const PASSED = 'COALESCE((SELECT k.at FROM passes k WHERE k.person = :p AND k.title = t.id), 0)'   // skipped ones last
-export function cards(db: DB, who: string, deck: Deck, kind: Kind, part: Part | null = null, limit = 40, skips = true) {
+function deckOf(db: DB, who: string, deck: Deck, kind: Kind, part: Part | null = null, skips = true) {
   const base = `SELECT t.id FROM titles t
     LEFT JOIN deck d ON d.person = :p AND d.title = t.id
     LEFT JOIN seen s ON s.person = :p AND s.title = t.id
     LEFT JOIN stars f ON f.person = :p AND f.title = t.id`
   const awake = `NOT EXISTS (SELECT 1 FROM rests r WHERE r.person = :p AND r.title = t.id AND r.until > ${Date.now()})`
-  const mates = `(SELECT COUNT(DISTINCT o.person) FROM stars o WHERE o.title = t.id AND o.person <> :p AND o.person IN
-    (SELECT b.person FROM members a JOIN members b ON a.list = b.list WHERE a.person = :p))`
+  const mate = (person: string) => `${person} <> :p AND ${person} IN (SELECT b.person FROM members a JOIN members b ON a.list = b.list WHERE a.person = :p)`
+  // Favourites of the people in your groups; and what one of them has seen, their recommendation, by the rule of recommends() (owner, 2026-12-25).
+  const mates = `(SELECT COUNT(DISTINCT o.person) FROM stars o LEFT JOIN seen s ON s.person = o.person AND s.title = o.title
+    WHERE o.title = t.id AND (s.person IS NULL OR NOT ${SEEN}) AND ${mate('o.person')})`
+  const advised = `EXISTS (SELECT 1 FROM seen s LEFT JOIN deck c ON c.person = s.person AND c.title = s.title LEFT JOIN ratings r ON r.person = s.person AND r.title = s.title
+    WHERE s.title = t.id AND ${SEEN} AND COALESCE(c.choice, '') <> 'hate' AND (c.choice = 'rewatch' OR r.score IS NULL OR r.score > ${LOW}) AND ${mate('s.person')})`
   // First what one of the person's lists would watch.
   const useful = `EXISTS (SELECT 1 FROM members m WHERE m.person = :p AND (t.style IS NULL
     OR NOT EXISTS (SELECT 1 FROM takes x WHERE x.list = m.list AND x.kind = t.kind)
@@ -485,11 +489,14 @@ export function cards(db: DB, who: string, deck: Deck, kind: Kind, part: Part | 
   const last = skips ? `${PASSED},` : ''
   const where = {
     mine: `${awake} AND f.person IS NOT NULL AND d.choice IS NULL AND (s.person IS NULL OR NOT (${SEEN})) ORDER BY ${last} f.at`,
-    new: `f.person IS NULL AND d.choice IS NULL AND (s.person IS NULL OR NOT (${SEEN})) AND (t.on_disk = 1 OR ${mates} > 0)
-      ORDER BY ${last} ${useful} DESC, ${mates} DESC, t.rating DESC, t.added DESC`,
+    new: `f.person IS NULL AND d.choice IS NULL AND (s.person IS NULL OR NOT (${SEEN})) AND (t.on_disk = 1 OR ${mates} > 0 OR ${advised})
+      ORDER BY ${last} (t.on_disk = 1 OR ${mates} > 0) DESC, ${useful} DESC, ${mates} DESC, t.rating DESC, t.added DESC`,
     watched: `${awake} AND ${SEEN} AND COALESCE(d.choice, '') NOT IN ('done', 'rewatch') AND NOT EXISTS (SELECT 1 FROM returns b WHERE b.person = :p AND b.title = t.id) ORDER BY ${last} s.at DESC, t.name`,
   }[deck]
-  const found = ids(db.prepare(`${base} WHERE t.kind = :kind AND ${part ? `t.style IN (${quoted(kind, part)})` : '1'} AND ${where}`).all({ p: who, kind }) as any[])
+  return ids(db.prepare(`${base} WHERE t.kind = :kind AND ${part ? `t.style IN (${quoted(kind, part)})` : '1'} AND ${where}`).all({ p: who, kind }) as any[])
+}
+export function cards(db: DB, who: string, deck: Deck, kind: Kind, part: Part | null = null, limit = 40, skips = true) {
+  const found = deckOf(db, who, deck, kind, part, skips)
   return { left: found.length, cards: found.slice(0, limit).map(id => card(db, id, who)) }
 }
 export type Way = 'left' | 'right' | 'up' | 'down' | 'hate'
@@ -685,6 +692,7 @@ export function library(db: DB, who: string, also: number[] = []) {
   const rests = mine<number>(`SELECT title, until v FROM rests WHERE person = ? AND until > ${Date.now()}`)
   const known = new Set(factsOf(db, who).flat())
   const place = new Map<number, number>(); const backlog = new Set<number>(); const wants = wantedOf(db, who)
+  const open = new Set((['film', 'series'] as const).flatMap(k => deckOf(db, who, 'new', k)))
   for (const kind of ['film', 'series'] as const) for (const f of rankings(db, who, kind)) {
     f.r.order.slice(0, f.r.settled).forEach((id, i) => place.set(id, i + 1)); f.backlog.forEach(id => backlog.add(id))
   }
@@ -698,6 +706,7 @@ export function library(db: DB, who: string, also: number[] = []) {
       minutes: t.minutes as number | null, episodes: t.episodes as number | null, onDisk: !!t.on_disk, added: t.added as string | null, airing: t.airing === 1, airNext: t.airing === 1 ? t.air_next as string | null : null,
       part: (PARTS[t.kind as Kind].find(p => p.styles.includes(t.style))?.id ?? null) as Part | null, overview: t.overview as string | null,
       star: stars1.includes(who), passed: !!c && c !== 'hate' && !s.includes(who) && !stars1.includes(who),   // swiped left, or taken off the favourites
+      fresh: t.live ? open.has(t.id) : !c && !s.includes(who) && !stars1.includes(who),   // never looked at: what Everything in Swipe holds, so both say the same number
       stars: people(stars1), hate: c === 'hate' && !s.includes(who), hates: people(hates.get(t.id)?.filter(p => !s.includes(p))), seen: s.includes(who), seenBy: people(s), partway: partway.has(t.id),
       // anime that stopped with a date for more, and what this person said to that; back: a new season that waits for their "Carry on"
       more: t.kind === 'series' && t.style === 'anime' && t.airing === 0 ? t.air_next as string | null : null, stop: stops.get(t.id) ?? null, back: back.has(t.id) && t.airing !== 1,

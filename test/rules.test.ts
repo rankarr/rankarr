@@ -196,6 +196,18 @@ test('passed on: swiped left or taken off the favourites, told apart from never 
   assert.ok(!L.cards(db, 'casey', 'new', 'film').cards.some(c => c.id === 2)); L.undo(db, 'casey'); L.undo(db, 'casey'); assert.deepEqual([t(2), L.library(db, 'casey').find(x => x.id === 2)!.star], [false, true])
   L.act(db, 'casey', 1, 'star'); assert.equal(t(1), false); L.act(db, 'casey', 1, 'seen'); assert.equal(t(1), false)
 })
+test('Everything: what somebody in your groups has seen is in it too, last; not when rated low, not a hate watch; Never looked at is the same', () => {
+  const db = world(); const deck = (who = 'casey') => L.cards(db, who, 'new', 'series').cards.map(c => c.id)
+  const same = (who = 'casey') => assert.deepEqual(L.library(db, who).filter(t => t.fresh && t.kind === 'series').map(t => t.id).toSorted(), deck(who).toSorted())
+  run(db, 'UPDATE titles SET rating = 9.9 WHERE id = 12'); star(db, 'connie', 14); assert.ok(!deck().includes(12)); same()
+  L.act(db, 'connie', 12, 'seen'); assert.equal(deck().at(-1), 12); assert.equal(deck()[0], 14); same()             // however good: after what is here or a favourite
+  for (const id of deck().slice(0, -1)) L.swipe(db, 'casey', id, 'new', 'down'); assert.equal(deck()[0], 12); same()    // skipping the others brings it up
+  L.swipe(db, 'connie', 12, 'watched', 'up', 4); assert.ok(!deck().includes(12)); same(); L.swipe(db, 'connie', 12, 'watched', 'up', 5); assert.ok(deck().includes(12))
+  L.act(db, 'connie', 14, 'seen'); assert.ok(deck().includes(14)); L.swipe(db, 'connie', 14, 'watched', 'up', 2); assert.ok(!deck().includes(14)); same()   // no longer her favourite, and she didn't like it
+  L.act(db, 'alice', 16, 'seen'); assert.ok(deck().includes(16)); assert.ok(!deck('jude').includes(16)); same('jude')   // only from who you are in a group with
+  L.act(db, 'connie', 18, 'hate'); assert.ok(!deck().includes(18)); same(); L.act(db, 'connie', 18, 'seen'); assert.ok(!deck().includes(18)); same()   // somebody's hate watch
+  L.act(db, 'casey', 11, 'hate'); assert.ok(!deck().includes(11)); same()                                              // your own: decided
+})
 test('the fight: what wins most meetings, a strong no counts below everything, a tie goes to what was put forward higher', () => {
   const f = (field: number[], ...b: [number[], number[]?][]) => fight(field, b.map(([order, no]) => ({ order, no: no ?? [] }))).map(x => x.id)
   assert.deepEqual(f([1, 2, 3, 4], [[1, 4]], [[2, 4]], [[3, 4]])[0], 4)

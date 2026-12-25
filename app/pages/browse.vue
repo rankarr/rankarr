@@ -12,7 +12,7 @@ const SHOW: Record<string, [string, (t: Title) => boolean]> = {
   all: ['Everything', () => true],
   star: ['My favourites', t => t.star],
   unranked: ['Not ranked yet', t => !t.seen && !t.ranked && !t.place],
-  fresh: ['Never looked at', t => !t.seen && !t.star && !t.passed],
+  fresh: ['Never looked at', t => t.fresh],
   passed: ['Passed on ✕', t => t.passed],
   backlog: ['My backlog', t => t.backlog],
   others: ['Favourites of others', t => t.stars.length > Number(t.star)],
