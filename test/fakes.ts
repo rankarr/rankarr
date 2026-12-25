@@ -22,8 +22,9 @@ export function fakes(made: Made[], notOnDisk: Made[], people: string[]) {
   const playing = () => {
     if (!tv.item || Date.now() < tv.ready) return null
     if (tv.speed && where() >= RUN) { const l = eps(); const n = l.findIndex(e => e.Id === tv.item); const next = l[n + 1]; show(n >= 0 && next?.SeriesId === l[n]!.SeriesId && next.ParentIndexNumber ? next.Id : null) }
-    return tv.item && { ...(eps().find(e => e.Id === tv.item) ?? { Type: 'Movie' }), Id: tv.item, RunTimeTicks: RUN }
+    return tv.item && { ...(eps().find(e => e.Id === tv.item) ?? { Type: 'Movie' }), Id: tv.item, RunTimeTicks: RUN, ...(tv.item === clip && { IndexNumber: undefined, ParentIndexNumber: undefined }) }
   }
+  let clip = ''   // an episode that has no number: a promo
   const intros = new Map<string, [from: number, to: number]>()   // item -> where its intro is, in ticks
   const sounds = new Map<string, { made?: string, chosen: number, tracks: [lang: string, channels: number, title?: string][], subbed?: number, subs?: [lang: string, title?: string, forced?: boolean][] }>()   // item -> its sound tracks, the first is number 1
   const data = (u: string, i: string) => played.get(`${u}/${i}`) ?? { Played: false, PlaybackPositionTicks: 0 }
@@ -90,7 +91,7 @@ export function fakes(made: Made[], notOnDisk: Made[], people: string[]) {
     }
     return send({}, 404)   // posters too: the pages then draw their own
   })
-  return { tv, sounds, intros, show, RUN, requests, seasons, setMay: (m: string[]) => { may = m }, server, played, stars, calls, items, known: notOnDisk, setDown: (v: boolean) => { down = v }, remove: (id: string) => items.splice(items.findIndex(i => i.id === id), 1)[0]!, putBack: (i: typeof items[0]) => items.push(i),
+  return { set clip(v: string) { clip = v }, tv, sounds, intros, show, RUN, requests, seasons, setMay: (m: string[]) => { may = m }, server, played, stars, calls, items, known: notOnDisk, setDown: (v: boolean) => { down = v }, remove: (id: string) => items.splice(items.findIndex(i => i.id === id), 1)[0]!, putBack: (i: typeof items[0]) => items.push(i),
     start: (port = 0, host = '127.0.0.1') => new Promise<string>(r => server.listen(port, host, () => r(`http://127.0.0.1:${(server.address() as any).port}`))) }
 }
 

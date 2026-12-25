@@ -254,7 +254,8 @@ export function tv(db: DB, jf: Jellyfin, write: Set<string>, log: (m: string) =>
   async function look() {
     if (!write.has('tv')) return
     const u = await me(); if (!u) return
-    const s = await screen(); let i = s?.NowPlayingItem as Json | undefined; if (i && !['Movie', 'Episode'].includes(i.Type)) i = undefined
+    const s = await screen(); let i = s?.NowPlayingItem as Json | undefined
+    if (i && i.Type !== 'Movie' && (i.Type !== 'Episode' || num(i.IndexNumber) === null)) i = undefined   // an episode without a number is a promo, or an opening by itself
     let p = playing(db)
     if (p && String(i?.Id) === p.item) {
       if (p.state === 'starting') {

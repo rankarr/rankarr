@@ -126,6 +126,10 @@ test('stopped from a phone; and something else of their own started over it', as
   assert.ok((await browse('connie', 'connie', o)).ok); await look(); f.tv.ticks = f.RUN * 0.3; await look(); const first = last().id; const film = id(1); assert.match((await browse('connie', 'connie', o)).no, /already/); assert.match((await browse('casey', 'casey', film)).no, /Something else/)
   assert.ok((await browse('connie', 'connie', film)).ok); await look(); assert.equal(last().title, film); const was = one<T.Play>(db, 'SELECT * FROM plays WHERE id = ?', first)!; assert.deepEqual([was.state, was.ticks], ['part', f.RUN * 0.3])
 })
+test('a promo clip opened on the TV is nobody\'s episode', async (t) => {
+  const { f, db, id, ask, watch, look, last, has } = await world(t); const s = id(3); votedIn(db, 'us', s); f.clip = 'i1e1'
+  await ask('us', 'casey', s); await look(); await watch(1, 'i1e1'); await look(); f.show(null); await look(); assert.equal(last().item, 'i1e0'); assert.equal(has('casey'), '1000'); assert.equal(T.checks(db, 'casey').length, 0)
+})
 test('subtitles: the whole of it when it is not spoken in English, also for the next episode', async (t) => {
   const W = (l: [string, string?, boolean?][]) => l.map(([language, title = '', forced = false], n) => ({ index: n + 3, language, title, forced }))
   const lost = W([['eng', 'Signs & Songs', true], ['eng', 'Full Subtitles [Lazy]']]); assert.equal(T.words(lost, 'jpn', 3, true), 4); assert.equal(T.words(lost, 'jpn', 3, false), 4); assert.equal(T.words(lost, 'eng', 3, true), null); assert.equal(T.words(lost, 'jpn', 4, true), null)
