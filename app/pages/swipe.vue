@@ -179,7 +179,7 @@ watch([deck, kind, part, season], () => { if (quiet) { quiet = false; return } l
 .lower button { padding: .3rem; min-height: 44px; font-size: .88rem; font-weight: 500; background: none; border-color: var(--line); color: var(--muted); }
 .tabs { display: grid; grid-template-columns: repeat(4, auto); margin: 0; padding: 3px 0; } .tabs button { position: relative; padding-inline: .3rem; font-size: clamp(.78rem, 3.75vw, 1rem); } .tabs i { position: absolute; top: .35rem; right: .45rem; width: 7px; height: 7px; border-radius: 50%; background: var(--gold); }
 .page { gap: .8rem; justify-items: stretch; }
-.deck { position: relative; width: min(100%, calc((100dvh - 21rem) * .667)); min-width: 150px; aspect-ratio: 2 / 3; margin: 0 auto; }
+.deck { position: relative; width: min(100%, calc((100dvh - var(--edges) - 21rem) * .667)); min-width: 150px; aspect-ratio: 2 / 3; margin: 0 auto; }
 article { position: absolute; inset: 0; border-radius: 18px; overflow: hidden; touch-action: none; user-select: none; cursor: grab; background: var(--panel); }
 article.under { transform: scale(.95) translateY(12px); filter: brightness(.5); }
 article :deep(img) { height: 100%; border-radius: 0; }

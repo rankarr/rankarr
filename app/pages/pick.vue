@@ -148,8 +148,8 @@ a { color: var(--gold); }
 .page { gap: 1rem; }
 header h1 { font-size: clamp(1.1rem, 5.7vw, 1.6rem); } .asking h1, .line { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* The question, the posters and the buttons under them fit one screen: on a low one the posters give way. */
-.three { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .6rem; width: min(100%, calc((100dvh - 27.5rem) * 2 + 3.6rem)); min-width: min(100%, 17rem); margin: 0 auto; }
-.three.pair { grid-template-columns: repeat(2, minmax(0, 1fr)); width: min(100%, calc((100dvh - 27.5rem) * 1.333 + 2.2rem)); min-width: min(100%, 14rem); }
+.three { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .6rem; width: min(100%, calc((100dvh - var(--edges) - 27.5rem) * 2 + 3.6rem)); min-width: min(100%, 17rem); margin: 0 auto; }
+.three.pair { grid-template-columns: repeat(2, minmax(0, 1fr)); width: min(100%, calc((100dvh - var(--edges) - 27.5rem) * 1.333 + 2.2rem)); min-width: min(100%, 14rem); }
 .three > div { display: grid; grid-template-rows: 1fr auto; min-width: 0; } .three strong { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; } .three .plain { text-decoration: underline; }
 .three .choice { display: grid; gap: .35rem; align-content: start; padding: .4rem .4rem .8rem; border-radius: 14px; text-align: left; background: var(--panel); min-width: 0; line-height: 1.25; }
 @media (hover: hover) { .three .choice:hover { border-color: var(--gold); } }   /* a phone keeps the last thing tapped "hovered" */

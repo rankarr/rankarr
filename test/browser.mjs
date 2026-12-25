@@ -403,8 +403,10 @@ await step('starred in Seerr with Up Next in the background: there a moment afte
   assert.equal(await seerr('DELETE', `/${id}`), 204); await p.context().close()
 })
 await step('Pick and Swipe fit one screen: the buttons are there without scrolling, the boxes are equally long', async () => {
-  await Promise.all([[360, 620], [390, 664], [412, 780], [320, 568]].map(async ([w, h]) => {
+  // The last three: iPhones with Up Next on the home screen, where the clock (top) and the home bar (bottom) take their part of the screen.
+  await Promise.all([[360, 620], [390, 664], [412, 780], [320, 568], [393, 852, 59, 34], [430, 932, 59, 34], [375, 667, 20, 0]].map(async ([w, h, top = 0, bottom = 0]) => {
     const p = await as('jude'); await p.setViewportSize({ width: w, height: h })
+    if (top) { await (await p.context().newCDPSession(p)).send('Emulation.setSafeAreaInsetsOverride', { insets: { top, bottom, left: 0, right: 0 } }); assert.equal(await p.locator('main.page').evaluate(e => getComputedStyle(e).paddingTop), `${top + 16}px`) }
     const above = async (what) => { const [b, n] = await Promise.all([what.last().boundingBox(), p.locator('nav').boundingBox()]); assert.ok(b.y + b.height <= n.y + 1, `${await what.last().innerText()} at ${w}x${h}: ${Math.round(b.y + b.height)} > ${Math.round(n.y)}`) }
     const fits = async (n) => { const l = await p.locator('.bar').evaluate(e => [e.scrollWidth, e.clientWidth]); assert.ok(l[0] <= l[1] + 1 && await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${n} bar at ${w}: ${l}`) }
     await nav(p, 'Pick'); await p.locator('.three').waitFor(); await p.waitForTimeout(300); await shot(p, `fit-pick-${w}`); await fits('Pick'); await above(p.locator('.under button'))
