@@ -9,7 +9,7 @@ import { starNews, sync } from './sync.ts'
 import { doTasks } from './tasks.ts'
 import { moveOn } from '../lib/lists.ts'
 import { notify } from './notify.ts'
-import { pushKeys, send } from './push.ts'
+import { pushKeys, send, type Phone } from './push.ts'
 import { tv } from './tv.ts'
 
 const E = process.env
@@ -49,11 +49,13 @@ async function starLoop() {
     try { const news = await starNews(db, sr); if (!news) last = null; else if (news !== last && !reading) { last = news; readNow() } } catch { /* the read itself says what is wrong */ }
   }
 }
+const keys = pushKeys(db)
+const subject = E.PUBLIC_ORIGIN ?? 'https://upnext.example.com'   // whom a push service can ask; the site, not somebody's address
 // Somebody is searching and waits for the answer. The web app touches a file, which wakes the worker at once without looking all the
 // time; the task loop asks too, should a touch get lost.
 const answering = new Set<number>()
 const answers = () => answer(db, dir, sr, al, log, answering).catch(e => log(`questions: ${e instanceof Error ? e.message : e}`))
-const lounge = tv(db, jf, write, log); let lookNow = () => {}
+const lounge = tv(db, jf, write, log, 1000, (who, m) => { for (const p of all<Phone>(db, 'SELECT endpoint, person, p256dh, auth FROM phones WHERE person = ?', who)) send(db, p, m, keys, subject).then(e => log(e ? `intro for ${who}: ${e}` : `notification for ${who}: intro`), () => {}) }); let lookNow = () => {}
 const plays = () => lounge.answer().then((some) => { if (some) lookNow() }).catch(e => log(`tv: ${e instanceof Error ? e.message : e}`))
 watch(join(dir, 'bell'), () => { answers(); plays() }).on('error', e => log(`bell: ${e.message}`))
 async function seasonLoop() {
@@ -83,8 +85,6 @@ async function taskLoop() {
     await sleep(2000)
   }
 }
-const keys = pushKeys(db)
-const subject = E.PUBLIC_ORIGIN ?? 'https://upnext.example.com'   // whom a push service can ask; the site, not somebody's address
 async function notifyLoop() {
   while (!stop) {
     try { await notify(db, (p, m) => send(db, p, m, keys, subject), log) } catch (e) { log(`notifications: ${e instanceof Error ? e.message : e}`) }

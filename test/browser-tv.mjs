@@ -3,9 +3,9 @@
 import assert from 'node:assert/strict'
 import { chromium, devices } from 'playwright'
 const [base, shots, adminAt] = process.argv.slice(2)
-const browser = await chromium.launch(); const problems = []
+const pushAt = 'http://172.31.99.2:8092'; const browser = await chromium.launch({ channel: 'chromium' }); const problems = []
 async function as(who) {
-  const p = await (await browser.newContext(devices['Pixel 7'])).newPage(); p.setDefaultTimeout(15_000)
+  const p = await (await browser.newContext({ ...devices['Pixel 7'], permissions: ['notifications'] })).newPage(); p.setDefaultTimeout(15_000)
   p.on('pageerror', e => problems.push(`${who}: ${e.message}`)); p.on('console', m => { if (m.type() === 'error' && !/40[39]/.test(m.text())) problems.push(`${who}: ${m.text()}`) }); p.on('dialog', d => d.accept())
   await p.goto(`${base}/as/${who}`); await p.waitForLoadState('networkidle'); return p
 }
@@ -14,6 +14,7 @@ const wide = async p => assert.ok(await p.evaluate(() => document.documentElemen
 const [casey, connie] = await Promise.all([as('casey'), as('connie')])
 await shot(casey, 'tv-0')
 const api = (p, path, body) => p.evaluate(async ([path, body]) => { const r = await fetch(`/api/${path}`, body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {}); return r.json() }, [path, body])
+await api(casey, 'phone', { do: 'on', ...await (await fetch(`${pushAt}/phone`)).json(), endpoint: `${pushAt}/casey` })   // as if casey had turned notifications on
 const series = (await api(casey, 'series')).find(s => s.name === 'Kestrel Station')
 await api(casey, 'list/us', { do: 'current', title: series.id }); await casey.reload(); await connie.reload()
 // Pressed on one phone, seen on the other.
@@ -29,6 +30,14 @@ await connie.locator('.who button', { hasText: 'Casey' }).click(); await casey.l
 const v = await api(casey, 'list/us'); assert.equal(v.tv.done.name, 'S1 E1'); assert.equal(v.tv.done.people.find(p => p.id === 'casey').here, false)
 assert.match((await api(connie, 'list/us', { do: 'play', title: series.id })).message, /already/)
 assert.equal((await api(connie, 'list/connie')).tv.busy, true); assert.equal((await api(connie, 'list/connie')).tv.on, null)
+await casey.getByRole('button', { name: 'Skip intro' }).waitFor(); assert.equal(await connie.getByRole('button', { name: 'Skip intro' }).count(), 0); await wide(casey); await shot(casey, 'tv-3b-intro'); 
+// His phone said so too, and a tap on that does it.
+const m = (await (await fetch(`${pushAt}/sent`)).json()).filter(s => s.to === 'casey').map(s => s.message).find(m => m.skip); assert.match(m.body, /Kestrel Station S1 E2: tap to skip/)
+const cdp = await casey.context().newCDPSession(casey); let reg; cdp.on('ServiceWorker.workerRegistrationUpdated', e => { reg = e.registrations.at(-1)?.registrationId ?? reg }); await cdp.send('ServiceWorker.enable'); await casey.waitForTimeout(300)
+const push = async (x) => { await cdp.send('ServiceWorker.deliverPushMessage', { origin: base, registrationId: reg, data: JSON.stringify(x) }); await casey.waitForTimeout(400) }; const sw = casey.context().serviceWorkers()[0]; const shown = () => sw.evaluate(async () => (await registration.getNotifications()).map(n => n.title))
+await push({ ...m, until: Date.now() + 1500 }); assert.deepEqual(await shown(), ['Skip the intro?']); await casey.waitForTimeout(1700); assert.deepEqual(await shown(), [])   // goes by itself when the intro is over
+await push(m); await sw.evaluate(async () => { const [n] = await registration.getNotifications(); dispatchEvent(new NotificationEvent('notificationclick', { notification: n })) })
+await casey.getByRole('button', { name: 'Skip intro' }).waitFor({ state: 'detached' }); assert.equal(casey.url().includes('list='), false)
 // Started with the TV's own remote: casey, who owns the group, says who it was. (The pretend TV is told directly.)
 await fetch('http://127.0.0.1:8091/tv?play=i10e0'); await casey.getByText('Not started from Up Next').waitFor(); await wide(casey); await shot(casey, 'tv-4-check')
 assert.equal(await connie.getByText('Not started from Up Next').count(), 0)

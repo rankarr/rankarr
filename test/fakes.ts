@@ -24,6 +24,7 @@ export function fakes(made: Made[], notOnDisk: Made[], people: string[]) {
     if (tv.speed && where() >= RUN) { const l = eps(); const n = l.findIndex(e => e.Id === tv.item); const next = l[n + 1]; show(n >= 0 && next?.SeriesId === l[n]!.SeriesId && next.ParentIndexNumber ? next.Id : null) }
     return tv.item && { ...(eps().find(e => e.Id === tv.item) ?? { Type: 'Movie' }), Id: tv.item, RunTimeTicks: RUN }
   }
+  const intros = new Map<string, [from: number, to: number]>()   // item -> where its intro is, in ticks
   const sounds = new Map<string, { made?: string, chosen: number, tracks: [lang: string, channels: number, title?: string][] }>()   // item -> its sound tracks, the first is number 1
   const data = (u: string, i: string) => played.get(`${u}/${i}`) ?? { Played: false, PlaybackPositionTicks: 0 }
   const server = createServer(async (req, res) => {
@@ -73,6 +74,7 @@ export function fakes(made: Made[], notOnDisk: Made[], people: string[]) {
     }
     if ((m = p.match(/^\/UserPlayedItems\/(\w+)$/))) { played.set(`${q.get('userId')}/${m[1]}`, { Played: req.method === 'POST', PlaybackPositionTicks: 0 }); return send({}) }
     if ((m = p.match(/^\/UserItems\/(\w+)\/UserData$/))) { const k = `${q.get('userId')}/${m[1]}`; played.set(k, { ...data(q.get('userId')!, m[1]!), ...JSON.parse(raw) }); return send({}) }
+    if ((m = p.match(/^\/MediaSegments\/(\w+)$/))) { const i = intros.get(m[1]!); return send({ Items: i ? [{ Type: 'Intro', StartTicks: i[0], EndTicks: i[1] }] : [] }) }
     if (p === '/Items') {
       const u = q.get('userId')!
       if (q.get('Ids')) {
@@ -86,7 +88,7 @@ export function fakes(made: Made[], notOnDisk: Made[], people: string[]) {
     }
     return send({}, 404)   // posters too: the pages then draw their own
   })
-  return { tv, sounds, show, RUN, requests, seasons, setMay: (m: string[]) => { may = m }, server, played, stars, calls, items, known: notOnDisk, setDown: (v: boolean) => { down = v }, remove: (id: string) => items.splice(items.findIndex(i => i.id === id), 1)[0]!, putBack: (i: typeof items[0]) => items.push(i),
+  return { tv, sounds, intros, show, RUN, requests, seasons, setMay: (m: string[]) => { may = m }, server, played, stars, calls, items, known: notOnDisk, setDown: (v: boolean) => { down = v }, remove: (id: string) => items.splice(items.findIndex(i => i.id === id), 1)[0]!, putBack: (i: typeof items[0]) => items.push(i),
     start: (port = 0, host = '127.0.0.1') => new Promise<string>(r => server.listen(port, host, () => r(`http://127.0.0.1:${(server.address() as any).port}`))) }
 }
 

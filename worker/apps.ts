@@ -51,6 +51,11 @@ export function jellyfin(base: string, key: string) {
     async playNow(session: string, item: string, sound: number | null, ticks = 0) { await call('Jellyfin play', `${base}/Sessions/${session}/Playing?playCommand=PlayNow&itemIds=${item}${sound === null ? '' : `&audioStreamIndex=${sound}`}${ticks ? `&startPositionTicks=${ticks}` : ''}`, { method: 'POST', headers }) },
     async seek(session: string, ticks: number) { await call('Jellyfin jump', `${base}/Sessions/${session}/Playing/Seek?seekPositionTicks=${ticks}`, { method: 'POST', headers }) },
     async pause(session: string, on: boolean) { await call('Jellyfin pause', `${base}/Sessions/${session}/Playing/${on ? 'Pause' : 'Unpause'}`, { method: 'POST', headers }) },
+    // Where the intro is, in ticks: from the Intro Skipper plugin, for most episodes.
+    async intro(item: string): Promise<{ from: number, to: number } | null> {
+      const s = list((await get(`/MediaSegments/${item}?includeSegmentTypes=Intro`))?.Items).find(x => x.Type === 'Intro'); const from = num(s?.StartTicks); const to = num(s?.EndTicks)
+      return from !== null && to !== null && to > from ? { from, to } : null
+    },
     async setSound(session: string, index: number) { await call('Jellyfin sound', `${base}/Sessions/${session}/Command`, { method: 'POST', headers, body: JSON.stringify({ Name: 'SetAudioStreamIndex', Arguments: { Index: String(index) } }) }) },
     async fullScreen(session: string) { await call('Jellyfin full screen', `${base}/Sessions/${session}/Command/ToggleFullscreen`, { method: 'POST', headers }) },
     async poster(item: string) {

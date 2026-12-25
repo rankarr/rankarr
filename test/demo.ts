@@ -49,6 +49,7 @@ const stars: Record<string, string> = {
 for (const [who, names] of Object.entries(stars)) f.stars.set(who, names.split('|').map(byName))
 f.stars.get('jude')!.push(...elsewhere.filter(t => t.name.startsWith('Pocket Planet')))
 for (const i of f.items) if (i.m.name === 'Second Breakfast Club') for (let n = 0; n < 20; n++) for (const p of ['casey', 'connie']) f.played.set(`u-${p}/${i.id}e${n}`, { Played: true, PlaybackPositionTicks: 0 })
+f.intros.set('i8e1', [60 * 1e7, 22 * 60 * 1e7])   // the pretend TV plays a minute a second
 for (let n = 0; n < 5; n++) f.played.set(`u-casey/i10e${n}`, { Played: true, PlaybackPositionTicks: 0 })
 const host = process.env.DEMO_HOST ?? '127.0.0.1'
 await f.start(8091, host)

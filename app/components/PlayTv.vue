@@ -14,7 +14,8 @@ const state = computed(() => !on.value ? '' : on.value.state === 'starting' ? 'S
   <div v-if="onDisk" class="tv">
     <template v-if="on">
       <p class="small gold" role="status">{{ state }}{{ on.name ? `: ${on.name}` : '' }}</p>
-      <button v-if="on.state === 'on'" :class="{ main: on.paused }" :disabled="busy" @click="emit('act', { do: 'pause', id: on.id, on: !on.paused })">{{ on.paused ? 'Resume' : 'Pause' }}</button>
+      <div v-if="on.state === 'on'" class="row"><button :class="{ main: on.paused }" :disabled="busy" @click="emit('act', { do: 'pause', id: on.id, on: !on.paused })">{{ on.paused ? 'Resume' : 'Pause' }}</button>
+        <button v-if="on.intro" class="main" :disabled="busy" @click="emit('act', { do: 'skip-intro', id: on.id })">Skip intro</button></div>
     </template>
     <template v-else-if="!beside">
       <button class="main" :disabled="busy" @click="pressed = true; emit('act', { do: 'play', title })">{{ pressed && busy ? 'Starting on the TV…' : 'Play on TV' }}</button>

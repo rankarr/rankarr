@@ -1,7 +1,7 @@
 // Everything that can happen on a list. Who may do it is checked in lib/lists.ts.
 import { STYLES } from '../../../lib/db.ts'
 import * as L from '../../../lib/lists.ts'
-import { answerCheck, mayPause, mayPlay, setHere, tvView } from '../../../lib/tv.ts'
+import { answerCheck, mayPause, mayPlay, maySkip, setHere, tvView } from '../../../lib/tv.ts'
 export default route(async ({ db, who, event, body }) => {
   const list = getRouterParam(event, 'id')!
   const title = () => int(body.title)
@@ -23,6 +23,7 @@ export default route(async ({ db, who, event, body }) => {
     case 'current': L.setCurrent(db, list, who, title()); break
     case 'play': mayPlay(db, list, who, title()); await ask(db, 'play', { list, who, title: title() }, 25); break
     case 'pause': mayPause(db, list, who, int(body.id)); await ask(db, 'pause', { list, who, id: int(body.id), on: body.on === true }, 10); break
+    case 'skip-intro': maySkip(db, list, who, int(body.id)); await ask(db, 'skip', { list, who, id: int(body.id) }, 10); break
     case 'here-tonight': setHere(db, who, int(body.id), String(body.person), body.here === true); break
     case 'watched-by': answerCheck(db, who, ints(body.plays), Array.isArray(body.people) ? body.people.slice(0, 50).map(String) : []); break
     case 'finished': case 'dropped': L.endCurrent(db, list, who, oneOf(body.style, ...STYLES), body.do); break

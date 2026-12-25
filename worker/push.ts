@@ -37,18 +37,19 @@ export function vapid(endpoint: string, keys: Keys, subject: string, now = Date.
   return `vapid t=${body}.${b64(sign('sha256', Buffer.from(body), { key, dsaEncoding: 'ieee-p1363' }))}, k=${keys.publicKey}`
 }
 
-export interface Message { title: string, body: string, url: string, tag: string }
+// skip: a tap skips the intro; until: of no use after that, so it goes by itself.
+export interface Message { title: string, body: string, url: string, tag: string, skip?: { list: string, id: number }, until?: number }
 export interface Phone { endpoint: string, person: string, p256dh: string, auth: string }
 const wait = (ms: number) => new Promise(r => setTimeout(r, ms))
 
 // null: delivered to the push service. A browser that turned them off or is gone (404, 410) is forgotten.
 export async function send(db: DB, phone: Phone, m: Message, keys: Keys, subject: string, retry = 5000): Promise<string | null> {
   let error = 'not a push service'
-  if (isPushService(phone.endpoint)) for (let n = 0; n < 2; n++) {
+  if (isPushService(phone.endpoint)) for (let n = 0; n < (m.until ? 1 : 2); n++) {
     if (n) await wait(retry)
     try {
       const r = await fetch(phone.endpoint, { method: 'POST', redirect: 'error', signal: AbortSignal.timeout(15_000), body: new Uint8Array(encrypt(JSON.stringify(m), phone.p256dh, phone.auth)),
-        headers: { 'Content-Encoding': 'aes128gcm', 'Content-Type': 'application/octet-stream', TTL: '86400', Urgency: 'normal', Authorization: vapid(phone.endpoint, keys, subject) } })
+        headers: { 'Content-Encoding': 'aes128gcm', 'Content-Type': 'application/octet-stream', TTL: m.until ? String(Math.max(1, Math.round((m.until - Date.now()) / 1000))) : '86400', Urgency: m.until ? 'high' : 'normal', Authorization: vapid(phone.endpoint, keys, subject) } })
       await r.body?.cancel()
       if (r.ok) { run(db, 'UPDATE phones SET error = NULL, failed = NULL WHERE endpoint = ?', phone.endpoint); return null }
       error = `HTTP ${r.status}`
