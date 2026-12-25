@@ -129,6 +129,7 @@ export function tv(db: DB, jf: Jellyfin, write: Set<string>, log: (m: string) =>
     }
     if (!/^\w[\w-]*$/.test(item)) throw new Error('odd item')
     if (cur) await close(u, cur)   // ended while nobody looked
+    if (resume) resume = Math.max(1, resume - 10 * SECOND)   // a few seconds again, always (owner): an exact one is hard to follow
     const want = resume ? null : await soundOf(u, item)   // going on: with what they had
     await jf.playNow(String(s.Id), item, want, resume)
     track = want === null ? null : { item, index: want, until: Date.now() + START + 30_000 }
