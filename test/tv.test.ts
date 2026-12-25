@@ -57,7 +57,9 @@ test('paused from a phone by anybody in the group, and it says who', async (t) =
   await ask('us', 'casey', s); assert.match((await pause('us', 'connie', last().id, true)).no, /not on/); await look()   // not while it starts
   assert.deepEqual([on().paused, on().pausedBy], [false, null])
   assert.deepEqual(await pause('us', 'connie', last().id, true), { ok: true }); assert.ok(f.tv.paused); assert.deepEqual([on().paused, on().pausedBy], [true, 'Connie'])
-  f.tv.paused = false; await look(); assert.equal(on().pausedBy, 'Connie')   // the TV says so a moment later
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() })
+  f.tv.paused = false; t.mock.timers.tick(9000); await look(); assert.deepEqual([on().paused, on().pausedBy], [true, 'Connie'])   // the TV says so up to 10 s later
+  t.mock.timers.reset()
   f.tv.paused = true; await look(); assert.deepEqual([on().paused, on().pausedBy], [true, 'Connie'])
   assert.deepEqual(await pause('us', 'casey', last().id, true), { ok: true }); assert.equal(on().pausedBy, 'Connie')   // both pressed it: the first
   f.tv.paused = false; await look(); assert.deepEqual([on().paused, on().pausedBy], [false, null])   // went on with the TV's own remote

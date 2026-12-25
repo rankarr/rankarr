@@ -9,6 +9,7 @@ const SECOND = 10_000_000   // Jellyfin counts time in these
 const START = 90_000        // a disk that has to wake up takes 15 s
 const FOLLOWS = 10 * 60_000 // the next episode, or the same again: still the same people
 const LATE = { play: 20_000, pause: 8_000 } as const   // nobody is waiting any more: never start or stop something by itself later
+const SAYS = 15_000         // the TV tells Jellyfin only now and then that it is paused: 7 s seen
 const END = 0.9             // Jellyfin's own "watched"; on to the next episode counts from 0.8, during the credits
 type Marks = [item: string, played: boolean, ticks: number][]
 const mark = (i: Json | undefined) => ({ played: i?.UserData?.Played === true, ticks: Number(i?.UserData?.PlaybackPositionTicks) || 0 })
@@ -146,7 +147,7 @@ export function tv(db: DB, jf: Jellyfin, write: Set<string>, log: (m: string) =>
     if (!s || String(s.NowPlayingItem?.Id) !== p.item) throw new Refused('That is not on any more. Look again.')
     if ((s.PlayState?.IsPaused === true) === on) return { ok: true }
     await jf.pause(String(s.Id), on)
-    told = { play: p.id, paused: Number(on), until: Date.now() + 6000 }
+    told = { play: p.id, paused: Number(on), until: Date.now() + SAYS }
     run(db, 'UPDATE plays SET paused = ?, paused_by = ? WHERE id = ?', Number(on), on ? who : null, p.id)
     log(`tv: ${on ? 'paused' : 'goes on'}, by ${who}`)
     return { ok: true }
