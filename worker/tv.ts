@@ -2,13 +2,13 @@
 // The TV is signed in to Jellyfin as a user of its own (TV_USER). README "Who is watching".
 import { all, one, run, TV_USER, type DB } from '../lib/db.ts'
 import { membersOf, Refused } from '../lib/lists.ts'
-import { awayTonight, isOn, isReady, mayPlay, names, playing, runOf, settle, toPrepare, tvRun, type Play, type Run } from '../lib/tv.ts'
+import { awayTonight, isOn, isReady, mayPause, mayPlay, names, playing, runOf, settle, sound, toPrepare, tvRun, type Play, type Run } from '../lib/tv.ts'
 import { num, text, type Jellyfin, type Json } from './apps.ts'
 
 const SECOND = 10_000_000   // Jellyfin counts time in these
 const START = 90_000        // a disk that has to wake up takes 15 s
 const FOLLOWS = 10 * 60_000 // the next episode, or the same again: still the same people
-const LATE = 20_000         // nobody is waiting any more: never start something by itself later
+const LATE = { play: 20_000, pause: 8_000 } as const   // nobody is waiting any more: never start or stop something by itself later
 const END = 0.9             // Jellyfin's own "watched"; on to the next episode counts from 0.8, during the credits
 type Marks = [item: string, played: boolean, ticks: number][]
 const mark = (i: Json | undefined) => ({ played: i?.UserData?.Played === true, ticks: Number(i?.UserData?.PlaybackPositionTicks) || 0 })
@@ -17,6 +17,8 @@ export const label = (e: Json) => { const s = num(e.ParentIndexNumber); const n 
 export function tv(db: DB, jf: Jellyfin, write: Set<string>, log: (m: string) => void, pause = 1000) {
   let user: { id: string, at: number } | null = null
   let at: { play: number, ticks: number, runtime: number, saved: number, jump: number } | null = null   // where the video is; in the database only now and then
+  let told: { play: number, paused: number, until: number } | null = null   // asked of the TV, which says so a moment later
+  let track: { item: string, index: number, until: number } | null = null   // the sound it should have, looked at once it plays
   let turn: Promise<unknown> = Promise.resolve()
   const alone = <T>(fn: () => Promise<T>): Promise<T> => { const p = turn.then(fn, fn); turn = p.catch(() => {}); return p }   // one thing at a time
   const nameOf = (id: number) => (one(db, 'SELECT name FROM titles WHERE id = ?', id)?.name ?? 'something new') as string
@@ -30,6 +32,17 @@ export function tv(db: DB, jf: Jellyfin, write: Set<string>, log: (m: string) =>
   async function screen() {
     const s = (await jf.sessions()).filter(s => String(s.UserName).toLowerCase() === TV_USER && text(s.Id))
     return s.sort((a, b) => Number(!!b.NowPlayingItem) - Number(!!a.NowPlayingItem) || Number(b.Client === 'Jellium Desktop') - Number(a.Client === 'Jellium Desktop') || String(b.LastActivityDate).localeCompare(String(a.LastActivityDate)))[0]
+  }
+  async function soundOf(u: string, item: string) {   // never a reason not to play
+    try { const s = await jf.sounds(u, item); return sound(s.tracks, s.made, s.chosen) } catch (e) { log(`tv: which sound: ${e instanceof Error ? e.message : e}`); return null }
+  }
+  // Asked for with Play; should the TV not have listened to that, once more when it plays. After that whoever sits there decides.
+  async function checkSound(s: Json) {
+    if (!track) return
+    const has = num(s.PlayState?.AudioStreamIndex)
+    if (String(s.NowPlayingItem?.Id) !== track.item || Date.now() > track.until || has === track.index) { track = null; return }
+    if (has === null) return
+    const { index } = track; track = null; log(`tv: sound ${has} should be ${index}`); await jf.setSound(String(s.Id), index)
   }
   async function episodesOf(u: string, title: number) {
     for (const id of String(one(db, 'SELECT jellyfin FROM titles WHERE id = ?', title)?.jellyfin ?? '').split(',').filter(Boolean)) {
@@ -115,11 +128,28 @@ export function tv(db: DB, jf: Jellyfin, write: Set<string>, log: (m: string) =>
     }
     if (!/^\w[\w-]*$/.test(item)) throw new Error('odd item')
     if (cur) await close(u, cur)   // ended while nobody looked
-    await jf.playNow(String(s.Id), item)
+    const want = resume ? null : await soundOf(u, item)   // going on: with what they had
+    await jf.playNow(String(s.Id), item, want)
+    track = want === null ? null : { item, index: want, until: Date.now() + START + 30_000 }
     run(db, "INSERT INTO plays (item, title, name, list, person, people, away, was, state, start, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'starting', ?, ?)",
       item, title, name, list, who, JSON.stringify(membersOf(db, list)), JSON.stringify(awayTonight(db, list)), JSON.stringify(had), resume, Date.now())
     log(`tv: ${t.name} ${name} for ${list}, by ${who}`)
     return { ok: true, name }
+  }
+
+  // Pause and Resume from a phone. The TV may have been paused or gone on by itself since the page was drawn.
+  async function hold(list: string, who: string, id: number, on: boolean) {
+    const p = mayPause(db, list, who, id)
+    if (!write.has('tv')) throw new Refused('Playing on the TV is switched off.')
+    let s = await screen()
+    if (s && s.SupportsRemoteControl !== true) { await jf.listens(String(s.Id)); s = await screen() }
+    if (!s || String(s.NowPlayingItem?.Id) !== p.item) throw new Refused('That is not on any more. Look again.')
+    if ((s.PlayState?.IsPaused === true) === on) return { ok: true }
+    await jf.pause(String(s.Id), on)
+    told = { play: p.id, paused: Number(on), until: Date.now() + 6000 }
+    run(db, 'UPDATE plays SET paused = ?, paused_by = ? WHERE id = ?', Number(on), on ? who : null, p.id)
+    log(`tv: ${on ? 'paused' : 'goes on'}, by ${who}`)
+    return { ok: true }
   }
 
   // ---------------------------------------------------------------- what plays there
@@ -136,10 +166,11 @@ export function tv(db: DB, jf: Jellyfin, write: Set<string>, log: (m: string) =>
     return id
   }
   function follow(p: Play, s: Json) {
-    const ticks = num(s.PlayState?.PositionTicks) ?? 0; const paused = Number(s.PlayState?.IsPaused === true)
+    const ticks = num(s.PlayState?.PositionTicks) ?? 0; let paused = Number(s.PlayState?.IsPaused === true)
+    if (told?.play === p.id && Date.now() < told.until && paused !== told.paused) paused = told.paused; else told = null
     if (at?.play !== p.id) at = { play: p.id, ticks: p.ticks, runtime: 0, saved: Date.now(), jump: 0 }
     at.ticks = ticks; at.runtime = num(s.NowPlayingItem?.RunTimeTicks) ?? 0
-    if (paused !== p.paused || Date.now() - at.saved > 60_000) { at.saved = Date.now(); run(db, 'UPDATE plays SET ticks = ?, paused = ? WHERE id = ?', ticks, paused, p.id) }
+    if (paused !== p.paused || Date.now() - at.saved > 60_000) { at.saved = Date.now(); run(db, 'UPDATE plays SET ticks = ?, paused = ?, paused_by = ? WHERE id = ?', ticks, paused, paused === p.paused ? p.paused_by : null, p.id) }
   }
   async function close(u: string, p: Play, then?: Json) {
     if (p.state === 'starting') { run(db, "UPDATE plays SET state = 'failed', ended = ? WHERE id = ?", Date.now(), p.id); log(`tv: ${nameOf(p.title)} ${p.name} never began`); return }
@@ -170,7 +201,7 @@ export function tv(db: DB, jf: Jellyfin, write: Set<string>, log: (m: string) =>
         at = { play: p.id, ticks: p.start, runtime: num(i!.RunTimeTicks) ?? 0, saved: Date.now(), jump: p.start ? Date.now() : 0 }
         return
       }
-      follow(p, s!)
+      follow(p, s!); await checkSound(s!)
       // Not where it should be after a while: the jump came too early for the player. Once more, no oftener.
       if (at!.jump && Date.now() - at!.jump > 12_000) { at!.jump = 0; if (at!.ticks < p.start - 20 * SECOND) { log('tv: jumps once more'); await jf.seek(String(s!.Id), p.start) } }
       return
@@ -188,13 +219,13 @@ export function tv(db: DB, jf: Jellyfin, write: Set<string>, log: (m: string) =>
     // What somebody pressed. The web app faces the internet: everything is checked here again.
     async answer() {
       let some = false
-      for (const a of all(db, "SELECT * FROM asks WHERE kind = 'play' AND answer IS NULL ORDER BY id")) {
+      for (const a of all(db, "SELECT * FROM asks WHERE kind IN ('play', 'pause') AND answer IS NULL ORDER BY id")) {
         if (!run(db, "UPDATE asks SET answer = '' WHERE id = ? AND answer IS NULL", a.id).changes) continue   // taken; an answer is never empty
         some = true
         let said: object
         try {
-          const v = JSON.parse(a.q); if (Date.now() - a.at > LATE) throw new Error('too late')
-          said = await alone(() => start(String(v.list), String(v.who), Number(v.title)))
+          const v = JSON.parse(a.q); if (Date.now() - a.at > LATE[a.kind as keyof typeof LATE]) throw new Error('too late')
+          said = await alone(() => a.kind === 'pause' ? hold(String(v.list), String(v.who), Number(v.id), v.on === true) : start(String(v.list), String(v.who), Number(v.title)))
         } catch (e) { said = e instanceof Refused ? { no: e.message } : { error: true }; log(`tv: ${e instanceof Error ? e.message : e}`) }
         run(db, 'UPDATE asks SET answer = ? WHERE id = ?', JSON.stringify(said), a.id)
       }

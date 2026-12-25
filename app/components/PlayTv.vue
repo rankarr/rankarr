@@ -7,12 +7,15 @@ const done = computed(() => !on.value && props.tv.done?.title === props.title ? 
 const next = computed(() => props.tv.next[props.title])
 const pressed = ref(false)   // the answer comes when the TV has been told; a disk that sleeps takes a little longer
 watch(() => props.busy, (b) => { if (!b) pressed.value = false })
-const state = computed(() => !on.value ? '' : on.value.state === 'starting' ? 'Starting on the TV…' : on.value.paused ? 'Paused on the TV' : 'On the TV now')
+const state = computed(() => !on.value ? '' : on.value.state === 'starting' ? 'Starting on the TV…' : on.value.paused ? on.value.pausedBy ? `Paused by ${on.value.pausedBy}` : 'Paused on the TV' : 'On the TV now')
 </script>
 
 <template>
   <div v-if="onDisk" class="tv">
-    <p v-if="on" class="small gold" role="status">{{ state }}{{ on.name ? `: ${on.name}` : '' }}</p>
+    <template v-if="on">
+      <p class="small gold" role="status">{{ state }}{{ on.name ? `: ${on.name}` : '' }}</p>
+      <button v-if="on.state === 'on'" :class="{ main: on.paused }" :disabled="busy" @click="emit('act', { do: 'pause', id: on.id, on: !on.paused })">{{ on.paused ? 'Resume' : 'Pause' }}</button>
+    </template>
     <template v-else>
       <button class="main" :disabled="busy" @click="pressed = true; emit('act', { do: 'play', title })">{{ pressed && busy ? 'Starting on the TV…' : 'Play on TV' }}</button>
       <p v-if="tv.failed === title" class="small">It didn't start. Is the TV on?</p>

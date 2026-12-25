@@ -5,7 +5,7 @@ import { decides, membersOf, person, Refused } from './lists.ts'
 
 const DAY = 86_400_000
 export const EVENING = 4 * 3_600_000   // who isn't there stays so for what the same list plays next, this long
-export interface Play { id: number, item: string, title: number, name: string, list: string | null, person: string | null, people: string, away: string, was: string, state: 'starting' | 'on' | 'done' | 'part' | 'failed', start: number, ticks: number, paused: number, asked: number, back: number, at: number, ended: number | null }
+export interface Play { id: number, item: string, title: number, name: string, list: string | null, person: string | null, people: string, away: string, was: string, state: 'starting' | 'on' | 'done' | 'part' | 'failed', start: number, ticks: number, paused: number, paused_by: string | null, asked: number, back: number, at: number, ended: number | null }
 export const names = (json: string) => JSON.parse(json) as string[]
 export const playing = (db: DB) => one<Play>(db, "SELECT * FROM plays WHERE state IN ('starting', 'on') ORDER BY id DESC LIMIT 1")
 const alone = (db: DB, list: string) => membersOf(db, list).length === 1
@@ -43,9 +43,31 @@ export function mayPlay(db: DB, list: string, who: string, title: number) {
   if (t.kind === 'series' && !mayHave(db, list, title)) throw new Refused(`${listName(db, tvRun(db, title)!.list)} is watching ${t.name} on the TV. They finish it or drop it first.`, 409)
   return t as { id: number, kind: 'film' | 'series', name: string, jellyfin: string }
 }
+// Pause and Resume: everybody in the group whose evening it is (owner, 2026-12-25), also who isn't there.
+export function mayPause(db: DB, list: string, who: string, id: number) {
+  if (!membersOf(db, list).includes(who)) throw new Refused('You are not in this group.', 403)
+  const p = playing(db)
+  if (p?.id !== id || p.list !== list || p.state !== 'on') throw new Refused('That is not on any more. Look again.', 409)
+  return p
+}
 export function awayTonight(db: DB, list: string, now = Date.now()) {
   const p = one<Play>(db, "SELECT * FROM plays WHERE list = ? AND state <> 'failed' AND COALESCE(ended, at) > ? ORDER BY id DESC LIMIT 1", list, now - EVENING)
   return p ? names(p.away) : []
+}
+
+// ---------------------------------------------------------------- which sound (owner, 2026-12-25)
+// The TV's user has "Original language" and English subtitles set in Jellyfin. That still takes a commentary that comes first (7 films in the
+// house), or stereo beside surround: here it is the language it was made in, no commentary, the most channels. null: Jellyfin's own choice is right.
+const EXTRA = /comment|descri|\bAD\b|isolated|impaired|karaoke|\bmusic only\b/i
+const THREE: Record<string, string[]> = { ja: ['jpn'], en: ['eng'], ko: ['kor'], zh: ['zho', 'chi'], cn: ['zho', 'chi', 'yue'], fr: ['fra', 'fre'], es: ['spa'], de: ['deu', 'ger'], it: ['ita'], pt: ['por'], ru: ['rus'],
+  da: ['dan'], sv: ['swe'], no: ['nor', 'nob'], fi: ['fin'], nl: ['nld', 'dut'], pl: ['pol'], hi: ['hin'], th: ['tha'], tr: ['tur'], is: ['isl', 'ice'] }
+export interface Track { index: number, language: string, title: string, channels: number }
+export function sound(tracks: Track[], made: string | null, chosen: number | null) {
+  const cur = tracks.find(t => t.index === chosen) ?? tracks[0]; if (!cur) return null
+  const speaks = (l: string[]) => tracks.filter(t => l.includes(t.language) && !EXTRA.test(t.title))
+  const own = speaks(made ? THREE[made] ?? [made] : []); const l = own.length ? own : speaks([cur.language])
+  const best = l.reduce<Track | null>((a, t) => !a || t.channels > a.channels || (t.channels === a.channels && t.index === cur.index) ? t : a, null)
+  return best && best.index !== cur.index ? best.index : null
 }
 
 // ---------------------------------------------------------------- who gets it marked
@@ -113,7 +135,7 @@ export function answerCheck(db: DB, who: string, ids: number[], people: string[]
 // ---------------------------------------------------------------- what the Vote page shows
 export function tvView(db: DB, list: string, who: string) {
   const name = new Map(all(db, 'SELECT id, name FROM people').map(p => [p.id as string, p.name as string])); const now = Date.now()
-  const show = (p: Play) => ({ id: p.id, title: p.title, name: p.name, state: p.state, paused: !!p.paused, resumed: p.start > 0, people: names(p.people).map(w => ({ id: w, name: name.get(w) ?? w, here: !names(p.away).includes(w) })) })
+  const show = (p: Play) => ({ id: p.id, title: p.title, name: p.name, state: p.state, paused: !!p.paused, pausedBy: p.paused && p.paused_by ? name.get(p.paused_by) ?? p.paused_by : null, resumed: p.start > 0, people: names(p.people).map(w => ({ id: w, name: name.get(w) ?? w, here: !names(p.away).includes(w) })) })
   const on = playing(db); const mine = on?.list === list
   const last = one<Play>(db, 'SELECT * FROM plays WHERE list = ? AND at > ? ORDER BY id DESC LIMIT 1', list, now - DAY)
   const done = one<Play>(db, "SELECT * FROM plays WHERE list = ? AND state = 'done' AND ended > ? ORDER BY id DESC LIMIT 1", list, now - DAY / 2)

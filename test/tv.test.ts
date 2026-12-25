@@ -8,6 +8,7 @@ import { all, one, open, run } from '../lib/db.ts'
 import * as L from '../lib/lists.ts'
 import * as T from '../lib/tv.ts'
 import { jellyfin, seerr } from '../worker/apps.ts'
+import { answer } from '../worker/find.ts'
 import { sync } from '../worker/sync.ts'
 import { doTasks } from '../worker/tasks.ts'
 import { tv } from '../worker/tv.ts'
@@ -23,15 +24,20 @@ async function world(t: any, writes = 'stars,seen,requests,tv') {
   let lounge = tv(db, jf, w, m => log.push(m), 0)
   await sync(db, dir, jf, sr); const id = (n: number) => one(db, 'SELECT id FROM titles WHERE tmdb = ?', n)!.id as number
   const work = () => doTasks(db, jf, sr, w, () => {})
+  const others = () => answer(db, dir, sr, {} as any, () => {}, new Set())   // who answers the searches: not for them
   // As the web app does it: checked there, then asked of the worker.
   const ask = async (list: string, who: string, title: number, at = Date.now()) => {
     const n = run(db, "INSERT INTO asks (kind, q, at) VALUES ('play', ?, ?)", JSON.stringify({ list, who, title }), at).lastInsertRowid
-    await Promise.all([lounge.answer(), lounge.answer()]); return JSON.parse(one(db, 'SELECT answer FROM asks WHERE id = ?', n)!.answer)   // the bell and the clock at once
+    await others(); await Promise.all([lounge.answer(), lounge.answer()]); return JSON.parse(one(db, 'SELECT answer FROM asks WHERE id = ?', n)!.answer)   // the bell and the clock at once
+  }
+  const pause = async (list: string, who: string, id: number, on: boolean, at = Date.now()) => {
+    const n = run(db, "INSERT INTO asks (kind, q, at) VALUES ('pause', ?, ?)", JSON.stringify({ list, who, id, on }), at).lastInsertRowid
+    await others(); await lounge.answer(); return JSON.parse(one(db, 'SELECT answer FROM asks WHERE id = ?', n)!.answer)
   }
   const has = (who: string, series = 1) => [0, 1, 2, 3].map(n => f.played.get(`u-${who}/i${series}e${n}`)?.Played ? 1 : 0).join('')
   const mark = (who: string, item: string, ticks = 0) => f.played.set(`u-${who}/${item}`, { Played: !ticks, PlaybackPositionTicks: ticks })
   const watch = async (share: number, then: string | null = null) => { f.tv.ticks = f.RUN * share; await lounge.look(); f.show(then); await lounge.look(); await work() }
-  return { f, db, log, id, work, ask, has, mark, watch, look: () => lounge.look(), again: () => { lounge = tv(db, jf, w, m => log.push(m), 0) }, last: () => one<T.Play>(db, 'SELECT * FROM plays ORDER BY id DESC LIMIT 1')! }
+  return { f, db, log, id, work, ask, pause, has, mark, watch, look: () => lounge.look(), again: () => { lounge = tv(db, jf, w, m => log.push(m), 0) }, last: () => one<T.Play>(db, 'SELECT * FROM plays ORDER BY id DESC LIMIT 1')! }
 }
 const votedIn = (db: any, list: string, title: number) => { run(db, "INSERT INTO queue VALUES (?, 'western', 0, ?, ?)", list, title, Date.now()); run(db, "INSERT INTO history (list, title, what, detail, at) VALUES (?, ?, 'voted in', '{}', ?)", list, title, Date.now()) }
 
@@ -44,6 +50,37 @@ test('voted in: from the first episode, whatever was watched before; full screen
   await look(); assert.equal(f.calls.filter(c => c.includes('Fullscreen')).length, 1)   // it is a switch
   await watch(0.95); assert.equal(has('casey'), '1001'); assert.equal(has('connie'), '1000'); assert.equal(has('alice'), '0000'); assert.equal(has('tv'), '1000')
   assert.equal(T.tvView(db, 'us', 'casey').next[s], 'S1 E2'); assert.equal((await ask('us', 'casey', s)).name, 'S1 E2')
+})
+test('paused from a phone by anybody in the group, and it says who', async (t) => {
+  const { f, db, id, ask, pause, look, last } = await world(t); const s = id(3); votedIn(db, 'us', s)
+  const on = (who = 'casey') => T.tvView(db, 'us', who).on!
+  await ask('us', 'casey', s); assert.match((await pause('us', 'connie', last().id, true)).no, /not on/); await look()   // not while it starts
+  assert.deepEqual([on().paused, on().pausedBy], [false, null])
+  assert.deepEqual(await pause('us', 'connie', last().id, true), { ok: true }); assert.ok(f.tv.paused); assert.deepEqual([on().paused, on().pausedBy], [true, 'Connie'])
+  f.tv.paused = false; await look(); assert.equal(on().pausedBy, 'Connie')   // the TV says so a moment later
+  f.tv.paused = true; await look(); assert.deepEqual([on().paused, on().pausedBy], [true, 'Connie'])
+  assert.deepEqual(await pause('us', 'casey', last().id, true), { ok: true }); assert.equal(on().pausedBy, 'Connie')   // both pressed it: the first
+  f.tv.paused = false; await look(); assert.deepEqual([on().paused, on().pausedBy], [false, null])   // went on with the TV's own remote
+  f.tv.paused = true; await look(); assert.deepEqual([on().paused, on().pausedBy], [true, null])   // and paused with it
+  assert.deepEqual(await pause('us', 'casey', last().id, false), { ok: true }); assert.ok(!f.tv.paused); assert.equal(on().paused, false)
+  assert.match((await pause('us', 'alice', last().id, true)).no, /not in this group/); assert.match((await pause('office', 'alice', last().id, true)).no, /not on/)
+  assert.ok((await pause('us', 'casey', last().id, true, Date.now() - 9000)).error); assert.ok(!f.tv.paused)   // too late
+  f.show('i2e0'); assert.match((await pause('us', 'casey', last().id, true)).no, /not on/); assert.ok(!f.tv.paused)   // something else by now
+})
+test('the sound: the language it was made in, no commentary, the most channels', async (t) => {
+  const tr = (...l: [string, number, string?][]) => l.map(([language, channels, title], i) => ({ index: i + 1, language, channels, title: title ?? '' }))
+  assert.equal(T.sound(tr(['eng', 2, 'Commentary by the director'], ['ita', 6], ['eng', 8]), 'en', 1), 3)   // Thor
+  assert.equal(T.sound(tr(['eng', 6], ['eng', 2, 'Commentary'], ['ita', 6], ['eng', 8]), 'en', 1), 4)
+  assert.equal(T.sound(tr(['eng', 2], ['jpn', 2]), 'ja', 1), 2); assert.equal(T.sound(tr(['jpn', 2], ['eng', 6]), 'ja', 1), null)
+  assert.equal(T.sound(tr(['jpn', 6, 'one'], ['jpn', 6, 'two']), 'ja', 2), null)   // no better one: what Jellyfin takes
+  assert.equal(T.sound(tr(['fra', 2, 'Commentaire'], ['fra', 6]), null, 1), 2); assert.equal(T.sound(tr(['eng', 2]), 'ja', 1), null); assert.equal(T.sound([], 'ja', null), null)
+  assert.equal(T.sound(tr(['chi', 2], ['eng', 6]), 'zh', 2), 1)
+  const { f, db, id, ask, look, watch } = await world(t); const s = id(3); votedIn(db, 'us', s)
+  f.sounds.set('i1', { made: 'ja', chosen: 0, tracks: [] }); for (const e of ['i1e0', 'i1e1']) f.sounds.set(e, { chosen: 1, tracks: [['eng', 2], ['jpn', 2]] })
+  await ask('us', 'casey', s); assert.equal(f.tv.sound, 2); await look(); await look(); assert.ok(!f.calls.some(c => /Command$/.test(c)))
+  f.tv.sound = 1; await look(); await look(); assert.equal(f.tv.sound, 1)   // somebody took English: theirs to choose
+  await watch(0.5); await ask('us', 'casey', s); assert.equal(f.tv.sound, null); await look(); await watch(1)   // going on: as it was
+  f.tv.deaf = true; await ask('us', 'casey', s); assert.equal(f.tv.sound, null); await look(); await look(); assert.equal(f.tv.sound, 2)   // didn't listen: told again
 })
 test('one episode runs into the next, and both are marked', async (t) => {
   const { f, db, id, ask, has, watch, look, last } = await world(t); const s = id(3); votedIn(db, 'us', s)

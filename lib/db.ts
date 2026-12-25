@@ -181,6 +181,7 @@ CREATE TABLE IF NOT EXISTS plays (  -- every video that began on the TV (README 
   was TEXT NOT NULL,                            -- the TV's own mark before: {played, ticks}
   state TEXT NOT NULL,                          -- starting, on, done (watched to the end), part, failed (never began)
   start INTEGER NOT NULL DEFAULT 0, ticks INTEGER NOT NULL DEFAULT 0, paused INTEGER NOT NULL DEFAULT 0,
+  paused_by TEXT,                               -- who pressed Pause in Up Next; empty: the TV's own remote or keyboard
   asked INTEGER NOT NULL DEFAULT 0,             -- 1: not started from Up Next, somebody has to say who watched it
   back INTEGER NOT NULL DEFAULT 0,              -- 1: put the TV's own mark back as it was; 2: done
   at INTEGER NOT NULL, ended INTEGER
@@ -263,6 +264,7 @@ export function open(dir: string, ownerEmail?: string): DB {
         DROP TABLE old_queue`)
       db.exec("INSERT OR IGNORE INTO takes SELECT 'us', 'series', 'western' WHERE EXISTS (SELECT 1 FROM takes WHERE list = 'us' AND kind = 'series')")
     }
+    if (!db.prepare("SELECT 1 FROM pragma_table_info('plays') WHERE name = 'paused_by'").get()) db.exec('ALTER TABLE plays ADD COLUMN paused_by TEXT')
     if (!db.prepare("SELECT 1 FROM pragma_table_info('lists') WHERE name = 'icon'").get()) db.exec('ALTER TABLE lists ADD COLUMN icon TEXT')
     if (!db.prepare("SELECT 1 FROM pragma_table_info('lists') WHERE name = 'owner'").get()) db.exec('ALTER TABLE lists ADD COLUMN owner TEXT')
     // The house's owner has every group that has none; a list of one person is theirs, and holds one series at a time.

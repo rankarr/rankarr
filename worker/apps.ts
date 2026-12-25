@@ -31,6 +31,13 @@ export function jellyfin(base: string, key: string) {
       return list((await get(`/Items?userId=${user}&ParentId=${series}&Recursive=true&IncludeItemTypes=Episode&IsMissing=false&EnableUserData=true&EnableImages=false`))?.Items)
     },
     async item(user: string, id: string) { return list((await get(`/Items?userId=${user}&Ids=${id}&EnableUserData=true`))?.Items)[0] },
+    // The sound tracks, the language it was made in (an episode's is its series'), and the track Jellyfin would take for this user.
+    async sounds(user: string, id: string) {
+      const i = list((await get(`/Items?userId=${user}&Ids=${id}&Fields=MediaSources,OriginalLanguage`))?.Items)[0]
+      const made = text(i?.OriginalLanguage) ?? (text(i?.SeriesId) ? text(list((await get(`/Items?userId=${user}&Ids=${i!.SeriesId}&Fields=OriginalLanguage`))?.Items)[0]?.OriginalLanguage) : null)
+      const m = list(i?.MediaSources)[0]
+      return { made, chosen: num(m?.DefaultAudioStreamIndex), tracks: list(m?.MediaStreams).filter(s => s.Type === 'Audio' && num(s.Index) !== null).map(s => ({ index: num(s.Index)!, language: text(s.Language) ?? '', title: text(s.Title) ?? '', channels: num(s.Channels) ?? 0 })) }
+    },
     async setPlayed(user: string, item: string, on: boolean) {
       await call('Jellyfin watched mark', `${base}/UserPlayedItems/${item}?userId=${user}`, { method: on ? 'POST' : 'DELETE', headers })
     },
@@ -41,8 +48,10 @@ export function jellyfin(base: string, key: string) {
     async sessions() { return list(await get('/Sessions')) },
     // Says for the TV what it says itself when it starts: Jellyfin forgets that in its own restart, every night, though the TV stays connected.
     async listens(session: string) { await call('Jellyfin capabilities', `${base}/Sessions/Capabilities?id=${session}&playableMediaTypes=Audio,Video&supportsMediaControl=true`, { method: 'POST', headers }) },
-    async playNow(session: string, item: string) { await call('Jellyfin play', `${base}/Sessions/${session}/Playing?playCommand=PlayNow&itemIds=${item}`, { method: 'POST', headers }) },
+    async playNow(session: string, item: string, sound: number | null) { await call('Jellyfin play', `${base}/Sessions/${session}/Playing?playCommand=PlayNow&itemIds=${item}${sound === null ? '' : `&audioStreamIndex=${sound}`}`, { method: 'POST', headers }) },
     async seek(session: string, ticks: number) { await call('Jellyfin jump', `${base}/Sessions/${session}/Playing/Seek?seekPositionTicks=${ticks}`, { method: 'POST', headers }) },
+    async pause(session: string, on: boolean) { await call('Jellyfin pause', `${base}/Sessions/${session}/Playing/${on ? 'Pause' : 'Unpause'}`, { method: 'POST', headers }) },
+    async setSound(session: string, index: number) { await call('Jellyfin sound', `${base}/Sessions/${session}/Command`, { method: 'POST', headers, body: JSON.stringify({ Name: 'SetAudioStreamIndex', Arguments: { Index: String(index) } }) }) },
     async fullScreen(session: string) { await call('Jellyfin full screen', `${base}/Sessions/${session}/Command/ToggleFullscreen`, { method: 'POST', headers }) },
     async poster(item: string) {
       return Buffer.from(await (await call('Jellyfin poster', `${base}/Items/${item}/Images/Primary?maxWidth=500&format=Jpg`, { headers })).arrayBuffer())
