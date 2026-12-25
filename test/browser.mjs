@@ -71,7 +71,8 @@ await Promise.all([
 step('search: everything in Seerr, a favourite in one tap, and "Get it now" only for who may', async () => {
   const p = await as('casey'); await nav(p, 'Browse'); const far = p.getByRole('region', { name: 'Everywhere else' }); const box = p.getByLabel('Search by name'); const sheet = p.getByRole('dialog')
   await box.fill('kite'); await far.getByRole('button', { name: /^Kite School,/ }).waitFor(); const heart = far.getByRole('button', { name: 'Kite School: favourite' }); await heart.click(); await p.getByText('Kite School is a favourite').waitFor()
-  assert.equal(await heart.getAttribute('aria-pressed'), 'true'); await shot(p, 'search'); const b = await heart.boundingBox(); assert.ok(b.width >= 44 && b.height >= 44); await heart.click(); await p.getByText('Kite School: no longer a favourite').waitFor()
+  const ours = p.locator('main > .grid').getByRole('button', { name: /^Kite School, favourite/ }); await ours.waitFor(); await heart.waitFor({ state: 'detached' }); await shot(p, 'search')   // it moves up to ours
+  await ours.click(); await sheet.getByRole('button', { name: 'Favourite' }).click(); await sheet.getByText('A favourite, not ranked yet').waitFor({ state: 'detached' }); await p.goBack(); await heart.waitFor(); const b = await heart.boundingBox(); assert.ok(b.width >= 44 && b.height >= 44)
   await box.fill('moss'); await far.getByRole('button', { name: /^Moss Kingdom,/ }).click(); await sheet.getByRole('button', { name: 'Get it now' }).waitFor(); assert.equal(await sheet.getByRole('button', { name: 'Rank it now' }).count(), 0); await p.waitForTimeout(300); await shot(p, 'get-it')
   await sheet.getByRole('button', { name: 'Get it now' }).click(); await sheet.getByText('Asked for by Casey').waitFor(); await sheet.getByText('A favourite, not ranked yet').waitFor(); assert.equal(await sheet.getByRole('button', { name: 'Get it now' }).count(), 0); await p.waitForTimeout(300); await shot(p, 'asked'); await sheet.getByRole('button', { name: 'Favourite' }).click(); await sheet.getByText('A favourite, not ranked yet').waitFor({ state: 'detached' }); await p.goBack(); await sheet.waitFor({ state: 'detached' })
   // the filters count for Seerr's results too, and say what they hide
@@ -84,8 +85,12 @@ step('search: everything in Seerr, a favourite in one tap, and "Get it now" only
 step('seasons: a deck for each, no empty ones, a no that nobody else notices', async () => {
   const p = await as('cooper'); await nav(p, 'Swipe'); const tabs = p.getByRole('tablist', { name: 'Decks' }); await tabs.getByRole('tab', { name: 'Seasons' }).click(); const now = new Date(); const names = ['Winter', 'Spring', 'Summer', 'Autumn']; const q = Math.floor(now.getMonth() / 3)
   const top = p.locator('article:not(.under) h1'); await top.getByText('Lantern Alley').waitFor(); await p.waitForTimeout(200); await shot(p, 'seasons'); assert.equal(await p.getByRole('tab', { name: names[q] }).getAttribute('aria-selected'), 'true')
+  // skip: by button and by a swipe down, not counted, back by itself later, undone in front
+  const skip = p.getByRole('button', { name: 'Skip' }); await skip.click(); await top.getByText('Princess of Paperwork').waitFor(); await p.locator('.count', { hasText: '10 left' }).waitFor(); const c = await p.locator('.deck').boundingBox()
+  await p.mouse.move(c.x + 100, c.y + 100); await p.mouse.down(); await p.mouse.move(c.x + 105, c.y + 230, { steps: 6 }); await p.locator('.stamp', { hasText: 'Skip' }).waitFor(); await shot(p, 'skip'); await p.mouse.up(); await top.getByText('Harbour of Foxes').waitFor()
+  const undo = p.locator('.lower').getByRole('button', { name: 'Undo' }); await undo.click(); await top.getByText('Princess of Paperwork').waitFor(); await undo.click(); await top.getByText('Lantern Alley').waitFor()
   await p.getByRole('button', { name: 'Leave' }).click(); await top.getByText('Princess of Paperwork').waitFor(); await p.getByRole('button', { name: 'Add', exact: true }).click(); await top.getByText('Harbour of Foxes').waitFor()
-  await p.locator('.back').getByRole('button', { name: 'Undo' }).click(); await top.getByText('Princess of Paperwork').waitFor(); await p.locator('.back').getByRole('button', { name: 'Redo' }).click(); await top.getByText('Harbour of Foxes').waitFor()
+  await p.locator('.lower').getByRole('button', { name: 'Undo' }).click(); await top.getByText('Princess of Paperwork').waitFor(); assert.equal(await p.getByRole('button', { name: 'Redo' }).count(), 0); await p.getByRole('button', { name: 'Add', exact: true }).click(); await top.getByText('Harbour of Foxes').waitFor()
   for (let i = 0; i < 8; i++) { const was = await top.innerText(); await p.getByRole('button', { name: 'Leave' }).click(); await p.waitForFunction(w => document.querySelector('article:not(.under) h1')?.textContent !== w, was) }
   await p.getByRole('heading', { name: '10 done!' }).waitFor(); await p.getByRole('button', { name: '2 more' }).click(); await top.getByText('Tram Line Nine').waitFor(); await p.getByRole('button', { name: 'Leave' }).click(); await p.locator('article:not(.under)', { hasText: 'Returning: Pocket Planet 3 Season 2' }).waitFor(); await p.getByRole('button', { name: 'Leave' }).click()
   await p.getByText(`You have been through ${names[q]} ${now.getFullYear()}.`).waitFor(); await shot(p, 'season-done')
@@ -183,13 +188,12 @@ await step('swiping: drag right stars, buttons work, undo brings it back', async
   const first = await h.innerText(); const box = await alice.locator('article:not(.under)').boundingBox()
   await alice.mouse.move(box.x + 100, box.y + 150); await alice.mouse.down(); await alice.mouse.move(box.x + 260, box.y + 160, { steps: 6 }); await shot(alice, 'swipe-drag'); await alice.mouse.up()
   await alice.waitForFunction(t => document.querySelector('article:not(.under) h1')?.textContent !== t, first)
-  await alice.locator('.back').getByRole('button', { name: 'Undo' }).click(); await alice.getByText(`Undone: ${first}`).waitFor()
+  await alice.locator('.lower').getByRole('button', { name: 'Undo' }).click(); await alice.getByText(`Undone: ${first}`).waitFor()
   await alice.waitForFunction(t => document.querySelector('article:not(.under) h1')?.textContent === t, first)   // the message comes just before the card
-  // the message has no Redo of its own (the page has one), keeps off the buttons, and can be swiped away
-  const toast = alice.locator('.toast'); assert.equal(await toast.getByRole('button').count(), 0); const tb = await toast.boundingBox(); assert.ok(tb.y + tb.height < (await alice.locator('.buttons').boundingBox()).y)
+  // the message has no Redo of its own (one step back is enough in Swipe), keeps off the buttons, and can be swiped away
+  const toast = alice.locator('.toast'); assert.equal(await toast.getByRole('button').count(), 0); const tb = await toast.boundingBox(); assert.ok(tb.y + tb.height < (await alice.locator('.main-three').boundingBox()).y)
   await alice.mouse.move(tb.x + 60, tb.y + 20); await alice.mouse.down(); await alice.mouse.move(tb.x + 160, tb.y + 24, { steps: 5 }); await alice.mouse.up(); await toast.waitFor({ state: 'detached', timeout: 1500 })
-  await alice.locator('.back').getByRole('button', { name: 'Redo' }).click(); await alice.getByText(`Done again: ${first}`).waitFor(); await alice.waitForFunction(t => document.querySelector('article:not(.under) h1')?.textContent !== t, first)
-  await alice.locator('.back').getByRole('button', { name: 'Undo' }).click(); await alice.locator('.back').getByRole('button', { name: 'Redo' }).waitFor(); await alice.waitForFunction(t => document.querySelector('article:not(.under) h1')?.textContent === t, first)
+  assert.deepEqual(await alice.locator('.lower button').allInnerTexts(), ['Skip', 'Hate watch', 'Undo'])
   await alice.getByRole('button', { name: 'Leave' }).click(); await alice.waitForFunction(t => document.querySelector('article:not(.under) h1')?.textContent !== t, first)
   await nav(alice, 'Browse'); await alice.getByRole('tab', { name: 'Films' }).click(); await alice.getByLabel('Show').selectOption({ label: 'Passed on ✕' }); await alice.getByRole('button', { name: `${first}, passed on` }).waitFor(); await alice.getByText('1 film', { exact: true }).waitFor(); await shot(alice, 'passed')
   await alice.getByLabel('Show').selectOption({ label: 'Never looked at' }); await alice.locator('.grid button').first().waitFor(); assert.equal(await alice.getByRole('button', { name: first }).count(), 0); await nav(alice, 'Swipe'); await h.waitFor()
@@ -345,7 +349,7 @@ await step('watched deck: rate, then done', async () => {
   const count = connie.locator('.count'); const leave = connie.getByRole('button', { name: 'Leave' }); assert.equal(await count.innerText(), '10 left')
   for (let n = 9; n > 0; n--) { await leave.click(); await connie.locator('.count', { hasText: new RegExp(`^${n} left$`) }).waitFor() }
   await leave.click(); await connie.getByRole('heading', { name: '10 done!' }).waitFor(); await connie.waitForTimeout(300); await shot(connie, 'ten-done')
-  await connie.locator('.back').getByRole('button', { name: 'Undo' }).click(); await connie.locator('.count.last', { hasText: '1 left' }).waitFor(); await leave.click()
+  await connie.locator('.lower').getByRole('button', { name: 'Undo' }).click(); await connie.locator('.count.last', { hasText: '1 left' }).waitFor(); await leave.click()
   await connie.getByRole('button', { name: '10 more' }).click(); await connie.locator('.count', { hasText: '10 left' }).waitFor()
 })
 await step('on your own: pick one of your best five and watch it', async () => {
@@ -371,7 +375,8 @@ await step('notifications: a phone that doesn\'t answer says so, and the admin p
   const p = await as('alice'); await p.evaluate(() => { Notification.requestPermission = async () => 'default' }); await p.getByRole('button', { name: 'Turn on' }).click()
   await p.getByText('The phone didn\'t give permission').waitFor(); await p.evaluate(() => scrollTo(0, 0)); await shot(p, 'notify-trouble')
   await p.evaluate(() => { Notification.requestPermission = async () => 'granted'; PushManager.prototype.subscribe = async () => { throw new DOMException('push service error', 'AbortError') } })
-  await p.getByRole('button', { name: 'Turn on' }).click(); await p.getByText('It stopped at signing up with the push service').waitFor(); await p.context().close()
+  const told = p.waitForResponse(r => r.url().endsWith('/api/phone') && /AbortError/.test(r.request().postData() ?? ''))   // it tells the server without waiting
+  await p.getByRole('button', { name: 'Turn on' }).click(); await p.getByText('It stopped at signing up with the push service').waitFor(); await told; await p.context().close()
   await adm.getByLabel('User name').fill('demo-admin'); await adm.getByLabel('Password').fill('demo'); await adm.getByRole('button', { name: 'Sign in' }).click(); await adm.locator('[data-person=alice]').getByText('AbortError: push service error').waitFor(); await shot(adm, 'admin-trouble')
 })
 await step('your own list first, every group a circle, the one you are on opens, and nothing scrolls', async () => {
@@ -401,14 +406,27 @@ await step('Pick and Swipe fit one screen: the buttons are there without scrolli
     await nav(p, 'Pick'); await p.locator('.three').waitFor(); await p.waitForTimeout(300); await shot(p, `fit-pick-${w}`); await fits('Pick'); await above(p.locator('.under button'))
     for (const s of ['.choice', '.three .plain', '.three .poster']) assert.equal(new Set(await p.locator(s).evaluateAll(l => l.map(e => [e.getBoundingClientRect().top, e.getBoundingClientRect().height].map(Math.round).join()))).size, 1, `${s} at ${w}`)
     assert.ok(await p.locator('.asking h1').evaluate(e => e.scrollWidth <= e.clientWidth + 1 && e.offsetHeight < 45), `the question at ${w}`)
-    await nav(p, 'Swipe'); await p.locator('article:not(.under)').waitFor(); await p.waitForTimeout(200); await shot(p, `fit-swipe-${w}`); await fits('Swipe'); await above(p.locator('.back button')); assert.ok(await p.locator('.tabs').evaluate(e => e.scrollWidth <= e.clientWidth + 1), `decks at ${w}`)
-    for (const at of ['Swipe', 'Browse']) { await nav(p, at); await p.getByRole('tab', { name: 'Series' }).click(); await p.getByRole('tab', { name: 'Asian' }).waitFor(); await fits(at); await above(p.locator(at === 'Swipe' ? '.back button' : '.bar button')); assert.ok(await p.locator('.bar').evaluate(e => e.offsetHeight < 60), `${at}: one row at ${w}`); const wide = await p.locator('.bar button').evaluateAll(l => l.map(e => Math.round(e.getBoundingClientRect().width))); assert.ok(Math.min(...wide) >= (w < 360 ? 40 : 44), `${at} at ${w}, too narrow to tap: ${wide}`); await shot(p, `bar-${at.toLowerCase()}-${w}`) }
+    await nav(p, 'Swipe'); await p.locator('article:not(.under)').waitFor(); await p.waitForTimeout(200); await shot(p, `fit-swipe-${w}`); await fits('Swipe'); await above(p.locator('.lower button')); assert.ok(await p.locator('.tabs').evaluate(e => e.scrollWidth <= e.clientWidth + 1), `decks at ${w}`)
+    for (const at of ['Swipe', 'Browse']) { await nav(p, at); await p.getByRole('tab', { name: 'Series' }).click(); await p.getByRole('tab', { name: 'Asian' }).waitFor(); await fits(at); await above(p.locator(at === 'Swipe' ? '.lower button' : '.bar button')); assert.ok(await p.locator('.bar').evaluate(e => e.offsetHeight < 60), `${at}: one row at ${w}`); const wide = await p.locator('.bar button').evaluateAll(l => l.map(e => Math.round(e.getBoundingClientRect().width))); assert.ok(Math.min(...wide) >= (w < 360 ? 40 : 44), `${at} at ${w}, too narrow to tap: ${wide}`); await shot(p, `bar-${at.toLowerCase()}-${w}`) }
     await p.getByRole('tab', { name: 'Films' }).click()
     // one that has finished airing says so, on one line, however long its name is
     await p.route('**/api/pick?*', async r => { const a = await (await r.fetch()).json(); a.forEach(x => { x.finished = 'The Apothecary Diaries' }); await r.fulfill({ json: a }) })
     await nav(p, 'Pick'); const line = p.locator('.asking .line', { hasText: 'settled · finished: The Apothecary Diaries' }); await line.waitFor(); assert.ok(await line.evaluate(e => e.offsetHeight < 30 && (innerWidth < 360 || e.scrollWidth <= e.clientWidth + 1) && document.documentElement.scrollWidth <= innerWidth), `finished at ${w}`); await shot(p, `finished-${w}`)
+    await p.unrouteAll({ behavior: 'ignoreErrors' }) // the app may be asking again just now
     await p.context().close()
   }))
+})
+await step('hate watch: from a swipe to a vote of its own, and the owner starts it', async () => {
+  const p = await as('connie'); await nav(p, 'Swipe'); await p.getByRole('tab', { name: 'Everything' }).click(); await p.getByRole('tab', { name: 'Films' }).click(); await p.getByRole('tab', { name: 'All', exact: true }).click(); const h = p.locator('article:not(.under) h1'); await h.waitFor(); await p.waitForTimeout(300); const name = await h.innerText()
+  const [up, low] = await Promise.all(['.main-three button', '.lower button'].map(x => p.locator(x).evaluateAll(l => l.map(e => { const b = e.getBoundingClientRect(); return [b.left, b.width, b.height].map(Math.round) })))); assert.deepEqual(up.map(b => b.slice(0, 2)), low.map(b => b.slice(0, 2)), 'three above three'); assert.ok(up[0][2] > low[0][2])
+  await p.getByRole('button', { name: 'Hate watch' }).click(); await p.waitForFunction(t => document.querySelector('article:not(.under) h1')?.textContent !== t, name); await p.locator('.lower').getByRole('button', { name: 'Undo' }).click(); await p.waitForFunction(t => document.querySelector('article:not(.under) h1')?.textContent === t, name)
+  await p.getByRole('button', { name: 'Hate watch' }).click(); await p.waitForFunction(t => document.querySelector('article:not(.under) h1')?.textContent !== t, name)
+  await p.getByRole('tab', { name: 'Watched' }).click(); await p.locator('.lower').getByRole('button', { name: 'Undo' }).waitFor(); assert.equal(await p.getByRole('button', { name: 'Hate watch' }).count(), 0)
+  await nav(p, 'Browse'); await p.getByRole('tab', { name: 'Films' }).click(); await p.getByLabel('Show').selectOption({ label: 'Hate watches' }); await p.getByRole('button', { name: new RegExp(`^${name},.*hate watch`) }).waitFor(); await p.context().close()
+  const c = await as('casey'); await c.getByRole('tablist', { name: 'Lists' }).getByRole('tab').nth(1).click(); await c.getByRole('tab', { name: 'Hate watch' }).click(); const row = c.locator('li.hate', { hasText: name }); await row.getByText('Yes: Connie').waitFor()
+  await row.getByRole('button', { name: 'Yes' }).click(); await row.getByText('Yes: Casey and Connie').waitFor(); await shot(c, 'hate-watch')
+  for (const w of [320, 412]) { await c.setViewportSize({ width: w, height: 640 }); await c.waitForTimeout(150); assert.ok(await c.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `hate watch at ${w}`); await shot(c, `hate-watch-${w}`) }
+  await row.getByRole('button', { name: 'Watch this' }).click(); await c.getByRole('button', { name: new RegExp(`^Tonight's film ${name}`) }).waitFor(); await c.context().close()
 })
 await step('nothing overflows a small phone or looks lost on a wide screen', async () => {
   for (const [w, h] of [[320, 568], [1280, 800]]) for (const path of ['/', '/pick', '/swipe', '/browse', '/settings']) {

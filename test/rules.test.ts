@@ -638,6 +638,38 @@ test('the circles: an emoji or letters of your own, else the first letter; a dot
   star(db, 'connie', 11); assert.deepEqual([L.view(db, 'us', 'connie').waiting.toSorted(), L.view(db, 'us', 'casey').waiting], [['office', 'students', 'us'], []])
   forward(db, 'us', 'connie'); assert.deepEqual([L.waitingFor(db, 'connie'), L.waitingFor(db, 'casey')], [['us', 'office', 'students'], ['us']])   // the final in Us now waits for both
 })
+test('skip: behind all the others of the deck, nothing decided, there again next time; undone, it is in front', () => {
+  const db = open(mkdtempSync(join(tmpdir(), 'upnext-')))
+  for (let i = 1; i <= 4; i++) run(db, "INSERT INTO titles (id, kind, name, rating, on_disk, style) VALUES (?, 'film', ?, ?, 1, 'western')", i, `F${i}`, 10 - i)
+  const deck = (d: L.Deck = 'new') => L.cards(db, 'casey', d, 'film').cards.map(c => c.id); assert.deepEqual(deck(), [1, 2, 3, 4])
+  L.swipe(db, 'casey', 1, 'new', 'down'); run(db, 'UPDATE passes SET at = at - 5'); L.swipe(db, 'casey', 2, 'new', 'down'); assert.deepEqual(deck(), [3, 4, 1, 2]); assert.equal(all(db, 'SELECT * FROM tasks').length, 0); assert.deepEqual(L.cards(db, 'connie', 'new', 'film').cards.map(c => c.id), [1, 2, 3, 4])
+  L.undo(db, 'casey'); assert.deepEqual(deck(), [2, 3, 4, 1]); L.redo(db, 'casey'); assert.equal(deck().at(-1), 2)
+  L.swipe(db, 'casey', 1, 'new', 'left'); assert.deepEqual(deck(), [3, 4, 2]); L.undo(db, 'casey'); assert.deepEqual(deck(), [1, 3, 4, 2])
+  for (const id of [3, 4]) { L.act(db, 'casey', id, 'seen'); run(db, 'UPDATE seen SET at = ? WHERE title = ?', id, id) }
+  assert.deepEqual(deck('watched'), [4, 3]); L.swipe(db, 'casey', 4, 'watched', 'down'); assert.deepEqual(deck('watched'), [3, 4]); assert.deepEqual(L.fancy(db, 'casey', 'film').map(f => f.card.id), [3])   // Pick's question: still the longest ago
+})
+test('hate watch: no favourite, a vote of its own with the most wanted first, then the worst; the owner starts it or asks for it', () => {
+  const db = open(mkdtempSync(join(tmpdir(), 'upnext-')))
+  for (let i = 1; i <= 5; i++) run(db, "INSERT INTO titles (id, kind, name, rating, on_disk, style, tmdb, found) VALUES (?, ?, ?, ?, ?, 'western', ?, ?)", i, i === 5 ? 'series' : 'film', `F${i}`, 10 - i, i < 4 ? 1 : 0, i, i < 4 ? null : 1)
+  const hate = (list: string, who = 'casey') => L.view(db, list, who).hate.map(h => h.id); const one1 = (id: number, who = 'casey') => L.library(db, who).find(t => t.id === id)
+  L.act(db, 'casey', 1, 'star'); L.swipe(db, 'casey', 1, 'mine', 'hate'); assert.deepEqual(all(db, 'SELECT kind FROM tasks').map(t => t.kind), ['star', 'unstar'])   // off the favourites, in Seerr too
+  assert.deepEqual([one1(1)!.star, one1(1)!.hate, one1(1)!.passed], [false, true, false]); assert.ok(!L.cards(db, 'casey', 'new', 'film').cards.some(c => c.id === 1))
+  assert.deepEqual([hate('us'), hate('office'), hate('casey'), hate('connie', 'connie')], [[1], [1], [1], []]); assert.ok(!L.groupOrder(db, 'us', 'film').includes(1))
+  L.undo(db, 'casey'); assert.deepEqual([one1(1)!.star, one1(1)!.hate, hate('us')], [true, false, []]); L.redo(db, 'casey'); assert.deepEqual(hate('us'), [1])
+  L.swipe(db, 'connie', 2, 'new', 'hate'); L.swipe(db, 'connie', 3, 'new', 'hate'); assert.deepEqual(hate('us'), [3, 2, 1])   // the worst first
+  L.voteHate(db, 'us', 'connie', 1, true); assert.deepEqual(hate('us'), [1, 3, 2]); L.voteHate(db, 'us', 'casey', 3, false); assert.deepEqual(hate('us'), [1, 2, 3]); assert.deepEqual(hate('office'), [3, 2, 1])   // each group for itself
+  assert.throws(() => L.voteHate(db, 'us', 'alice', 1, true), refused(403)); assert.throws(() => L.voteHate(db, 'us', 'casey', 4, true), refused(409)); assert.throws(() => L.chooseHate(db, 'us', 'connie', 1), refused(403))
+  L.chooseHate(db, 'us', 'casey', 1); assert.equal(L.view(db, 'us', 'connie').tonight!.id, 1); assert.equal(all(db, 'SELECT * FROM hate_votes WHERE title = 1').length, 0)
+  // watched: gone for who marked it, and no recommendation to anybody
+  L.act(db, 'casey', 1, 'seen'); assert.deepEqual(hate('us'), [2, 3]); assert.ok(!L.groupOrder(db, 'us', 'film').includes(1)); assert.throws(() => L.act(db, 'casey', 1, 'hate'), refused(409)); assert.throws(() => L.swipe(db, 'casey', 1, 'watched', 'hate'), refused(409))
+  // only found by a search: part of Up Next from then on. Asked for by the owner, if they may, and still nobody's favourite.
+  assert.equal(one1(5), undefined); L.act(db, 'connie', 5, 'hate'); assert.deepEqual(one1(5)!.hates, ['Connie']); assert.throws(() => L.chooseHate(db, 'us', 'casey', 5), refused(403))
+  run(db, "INSERT OR REPLACE INTO meta VALUES ('requesters', '[\"casey\"]')"); L.chooseHate(db, 'us', 'casey', 5); assert.equal(all(db, "SELECT * FROM tasks WHERE kind = 'request' AND title = 5 AND person = 'casey'").length, 1); assert.equal(all(db, 'SELECT * FROM stars').length, 0)
+  assert.equal(L.view(db, 'us', 'casey').hate.find(h => h.id === 5)!.asked!.by, 'Casey'); assert.throws(() => L.chooseHate(db, 'us', 'casey', 5), refused(409))
+  // a new season of one they watched: a hate watch again, not a favourite
+  L.act(db, 'connie', 5, 'seen'); run(db, 'UPDATE seen SET watched = 8, total = 8 WHERE title = 5'); assert.ok(!hate('us').includes(5)); L.newSeason(db, 5); assert.ok(hate('us').includes(5)); assert.equal(all(db, 'SELECT * FROM stars').length, 0)
+  L.act(db, 'connie', 5, 'star'); assert.deepEqual([one1(5, 'connie')!.star, one1(5, 'connie')!.hate], [true, false]); L.act(db, 'connie', 2, 'unhate'); assert.equal(one1(2, 'connie')!.hate, false)
+})
 test('taking back a film that was chosen or skipped brings the votes back; an answered review stays', () => {
   const db = world(); star(db, 'alice', 1, 2, 3, 4, 5, 6, 7); rankAll(db, 'alice', 'film'); run(db, "INSERT INTO noes VALUES ('alice', 2, 2)")
   L.voteFilm(db, 'office', 'alice', 1, false); L.voteFilm(db, 'office', 'connie', 1, true); L.voteFilm(db, 'office', 'alice', 2, false)

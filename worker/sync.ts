@@ -145,7 +145,7 @@ export async function sync(db: DB, dir: string, jf: Jellyfin, sr: Seerr) {
     }
     tx(db, () => {
       const here = new Set(all(db, 'SELECT title FROM stars WHERE person = ?', who).map(r => r.title as number))
-      for (const id of theirs) if (!here.has(id) && !busy(db, who, id, ['star', 'unstar'], began)) run(db, 'INSERT INTO stars VALUES (?, ?, ?)', who, id, Date.now())
+      for (const id of theirs) if (!here.has(id) && !busy(db, who, id, ['star', 'unstar'], began)) { run(db, 'INSERT INTO stars VALUES (?, ?, ?)', who, id, Date.now()); run(db, "DELETE FROM deck WHERE person = ? AND title = ? AND choice = 'hate'", who, id) }   // a favourite after all
       for (const id of here) if (!theirs.has(id) && !busy(db, who, id, ['star', 'unstar'], began)
         && one(db, 'SELECT tmdb FROM titles WHERE id = ?', id)?.tmdb) run(db, 'DELETE FROM stars WHERE person = ? AND title = ?', who, id)
     })

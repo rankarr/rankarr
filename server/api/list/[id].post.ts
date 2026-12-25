@@ -7,6 +7,8 @@ export default route(({ db, who, event, body }) => {
   let until: number | null = null
   switch (body.do) {
     case 'vote-film': L.voteFilm(db, list, who, title(), body.yes === null ? null : body.yes === true); break
+    case 'vote-hate': L.voteHate(db, list, who, title(), body.yes === true); break
+    case 'choose-hate': L.chooseHate(db, list, who, title()); break
     case 'propose': L.propose(db, list, who, oneOf(body.style, ...STYLES), ints(body.titles), body.done === true); break
     case 'final': L.startFinal(db, list, who, oneOf(body.style, ...STYLES)); break
     case 'vote': L.vote(db, list, who, oneOf(body.style, ...STYLES), { order: ints(body.order), no: ints(body.no) }); break

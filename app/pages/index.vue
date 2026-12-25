@@ -19,12 +19,14 @@ const offeredName = (id: unknown) => v.value!.queues.flatMap(q => q.round ? [...
 async function act(body: Record<string, unknown>) {
   const gone: Record<string, string> = { done: 'Out of the votes', wake: 'Back in the votes', shelf: 'Back in the votes', here: 'You can put it forward here again', 'not-here': `${offeredName(body.title)} won't come up for you in ${v.value!.name} again. Its place in your ranking stays.` }
   const offered = () => [...v.value!.queues.flatMap(q => q.round ? [...q.round.next, ...q.round.mine, ...q.round.field] : []), ...v.value!.films.flatMap(f => f.top)].find(c => c.id === body.title)
+  const bad = v.value!.hate.find(c => c.id === body.title)
   const it = offered() ?? v.value!.queues.flatMap(q => q.top).find(c => c.id === body.title)
   if (body.do === 'seen' && it?.kind === 'series' && !confirm(`Mark every episode of ${it.name} as watched for you?`)) return
   busy.value = true
   try {
     const got = await api<ListView & { until: number | null }>(`list/${chosen.value}`, body); v.value = got
     if (body.do === 'rest' && it && got.until) say(`${it.name}: not before ${until(got.until)}.${offered() ? ` Still in the vote: ${stands(offered()!)}.` : ''}`, mine)
+    if (body.do === 'choose-hate' && bad) say(bad.onDisk ? `Tonight: ${bad.name}. You asked for it.` : `Asked for ${bad.name}${bad.kind === 'series' ? ', the first season' : ''}`)
     if (gone[String(body.do)]) say(gone[String(body.do)]!, mine)
     if (body.do === 'seen' && it) say(!group.value ? `${it.name}: watched` : v.value!.members.some(m => m !== me.value!.name && !it.seenBy.some(s => s === m || s.startsWith(`${m} (`))) ? `${it.name}: watched. It stays until everybody has seen it.` : `Everybody has seen ${it.name}. It's under Watched now, in Swipe and Browse.`, mine)
     if (body.do === 'rate') say(`You gave it ${body.score}`)
@@ -52,6 +54,7 @@ const sections = computed(() => v.value ? [
   ...v.value.queues.map(q => ({ id: q.style as string, dot: group.value && !!q.round?.waiting.includes(me.value!.name) })),
   ...(v.value.films.length ? [{ id: 'films', dot: false }] : []),
   ...(v.value.rewatch.length ? [{ id: 'rewatch', dot: false }] : []),
+  ...(v.value.hate.length ? [{ id: 'hate', dot: false }] : []),
 ] : [])
 const at = computed(() => sections.value.some(s => s.id === show.value) ? show.value : sections.value[0]?.id)
 const queue = computed(() => v.value?.queues.find(q => q.style === at.value))
@@ -59,14 +62,15 @@ const part = useState('film-part', () => localStorage.getItem('film-part') ?? 'l
 watch(part, p => localStorage.setItem('film-part', p))
 const films = computed(() => at.value === 'films' ? v.value!.films.find(f => f.part === part.value) ?? v.value!.films[0] : undefined)
 // The same bar as in Pick: what kind first, then which. Going back to the series brings back the type you were on.
-type Sort = 'film' | 'series' | 'rewatch'
+type Sort = 'film' | 'series' | 'rewatch' | 'hate'
 const sorts = computed(() => [
   ...(v.value?.films.length ? [{ id: 'film' as Sort, name: 'Films' }] : []),
   ...(v.value?.queues.length ? [{ id: 'series' as Sort, name: 'Series', ask: sections.value.some(s => s.dot) && !queue.value }] : []),
   ...(v.value?.rewatch.length ? [{ id: 'rewatch' as Sort, name: 'Rewatch' }] : []),
+  ...(v.value?.hate.length ? [{ id: 'hate' as Sort, name: 'Hate watch' }] : []),
 ])
 const style = ref(''); watch(queue, (q) => { if (q) style.value = q.style }, { immediate: true })
-const sort = computed<Sort>({ get: () => queue.value ? 'series' : films.value ? 'film' : 'rewatch', set: (s) => { show.value = s === 'film' ? 'films' : s === 'rewatch' ? s : style.value } })
+const sort = computed<Sort>({ get: () => queue.value ? 'series' : films.value ? 'film' : at.value === 'hate' ? 'hate' : 'rewatch', set: (s) => { show.value = s === 'film' ? 'films' : s === 'series' ? style.value : s } })
 const types = computed(() => queue.value ? v.value!.queues.map(q => ({ part: q.style as PartName, ask: sections.value.some(s => s.id === q.style && s.dot) })) : films.value ? v.value!.films.map(f => ({ part: f.part as PartName })) : [])
 const type = computed<PartName | ''>({ get: () => queue.value?.style ?? films.value?.part ?? '', set: (p) => { if (queue.value) show.value = p; else part.value = p } })
 const leftOut = computed(() => v.value?.leftOut.filter(o => queue.value ? o.kind === 'series' && o.part === at.value : films.value ? o.kind === 'film' && o.part === films.value.part : false) ?? [])
@@ -80,7 +84,7 @@ const leftOut = computed(() => v.value?.leftOut.filter(o => queue.value ? o.kind
       <h1 class="unseen">{{ v.name }}</h1>   <!-- the chosen button says it already -->
       <div class="with"><p class="muted small">{{ group ? and(v.members) : 'Just you' }}</p><NotifyPanel at="bell" /></div>
       <KindSwitch v-if="sections.length" v-model:kind="sort" v-model:part="type" :kinds="sorts" :parts="types" />
-      <button v-if="v.tonight && at !== 'films'" class="film-tonight" @click="show = 'films'"><span class="tag gold">Tonight's film</span> {{ v.tonight.name }}</button>
+      <button v-if="v.tonight && at !== 'films'" class="film-tonight" @click="v.films.length ? show = 'films' : openTitle(v.tonight.id)"><span class="tag gold">{{ v.tonight.kind === 'film' ? 'Tonight\'s film' : 'Tonight' }}</span> {{ v.tonight.name }}</button>
 
       <SoloSeries v-if="queue && !group" :key="`solo ${v.id} ${queue.style}`" :q="queue" :busy="busy" @act="act" />
       <SeriesQueue v-else-if="queue" :key="`${v.id} ${queue.style}`" :v="v" :q="queue" :busy="busy" :me="me!.name" @act="act" />
@@ -89,7 +93,7 @@ const leftOut = computed(() => v.value?.leftOut.filter(o => queue.value ? o.kind
         <section v-if="v.tonight" class="panel tonight">
           <PosterImg :c="v.tonight" open />
           <div class="stack">
-            <p class="tag gold">Tonight's film</p><h2>{{ v.tonight.name }}</h2><p class="muted small">{{ facts(v.tonight) }}</p>
+            <p class="tag gold">{{ v.tonight.kind === 'film' ? 'Tonight\'s film' : 'Tonight' }}</p><h2>{{ v.tonight.name }}</h2><p class="muted small">{{ facts(v.tonight) }}</p>
             <button v-if="v.decides" :disabled="busy" @click="act({ do: 'choose', title: null })">Clear</button>
           </div>
         </section>
@@ -109,6 +113,11 @@ const leftOut = computed(() => v.value?.leftOut.filter(o => queue.value ? o.kind
           <div class="stack"><div><h3>{{ c.name }}</h3><p class="muted small">{{ facts(c) }}</p><p v-if="group" class="muted small">{{ and(c.by) }} would see it again</p></div>
             <RateIt :score="c.score" :name="c.name" :busy="busy" @rate="n => act({ do: 'rate', title: c.id, score: n })" />
             <button v-if="v.decides && c.kind === 'film'" class="main start" :disabled="busy" @click="act({ do: 'choose', title: c.id })">Watch this</button></div></li></ul>
+      </section>
+      <section v-if="at === 'hate'" class="stack" aria-label="Hate watch">
+        <h2>So bad it's good</h2>
+        <p class="muted small">{{ group ? `Marked as a hate watch by somebody here. ${v.decides ? 'You choose' : `${v.owner} chooses`} when it's time for one.` : 'What you marked as a hate watch.' }}</p>
+        <ul class="stack"><HateRow v-for="c in v.hate" :key="c.id" :c="c" :decides="v.decides" :group="group" :busy="busy" @act="act" /></ul>
       </section>
       <details v-if="leftOut.length">
         <summary class="muted">Left out for now: {{ leftOut.length }}</summary>

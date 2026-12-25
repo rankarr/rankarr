@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { open, all, one, run, type Season } from '../lib/db.ts'
 import * as L from '../lib/lists.ts'
 import { anilist, airingOf, isNewSeason, jellyfin, seerr, styleOf } from '../worker/apps.ts'
-import { answer, dueSeasons, readSeason } from '../worker/find.ts'
+import { answer, dueSeasons, readSeason, tidy } from '../worker/find.ts'
 import { starNews, sync } from '../worker/sync.ts'
 import { doTasks } from '../worker/tasks.ts'
 import { fakes, type Made } from './fakes.ts'
@@ -199,7 +199,7 @@ test('a search: films and series, no people; found is not yet in Up Next, wanted
   const got = await ask('search', { q: 'else', page: 1 }); assert.deepEqual(got, { ids: [id(9), id(40)], pages: 1 })
   assert.deepEqual(L.library(db, 'casey', got.ids).filter(x => !x.known).map(x => [x.name, x.part]), [['Else B', 'anime'], ['Elsewhere', 'live']])   // for the filters
   assert.equal(L.library(db, 'casey').length, 3); assert.deepEqual(L.library(db, 'casey', got.ids).filter(x => !x.known).map(x => x.name).sort(), ['Else B', 'Elsewhere'])
-  L.act(db, 'casey', id(40), 'star'); await work(); assert.equal(one(db, 'SELECT style FROM titles WHERE tmdb = 40')!.style, 'anime'); assert.equal(L.library(db, 'connie').length, 4)
+  assert.equal(tidy(db, dir), 0); L.act(db, 'casey', id(40), 'star'); await work(); assert.equal(tidy(db, dir, Date.now() + 15 * 86_400_000), 1); assert.ok(!one(db, 'SELECT 1 FROM titles WHERE tmdb = 9')); assert.ok(id(40)); assert.equal(one(db, 'SELECT style FROM titles WHERE tmdb = 40')!.style, 'anime'); assert.equal(L.library(db, 'connie').length, 4)
   assert.deepEqual((await ask('search', { q: 'one', page: 1 })).ids, [id(1)])
   for (const [k, q] of [['search', { q: '', page: 1 }], ['search', { q: 'x', page: 1.5 }], ['season', { year: 1900, season: 'autumn' }], ['season', { year: 2026, season: 'x' }], ['request', {}]] as const) assert.deepEqual(await ask(k, q), { error: true })
 })

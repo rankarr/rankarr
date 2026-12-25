@@ -1,8 +1,8 @@
 // Titles from outside: a search in Seerr, and whole anime seasons. They are only written down as found; they become part of Up Next
 // when somebody wants one (LIVE in lib/db.ts). Changes nothing in Seerr.
-import { existsSync, renameSync, writeFileSync } from 'node:fs'
+import { existsSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { all, one, run, tx, SEASONS, type DB, type Season } from '../lib/db.ts'
+import { all, one, run, tx, LIVE, SEASONS, type DB, type Season } from '../lib/db.ts'
 import { FIRST_YEAR, seasonRead } from '../lib/lists.ts'
 import { airingOf, HttpError, list, num, styleOf, text, tmdbPoster, type AniList, type Json, type Listed, type Seerr } from './apps.ts'
 import { fromSeerr, saveTitle } from './sync.ts'
@@ -52,6 +52,14 @@ export async function search(db: DB, dir: string, sr: Seerr, q: string, page: nu
     await Promise.all([type, keepPoster(dir, id, text(r.d.posterPath))]); return id
   })
   return { ids: [...new Set(ids)], pages: got.pages }
+}
+
+// What a search found and nobody wanted goes again after two weeks, with its poster. The newest number stays, so that none is used twice.
+export function tidy(db: DB, dir: string, now = Date.now()) {
+  const old = all(db, `SELECT t.id FROM titles t WHERE t.found < ? AND NOT ${LIVE} AND t.id < (SELECT MAX(id) FROM titles)
+    ${['season_titles', 'deck', 'passes', 'tasks', 'ratings', 'history'].map(x => `AND NOT EXISTS (SELECT 1 FROM ${x} y WHERE y.title = t.id)`).join(' ')}`, now - 14 * DAY).map(t => t.id as number)
+  for (const id of old) { run(db, 'DELETE FROM titles WHERE id = ?', id); rmSync(poster(dir, id), { force: true }) }
+  return old.length
 }
 
 // ---------------------------------------------------------------- a season

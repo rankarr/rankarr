@@ -83,8 +83,15 @@ CREATE TABLE IF NOT EXISTS facts (
   id INTEGER PRIMARY KEY, person TEXT NOT NULL, winner INTEGER NOT NULL, loser INTEGER NOT NULL, at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS facts_person ON facts(person);
-CREATE TABLE IF NOT EXISTS deck (   -- what a swipe decided: keep, leave, done, rewatch
+CREATE TABLE IF NOT EXISTS deck (   -- what a swipe decided: keep, leave, done, rewatch, hate (a hate watch)
   person TEXT NOT NULL, title INTEGER NOT NULL, choice TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (person, title)
+);
+CREATE INDEX IF NOT EXISTS deck_title ON deck(title);
+CREATE TABLE IF NOT EXISTS hate_votes (  -- yes or no to a group's hate watch; whoever marked it says yes by that
+  list TEXT NOT NULL, title INTEGER NOT NULL, person TEXT NOT NULL, yes INTEGER NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (list, title, person)
+);
+CREATE TABLE IF NOT EXISTS passes (  -- skipped in a deck: it comes back after all the others there, the first one skipped first
+  person TEXT NOT NULL, title INTEGER NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (person, title)
 );
 CREATE TABLE IF NOT EXISTS ratings (
   person TEXT NOT NULL, title INTEGER NOT NULL, score INTEGER NOT NULL CHECK (score BETWEEN 1 AND 10),
@@ -184,7 +191,8 @@ export const GROUPS: Record<string, [string, string[]]> = {   // first start onl
   connie: ['Connie', ['connie']],
 }
 // What Up Next is about: everything on disk, and what somebody wants or has watched. The rest was only found (a search, a season's list).
-export const LIVE = `(t.found IS NULL OR t.on_disk = 1 OR EXISTS (SELECT 1 FROM stars l WHERE l.title = t.id) OR EXISTS (SELECT 1 FROM seen l WHERE l.title = t.id))`
+export const LIVE = `(t.found IS NULL OR t.on_disk = 1 OR EXISTS (SELECT 1 FROM stars l WHERE l.title = t.id) OR EXISTS (SELECT 1 FROM seen l WHERE l.title = t.id)
+  OR EXISTS (SELECT 1 FROM deck l WHERE l.title = t.id AND l.choice = 'hate'))`
 export const SEASONS = ['winter', 'spring', 'summer', 'autumn'] as const
 export type Season = typeof SEASONS[number]
 export const STYLES = ['anime', 'asian', 'western'] as const

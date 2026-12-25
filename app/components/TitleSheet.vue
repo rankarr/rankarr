@@ -60,6 +60,7 @@ onUnmounted(() => { removeEventListener('keydown', key); document.body.style.ove
           <p v-if="standing" class="small gold">{{ standing }}</p>
           <p v-if="t.passed" class="muted small">You passed on this</p>
           <p v-if="t.stars.length" class="muted small">Favourite of {{ and(t.stars) }}</p>
+          <p v-if="t.hates.length" class="muted small">Hate watch of {{ and(t.hates) }}</p>
           <p v-if="t.seenBy.length" class="muted small">Seen by {{ and(t.seenBy) }}</p>
           <p v-if="t.sequel" class="small gold">You have watched the rest, and a new season is out{{ t.sequel === 'out' ? ', not downloaded yet' : '' }}</p>
           <p v-else-if="t.partway" class="muted small">You are partway through</p>
@@ -79,6 +80,7 @@ onUnmounted(() => { removeEventListener('keydown', key); document.body.style.ove
         <button v-if="!t.seen" :disabled="busy" @click="seen">Seen it</button>
         <button v-else-if="t.canUnsee" class="yes" aria-pressed="true" :disabled="busy" @click="act('unseen', 'Not watched after all')">✓ Seen it</button>
         <span v-else class="tag">✓ watched in Jellyfin</span>
+        <button v-if="!t.seen" class="yes" :aria-pressed="t.hate" :disabled="busy" @click="t.hate ? act('unhate', 'No longer a hate watch') : act('hate', `${t.name} is a hate watch`)">Hate watch</button>
         <RestPicker v-if="t.star && !t.rest" :busy="busy" @rest="rest" />
       </div>
       <p v-if="t.rest" class="hint small">{{ t.seen ? 'Out of your groups\' votes' : 'Out of your ranking' }} until {{ until(t.rest) }}. <button class="plain small" :disabled="busy" @click="act('wake', 'Back again')">Bring it back now</button></p>

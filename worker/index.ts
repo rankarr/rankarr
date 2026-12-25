@@ -4,7 +4,7 @@ import { watch } from 'node:fs'
 import { join } from 'node:path'
 import { all, one, open } from '../lib/db.ts'
 import { anilist, jellyfin, seerr } from './apps.ts'
-import { answer, dueSeasons, readSeason } from './find.ts'
+import { answer, dueSeasons, readSeason, tidy } from './find.ts'
 import { starNews, sync } from './sync.ts'
 import { doTasks } from './tasks.ts'
 import { moveOn } from '../lib/lists.ts'
@@ -54,9 +54,11 @@ const answering = new Set<number>()
 const answers = () => answer(db, dir, sr, al, log, answering).catch(e => log(`questions: ${e instanceof Error ? e.message : e}`))
 watch(join(dir, 'bell'), () => { answers() }).on('error', e => log(`bell: ${e.message}`))
 async function seasonLoop() {
+  let tidied = 0
   while (!stop) {
     await sleep(60_000 / (E.SYNC_SECONDS ? 20 : 1))
     if (!one(db, "SELECT 1 FROM meta WHERE key = 'synced'")) continue   // first what is in the house
+    if (Date.now() - tidied > 86_400_000) { tidied = Date.now(); const n = tidy(db, dir); if (n) log(`${n} titles from searches that nobody wanted are gone`) }
     for (const s of dueSeasons(db)) {
       try { const r = await readSeason(db, dir, sr, al, s.year, s.season); log(`season ${s.season} ${s.year}: ${r.found} of ${r.listed}`) }
       catch (e) { log(`season ${s.season} ${s.year}: ${e instanceof Error ? e.message : e}`); await sleep(15 * 60_000); break }

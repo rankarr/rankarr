@@ -16,6 +16,7 @@ const SHOW: Record<string, [string, (t: Title) => boolean]> = {
   passed: ['Passed on ✕', t => t.passed],
   backlog: ['My backlog', t => t.backlog],
   others: ['Favourites of others', t => t.stars.length > Number(t.star)],
+  hate: ['Hate watches', t => t.hates.length > 0],
   unseen: ['Not watched', t => !t.seen],
   partway: ['Partway through', t => t.partway],
   seen: ['Watched', t => t.seen],
@@ -34,7 +35,6 @@ const SORT: Record<string, [string, (a: Title, b: Title) => number]> = {
 const plain = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
 // The rest of the world, from Seerr, once somebody stops typing. What is here under another name joins the ones here.
 const far = ref<{ q: string, page: number, more: boolean, titles: Title[] }>(); const busy = ref(false); const trouble = ref('')
-const outside = ref(new Set<number>())   // what wasn't here when it was found: it stays in its place when it becomes a favourite
 let typing: ReturnType<typeof setTimeout> | undefined
 const wanted = () => find.value.trim().replace(/\s+/g, ' ')
 async function look(page = 1) {
@@ -43,14 +43,13 @@ async function look(page = 1) {
     const got = await api<{ titles: Title[], more: boolean }>(`search?q=${encodeURIComponent(q)}&page=${page}`)
     if (q !== wanted()) return
     const before = page > 1 && far.value ? far.value.titles.filter(t => !got.titles.some(x => x.id === t.id)) : []
-    if (page === 1) outside.value = new Set()
-    for (const t of got.titles) if (!t.known) outside.value.add(t.id)
     far.value = { q, page, more: got.more, titles: [...before, ...got.titles] }; fillUp()
   } catch (e) { if (q === wanted()) trouble.value = (e as Error).message } finally { if (q === wanted()) busy.value = false }
 }
 watch(find, () => { clearTimeout(typing); far.value = undefined; trouble.value = ''; busy.value = wanted().length > 1; if (busy.value) typing = setTimeout(look, 450) }, { immediate: true })
 onUnmounted(() => clearTimeout(typing))
-const others = computed(() => (far.value?.titles ?? []).filter(t => outside.value.has(t.id)).map(t => all.value?.find(x => x.id === t.id) ?? t))
+// A favourite is one of ours at once, and moves up to them (owner, 2026-12-24).
+const others = computed(() => (far.value?.titles ?? []).map(t => all.value?.find(x => x.id === t.id) ?? t).filter(t => !t.known))
 // The same filters and order as for our own (owner, 2026-12-24); "By name" keeps Seerr's order, the best match first.
 const fits = (t: Title) => t.kind === f.value.kind && (!f.value.part || t.part === f.value.part) && (SHOW[f.value.show] ?? SHOW.all!)[1](t)
 const shown = computed(() => { const l = others.value.filter(fits); return f.value.sort === 'name' ? l : l.sort((SORT[f.value.sort] ?? SORT.name!)[1]) })
@@ -71,7 +70,7 @@ async function heart(t: Title) {
 }
 const matching = computed(() => {
   const w = plain(find.value).split(/\s+/).filter(Boolean); const same = new Set(far.value?.titles.map(t => t.id))
-  return (all.value ?? []).filter(t => t.known && !outside.value.has(t.id) && (w.every(x => plain(t.name).includes(x)) || same.has(t.id)))
+  return (all.value ?? []).filter(t => t.known && (w.every(x => plain(t.name).includes(x)) || same.has(t.id)))
 })
 const inKind = computed(() => matching.value.filter(t => t.kind === f.value.kind && (!f.value.part || t.part === f.value.part)))
 const found = computed(() => inKind.value.filter((SHOW[f.value.show] ?? SHOW.all!)[1]).sort((SORT[f.value.sort] ?? SORT.name!)[1]))
@@ -88,7 +87,7 @@ onMounted(() => { eye = new IntersectionObserver((e) => { if (e[0]!.isIntersecti
 watch([end, some], () => { eye?.disconnect(); if (end.value) eye?.observe(end.value) }, { flush: 'post' })
 onUnmounted(() => eye?.disconnect())
 
-const mark = (t: Title) => [t.star && 'favourite', t.place && `place ${t.place}`, t.seen && 'watched', t.score && `you gave it ${t.score}`, t.passed && 'passed on', t.airing && 'still airing', !t.onDisk && 'not downloaded'].filter(Boolean).join(', ')
+const mark = (t: Title) => [t.star && 'favourite', t.hate && 'hate watch', t.place && `place ${t.place}`, t.seen && 'watched', t.score && `you gave it ${t.score}`, t.passed && 'passed on', t.airing && 'still airing', !t.onDisk && 'not downloaded'].filter(Boolean).join(', ')
 </script>
 
 <template>

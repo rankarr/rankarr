@@ -1,5 +1,5 @@
 import { swipe } from '../../lib/lists.ts'
 export default route(({ db, who, body }) => {
-  swipe(db, who, int(body.title), oneOf(body.deck, 'mine', 'new', 'watched'), oneOf(body.way, 'left', 'right', 'up'), body.score)
+  swipe(db, who, int(body.title), oneOf(body.deck, 'mine', 'new', 'watched'), oneOf(body.way, 'left', 'right', 'up', 'down', 'hate'), body.score)
   return { ok: true }
 })

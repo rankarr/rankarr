@@ -1,13 +1,13 @@
 <script setup lang="ts">
 type Deck = 'mine' | 'new' | 'watched' | 'season'
 type Shown = Card & { airs?: SeasonDeck['cards'][number]['airs'] }
-type Way = 'left' | 'right' | 'up'
+type Way = 'left' | 'right' | 'up' | 'down' | 'hate'
 const me = useMe()
 const LABELS: Record<Deck, Record<Way, string>> = {
-  mine: { left: 'Remove', right: 'Keep', up: 'Seen it' },
-  new: { left: 'Leave', right: 'Add', up: 'Seen it' },
-  season: { left: 'Leave', right: 'Add', up: 'Seen it' },
-  watched: { left: 'Done with it', right: 'Rewatch someday', up: 'Rate' },
+  mine: { left: 'Remove', right: 'Keep', up: 'Seen it', down: 'Skip', hate: 'Hate watch' },
+  new: { left: 'Leave', right: 'Add', up: 'Seen it', down: 'Skip', hate: 'Hate watch' },
+  season: { left: 'Leave', right: 'Add', up: 'Seen it', down: 'Skip', hate: 'Hate watch' },
+  watched: { left: 'Done with it', right: 'Rewatch someday', up: 'Rate', down: 'Skip', hate: '' },
 }
 const NAMES: Record<Deck, string> = { new: 'Everything', mine: 'Favourites', watched: 'Watched', season: 'Seasons' }
 const deck = useState<Deck>('deck', () => 'new')
@@ -60,6 +60,7 @@ async function load() {
 async function go(way: Way, score?: number) {
   const c = top.value
   if (!c || drag.out) return
+  if (way === 'down' && left.value < 2) { Object.assign(drag, { x: 0, y: 0 }); return say('This is the last one here.') }
   if (deck.value === 'watched' && way === 'up' && !score) { rating.value = true; Object.assign(drag, { x: 0, y: 0 }); return }
   if (way === 'up' && deck.value !== 'watched' && c.partway && !confirm(`You are partway through ${c.name}. Mark every episode as watched?`)) { Object.assign(drag, { x: 0, y: 0 }); return }
   rating.value = false
@@ -67,7 +68,10 @@ async function go(way: Way, score?: number) {
   if (score) { try { await sent; c.score = score; say(`${c.name}: ${score}. Now keep it for a rewatch, or done?`) } catch (e) { say((e as Error).message) } return }
   drag.out = way; useToast().value = ''   // what was said about the last card
   await new Promise(r => setTimeout(r, 180))
-  cards.value = cards.value!.slice(1); left.value--; done.value++; Object.assign(drag, { x: 0, y: 0, out: '' })
+  // Skipped: behind all the others, those that aren't loaded yet included, and it doesn't count for the ten.
+  if (way === 'down') cards.value = [...cards.value!.slice(1), ...left.value === cards.value!.length ? [c] : []]
+  else { cards.value = cards.value!.slice(1); left.value--; done.value++ }
+  Object.assign(drag, { x: 0, y: 0, out: '' })
   try { await sent } catch (e) { say((e as Error).message); return reload() }
   if (!top.value) await load()   // the next ones, or what else there is
 }
@@ -81,15 +85,15 @@ async function again() { try { await (deck.value === 'season' ? api('season', { 
 
 let from = { x: 0, y: 0 }
 function down(e: PointerEvent) { if (rating.value || drag.out) return; from = { x: e.clientX, y: e.clientY }; drag.on = true; (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId) }
-function move(e: PointerEvent) { if (drag.on) { drag.x = e.clientX - from.x; drag.y = Math.min(0, e.clientY - from.y) } }
+function move(e: PointerEvent) { if (drag.on) { drag.x = e.clientX - from.x; drag.y = Math.min(150, e.clientY - from.y) } }
 function up() { if (!drag.on) return; drag.on = false; const w = way.value; if (w) go(w); else Object.assign(drag, { x: 0, y: 0 }) }
-const way = computed<Way | ''>(() => Math.abs(drag.x) > 90 ? drag.x < 0 ? 'left' : 'right' : drag.y < -100 ? 'up' : '')
+const way = computed<Way | ''>(() => Math.abs(drag.x) > 90 ? drag.x < 0 ? 'left' : 'right' : drag.y < -100 ? 'up' : drag.y > 90 ? 'down' : '')
 const moved = computed(() => {
   const o = drag.out
-  const [x, y] = o === 'left' ? [-600, 0] : o === 'right' ? [600, 0] : o === 'up' ? [0, -800] : [drag.x, drag.y]
-  return { transform: `translate(${x}px, ${y}px) rotate(${x / 24}deg)`, transition: drag.on ? 'none' : 'transform .2s ease-out' }
+  const [x, y] = o === 'left' ? [-600, 0] : o === 'right' ? [600, 0] : o === 'up' ? [0, -800] : o === 'down' ? [0, 150] : o === 'hate' ? [0, 800] : [drag.x, drag.y]
+  return { transform: `translate(${x}px, ${y}px) rotate(${x / 24}deg)${o === 'down' ? ' scale(.85)' : ''}`, opacity: o === 'down' ? 0 : 1, transition: drag.on ? 'none' : 'transform .2s ease-out, opacity .2s' }
 })
-function key(e: KeyboardEvent) { const w = ({ ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up' } as const)[e.key as 'ArrowUp']; if (w && !rating.value) { e.preventDefault(); go(w) } }
+function key(e: KeyboardEvent) { const w = ({ ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down' } as const)[e.key as 'ArrowUp']; if (w && !rating.value) { e.preventDefault(); go(w) } }
 onMounted(() => addEventListener('keydown', key))
 onUnmounted(() => { removeEventListener('keydown', key); refreshMe().catch(() => {}) })
 let quiet = false   // the server has just said which season it is: the cards are there already
@@ -114,6 +118,7 @@ watch([deck, kind, part, season], () => { if (quiet) { quiet = false; return } l
               <p v-if="c.airs" class="small gold">{{ airs(c.airs) }}</p>
               <p class="small">{{ facts(c) }}<template v-if="c.genres.length"> · {{ c.genres.slice(0, 3).join(', ') }}</template></p>
               <p v-if="c.stars.length" class="small gold">Favourite of {{ and(c.stars) }}</p>
+              <p v-if="c.hates.length" class="small gold">Hate watch of {{ and(c.hates) }}</p>
               <p v-if="c.score" class="small gold">You gave it {{ c.score }}</p>
               <p v-if="c.airing && !c.airs" class="small gold">Still airing: no votes until it has finished</p>
               <p v-if="!c.onDisk && !c.airs" class="small">Not downloaded yet</p>
@@ -121,7 +126,6 @@ watch([deck, kind, part, season], () => { if (quiet) { quiet = false; return } l
             </div>
             <span v-if="c === top" class="count" :class="near" role="status">{{ togo }} left</span>
             <span v-if="c === top && (way || drag.out)" class="stamp" :class="way || drag.out">{{ LABELS[deck][(way || drag.out) as Way] }}</span>
-            
           </article>
         </div>
         <div v-if="rating" class="panel stack">
@@ -129,7 +133,7 @@ watch([deck, kind, part, season], () => { if (quiet) { quiet = false; return } l
           <div class="scores"><button v-for="n in 10" :key="n" :aria-pressed="top.score === n" @click="go('up', n)">{{ n }}</button></div>
           <button class="plain" @click="rating = false">Cancel</button>
         </div>
-        <div v-else class="row buttons">
+        <div v-else class="grid main-three">
           <button class="no" @click="go('left')">{{ LABELS[deck].left }}</button><button @click="go('up')">{{ LABELS[deck].up }}</button><button class="yes" @click="go('right')">{{ LABELS[deck].right }}</button>
         </div>
       </template>
@@ -143,7 +147,14 @@ watch([deck, kind, part, season], () => { if (quiet) { quiet = false; return } l
         <div v-if="more.length" class="others"><button v-for="m in more" :key="m.deck + m.kind" @click="goTo(m)">{{ NAMES[m.deck] }}<span class="small muted">{{ m.left <= ROUND ? `${m.left} ` : '' }}{{ m.kind === 'film' ? (m.left === 1 ? 'film' : 'films') : 'series' }}</span></button></div>
         <button v-if="!left && deck !== 'watched'" class="plain" @click="again">Go through these again</button>
       </div>
-      <div class="row back"><button v-if="top && deck === 'watched' && !rating" :disabled="!!drag.out" @click="rest">Not now</button><button class="plain" @click="turnBack('undo', reload)">Undo</button><button v-if="me?.redo" class="plain" @click="turnBack('redo', reload)">Redo</button></div>
+      <!-- Two rows of three (owner, 2026-12-25), the lower one quieter. Undo is enough here: one swipe, one step back. -->
+      <div class="grid lower" :class="{ one: !top || rating }">
+        <template v-if="top && !rating">
+          <button :disabled="!!drag.out || left < 2" @click="go('down')">Skip</button>
+          <button v-if="deck === 'watched'" :disabled="!!drag.out" @click="rest">Not now</button><button v-else :disabled="!!drag.out" @click="go('hate')">Hate watch</button>
+        </template>
+        <button @click="turnBack('undo', reload)">Undo</button>
+      </div>
     </template>
     <div v-else-if="trouble" class="panel stack done"><p>{{ trouble }}</p><button class="main" @click="load().catch(() => {})">Try again</button></div>
     <p v-else-if="deck === 'season' && slow" class="muted" role="status">Fetching {{ where }}, this takes a few seconds the first time.</p>
@@ -151,10 +162,12 @@ watch([deck, kind, part, season], () => { if (quiet) { quiet = false; return } l
 </template>
 
 <style scoped>
-.back { justify-content: center; }
+.grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .5rem; width: min(100%, 34rem); justify-self: center; } .grid.one { grid-template-columns: minmax(0, 11rem); justify-content: center; }
+.main-three button { min-height: 52px; padding: .4rem .4rem; line-height: 1.15; font-weight: 700; border-color: #6d6382; }
+.lower button { padding: .3rem; min-height: 44px; font-size: .88rem; font-weight: 500; background: none; border-color: var(--line); color: var(--muted); }
 .tabs { display: grid; grid-template-columns: repeat(4, auto); margin: 0; padding: 3px 0; } .tabs button { position: relative; padding-inline: .3rem; font-size: clamp(.78rem, 3.75vw, 1rem); } .tabs i { position: absolute; top: .35rem; right: .45rem; width: 7px; height: 7px; border-radius: 50%; background: var(--gold); }
 .page { gap: .8rem; justify-items: stretch; }
-.deck { position: relative; width: min(100%, calc((100dvh - 20.5rem) * .667)); min-width: 150px; aspect-ratio: 2 / 3; margin: 0 auto; }
+.deck { position: relative; width: min(100%, calc((100dvh - 21rem) * .667)); min-width: 150px; aspect-ratio: 2 / 3; margin: 0 auto; }
 article { position: absolute; inset: 0; border-radius: 18px; overflow: hidden; touch-action: none; user-select: none; cursor: grab; background: var(--panel); }
 article.under { transform: scale(.95) translateY(12px); filter: brightness(.5); }
 article :deep(img) { height: 100%; border-radius: 0; }
@@ -164,7 +177,6 @@ article :deep(img) { height: 100%; border-radius: 0; }
 .overview { display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; margin-top: .4rem; }
 .stamp { position: absolute; top: 1.2rem; left: 50%; translate: -50% 0; padding: .4rem 1rem; border-radius: 10px; background: var(--text); color: var(--ink); font-weight: 800; font-size: 1.2rem; white-space: nowrap; }
 .stamp.left { background: var(--no); } .stamp.right { background: var(--yes); }
-.buttons { justify-content: center; flex-wrap: nowrap; } .buttons button { flex: 1; max-width: 11rem; padding: .55rem .5rem; line-height: 1.15; }
 .count { position: absolute; top: .8rem; right: .8rem; padding: .15rem .7rem; border-radius: 999px; background: #15121bd9; color: var(--text); font-weight: 700; font-size: .9rem; } .count.near { background: var(--gold); color: #241700; } .count.last { background: var(--yes); color: #06281a; }
 .done { justify-items: center; text-align: center; padding: 1.6rem 1rem; } .others { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .6rem; width: 100%; max-width: 22rem; } .others button { display: grid; justify-items: center; border-radius: 14px; line-height: 1.3; }
 .cheer { font-size: 3rem; line-height: 1; }
