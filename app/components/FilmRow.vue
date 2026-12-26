@@ -12,7 +12,7 @@ const vote = (yes: boolean) => emit('act', { do: 'vote-film', title: props.c.id,
       <h3>{{ place }}. {{ c.name }}</h3>
       <p class="muted small">{{ facts(c) }}</p>
       <p class="muted small">{{ stands(c) }}</p>
-      <p v-if="!c.onDisk"><span class="tag">not downloaded yet</span></p>
+      <p v-if="!c.onDisk"><span class="tag">{{ away(c) }}</span></p>
       <p v-if="c.yes.length" class="names">Yes: {{ and(c.yes) }}</p>
       <p v-if="c.no.length" class="names no">No: {{ and(c.no) }}</p>
       <button class="plain small more" @click="openTitle(c.id)">About</button>

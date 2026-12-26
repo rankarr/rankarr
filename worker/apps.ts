@@ -92,14 +92,23 @@ export function seerr(base: string, key: string) {
       const s = await get(`/search?query=${words}&page=${page}`)
       return { pages: num(s?.totalPages) ?? 1, results: list(s?.results).filter(r => ['movie', 'tv'].includes(r.mediaType) && num(r.id)).map(r => ({ kind: r.mediaType === 'movie' ? 'film' as const : 'series' as const, tmdb: num(r.id)!, d: r })) }
     },
-    // A request by that person, with their own rights; true: it is new, false: it had been asked for or is here already.
-    async request(user: number, kind: string, tmdb: number, season: number) {
+    async season(tmdb: number, season: number) { return list((await get(`/tv/${tmdb}/season/${season}`))?.episodes) },
+    // The least room there is in the folders Radarr and Sonarr put things in; null: they don't say.
+    async free() {
+      const rooms: (number | null)[] = []
+      for (const app of ['radarr', 'sonarr']) for (const s of list(await get(`/service/${app}`))) for (const f of list((await get(`/service/${app}/${num(s.id)}`))?.rootFolders)) rooms.push(num(f.freeSpace))
+      return rooms.length && !rooms.includes(null) ? Math.min(...rooms as number[]) : null
+    },
+    // A request by that person, with their own rights, or without one by the key's own user, seerr-admin. true: it is new, false: it
+    // had been asked for or is here already. No tags: Seerr would then leave out its own for anime.
+    async request(user: number | null, kind: string, tmdb: number, seasons: number[]) {
       try {
-        const r = await call('Seerr request', `${base}/request`, { method: 'POST', headers: { ...headers, 'X-API-User': String(user) },
-          body: JSON.stringify({ mediaType: media(kind), mediaId: tmdb, is4k: false, ...kind === 'series' && { seasons: [season] } }) })
+        const r = await call('Seerr request', `${base}/request`, { method: 'POST', headers: { ...headers, ...user !== null && { 'X-API-User': String(user) } },
+          body: JSON.stringify({ mediaType: media(kind), mediaId: tmdb, is4k: false, ...kind === 'series' && { seasons } }) })
         await r.body?.cancel(); return r.status === 201
       } catch (e) { if (e instanceof HttpError && e.status === 409) return false; throw e }
     },
+    async retry(id: number) { await (await call('Seerr retry', `${base}/request/${id}/retry`, { method: 'POST', headers })).body?.cancel(); return true },
     // Seerr acts as the person in X-API-User, so the star is theirs.
     async star(user: number, kind: string, tmdb: number, title: string, on: boolean) {
       const h = { ...headers, 'X-API-User': String(user) }

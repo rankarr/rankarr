@@ -2,7 +2,8 @@
 import { createServer } from 'node:http'
 import { createDecipheriv, createECDH, createPublicKey, hkdfSync, randomBytes, verify, type ECDH } from 'node:crypto'
 
-export interface Made { type: 'Movie' | 'Series', name: string, tmdb: number, year: number, rating: number, genres: string[], episodes?: number, about?: string, lang?: string, tvdb?: number | null, airs?: { season?: number, last?: string, next?: string, status?: string } }
+export interface Made { type: 'Movie' | 'Series', name: string, tmdb: number, year: number, rating: number, genres: string[], episodes?: number, about?: string, lang?: string, tvdb?: number | null, airs?: { season?: number, last?: string, next?: string, status?: string },
+  seasons?: (string | null)[][], releases?: { type: number, release_date: string }[] }   // seasons: each one's dates, as TheTVDB has them; without: two seasons, both over
 export interface Aired { id: number, name: string, tmdb?: number, day?: string, after?: number[] }   // in AniList; with a tmdb: in the community list
 export function fakes(made: Made[], notOnDisk: Made[], people: string[]) {
   const played = new Map<string, { Played: boolean, PlaybackPositionTicks: number }>()   // "user/item"
@@ -10,7 +11,7 @@ export function fakes(made: Made[], notOnDisk: Made[], people: string[]) {
   const items = made.map((m, i) => ({ m, id: `i${i}` }))
   const eps = () => items.flatMap(({ m, id }) => Array.from({ length: m.episodes ?? 0 }, (_, n) => ({ Id: `${id}e${n}`, Type: 'Episode', SeriesId: id, ParentIndexNumber: 1 + Math.floor(n / 12), IndexNumber: 1 + n % 12 }))
     .concat(m.episodes ? [{ Id: `${id}special`, Type: 'Episode', SeriesId: id, ParentIndexNumber: 0, IndexNumber: 1 }] : []))
-  const calls: string[] = []; const requests: { by: string, tmdb: number, seasons?: number[] }[] = []; const seasons = new Map<string, Aired[]>(); let may = ['casey', 'connie']
+  const calls: string[] = []; const requests: { by: string, tmdb: number, seasons?: number[], status?: number }[] = []; const media = new Map<number, { status?: number, seasons?: Record<number, number>, loading?: boolean }>(); let room: number | null = 9e12; const seasons = new Map<string, Aired[]>(); let may = ['casey', 'connie']
   let down = false
   // The TV: Jellium Desktop signed in as `user`. speed: how much faster than real time it plays; 0 (tests): a test moves it.
   const tv = { on: true, hears: true, connected: true, user: 'tv', item: null as string | null, ticks: 0, since: 0, speed: 0, paused: false, full: false, slow: 0, early: 0, ready: 0, sound: null as number | null, words: null as number | null, deaf: false }; const RUN = 144e8
@@ -47,17 +48,22 @@ export function fakes(made: Made[], notOnDisk: Made[], people: string[]) {
       const all = [...made, ...notOnDisk]; let m
       if (p === '/api/v1/user') return send({ results: [{ id: 1, jellyfinUsername: 'seerr-admin', permissions: 2 }, ...people.map((n, i) => ({ id: i + 2, jellyfinUsername: n, permissions: may.includes(n) ? 160 : 0 }))] })
       if ((m = p.match(/user\/(\d+)\/watchlist$/))) return send({ page: 1, totalPages: 1, results: (stars.get(people[+m[1]! - 2]!) ?? []).map(t => ({ tmdbId: t.tmdb, mediaType: t.type === 'Movie' ? 'movie' : 'tv', title: t.name })) })
-      const who = people[Number(req.headers['x-api-user']) - 2]!
+      const who = req.headers['x-api-user'] ? people[Number(req.headers['x-api-user']) - 2]! : 'seerr-admin'   // the key's own user
+      if ((m = p.match(/service\/(radarr|sonarr)(\/0)?$/))) return send(m[2] ? { server: { id: 0 }, rootFolders: [{ path: '/data/media/x', ...room !== null && { freeSpace: room } }] } : [{ id: 0 }])
+      if ((m = p.match(/tv\/(\d+)\/season\/(\d+)$/))) { const t = all.find(t => t.tmdb === +m![1]!)!; return send({ episodes: (t.seasons?.[+m[2]! - 1] ?? [`${t.year}-01-01`, `${t.year}-03-01`]).map(airDate => ({ airDate })) }) }
       if (p === '/api/v1/search') {
         if (/[!'()*]/.test(url.search)) return send({}, 400)   // as the real one
         const l = all.filter(t => t.name.toLowerCase().includes(q.get('query')!.toLowerCase())); const n = Number(q.get('page'))
         return send({ page: n, totalPages: Math.ceil(l.length / 20), totalResults: l.length, results: [{ id: 5, mediaType: 'person', name: 'Somebody' }, ...l.slice((n - 1) * 20, n * 20).map(t => ({ id: t.tmdb, mediaType: t.type === 'Movie' ? 'movie' : 'tv', name: t.name, title: t.name, overview: t.about,
           firstAirDate: t.airs?.last ?? `${t.year}-01-01`, releaseDate: `${t.year}-01-01`, originalLanguage: t.lang ?? (t.genres.includes('Animation') ? 'ja' : 'en'), genreIds: t.genres.includes('Animation') ? [16] : [], voteAverage: t.rating }))] })
       }
-      if (p === '/api/v1/request') { const b = JSON.parse(raw); if (!may.includes(who)) return send({}, 403); if (requests.some(r => r.tmdb === b.mediaId)) return send({}, 409); requests.push({ by: who, tmdb: b.mediaId, seasons: b.seasons }); return send({}, 201) }
+      if (p === '/api/v1/request') { const b = JSON.parse(raw); if (who !== 'seerr-admin' && !may.includes(who)) return send({}, 403); if (requests.some(r => r.tmdb === b.mediaId && [2, 4].includes(r.status ?? 2) && (!b.seasons || b.seasons.every((n: number) => r.seasons?.includes(n))))) return send({}, 409); requests.push({ by: who, tmdb: b.mediaId, seasons: b.seasons }); return send({}, 201) }
+      if ((m = p.match(/request\/(\d+)\/retry$/))) { delete requests[+m[1]! - 1]!.status; return send({}) }
       if (p === '/api/v1/watchlist') { const b = JSON.parse(raw); if (stars.get(who)!.some(t => t.tmdb === b.tmdbId)) return send({}, 409); stars.get(who)!.push(all.find(t => t.tmdb === b.tmdbId)!); return send({}, 201) }
       if ((m = p.match(/watchlist\/(\d+)$/))) { stars.set(who, stars.get(who)!.filter(t => t.tmdb !== +m![1]!)); res.writeHead(204).end(); return }
-      if ((m = p.match(/(movie|tv)\/(\d+)$/))) { const t = all.find(t => t.tmdb === +m![2]!)!; return send({ title: t.name, overview: t.about, externalIds: { tvdbId: t.tvdb === undefined ? 9000 + t.tmdb : t.tvdb }, seasons: [{ seasonNumber: 0 }, { seasonNumber: 1 }, { seasonNumber: 2 }], releaseDate: `${t.year}-01-01`, firstAirDate: `${t.year}-01-01`, status: t.airs?.status ?? 'Ended', lastEpisodeToAir: { airDate: t.airs ? t.airs.last : `${t.year}-03-01`, seasonNumber: t.airs?.season ?? 1 }, nextEpisodeToAir: t.airs?.next ? { airDate: t.airs.next } : null,
+      if ((m = p.match(/(movie|tv)\/(\d+)$/))) { const t = all.find(t => t.tmdb === +m![2]!)!; return send({ title: t.name, overview: t.about, externalIds: { tvdbId: t.tvdb === undefined ? 9000 + t.tmdb : t.tvdb }, seasons: [0, ...(t.seasons ?? [1, 2]).map((_, i) => i + 1)].map(seasonNumber => ({ seasonNumber })), releases: { results: t.releases ? [{ release_dates: t.releases }] : [] },
+        mediaInfo: { status: media.get(t.tmdb)?.status ?? 1, seasons: Object.entries(media.get(t.tmdb)?.seasons ?? {}).map(([n, status]) => ({ seasonNumber: Number(n), status })), downloadStatus: media.get(t.tmdb)?.loading ? [{}] : [],
+          requests: requests.filter(r => r.tmdb === t.tmdb).map(r => ({ id: requests.indexOf(r) + 1, status: r.status ?? 2, is4k: false, seasons: (r.seasons ?? []).map(seasonNumber => ({ seasonNumber })) })) }, releaseDate: `${t.year}-01-01`, firstAirDate: `${t.year}-01-01`, status: t.airs?.status ?? 'Ended', lastEpisodeToAir: { airDate: t.airs ? t.airs.last : `${t.year}-03-01`, seasonNumber: t.airs?.season ?? 1 }, nextEpisodeToAir: t.airs?.next ? { airDate: t.airs.next } : null,
         genres: t.genres.map(name => ({ name })), voteAverage: t.rating, runtime: 110,
         originalLanguage: t.lang ?? (t.genres.includes('Animation') ? 'ja' : 'en'), keywords: t.genres.includes('Animation') ? [{ id: 210024, name: 'anime' }] : [] }) }
       return send({}, 404)
@@ -91,7 +97,7 @@ export function fakes(made: Made[], notOnDisk: Made[], people: string[]) {
     }
     return send({}, 404)   // posters too: the pages then draw their own
   })
-  return { set clip(v: string) { clip = v }, tv, sounds, intros, show, RUN, requests, seasons, setMay: (m: string[]) => { may = m }, server, played, stars, calls, items, known: notOnDisk, setDown: (v: boolean) => { down = v }, remove: (id: string) => items.splice(items.findIndex(i => i.id === id), 1)[0]!, putBack: (i: typeof items[0]) => items.push(i),
+  return { set clip(v: string) { clip = v }, tv, sounds, intros, show, RUN, requests, media, setRoom: (n: number | null) => { room = n }, seasons, setMay: (m: string[]) => { may = m }, server, played, stars, calls, items, known: notOnDisk, setDown: (v: boolean) => { down = v }, remove: (id: string) => items.splice(items.findIndex(i => i.id === id), 1)[0]!, putBack: (i: typeof items[0]) => items.push(i),
     start: (port = 0, host = '127.0.0.1') => new Promise<string>(r => server.listen(port, host, () => r(`http://127.0.0.1:${(server.address() as any).port}`))) }
 }
 

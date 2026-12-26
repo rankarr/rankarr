@@ -2,7 +2,8 @@
 import { createServer } from 'node:http'
 import { watch } from 'node:fs'
 import { join } from 'node:path'
-import { all, one, open } from '../lib/db.ts'
+import { all, one, open, run } from '../lib/db.ts'
+import { askDecided, askNightly, follow } from './ahead.ts'
 import { anilist, jellyfin, seerr } from './apps.ts'
 import { answer, dueSeasons, readSeason, tidy } from './find.ts'
 import { starNews, sync } from './sync.ts'
@@ -86,6 +87,24 @@ async function taskLoop() {
     await sleep(2000)
   }
 }
+// Requests ahead of time: what was decided every ten minutes, the favourites between 03:45 and 04:25, after Seerr's own reading of
+// Sonarr, Radarr and Jellyfin and before the nightly update.
+let aheadError: string | null = null
+async function aheadLoop() {
+  let looked = 0; const often = 600_000 / (E.SYNC_SECONDS ? 60 : 1)
+  while (!stop) {
+    await sleep(Math.min(30_000, often))
+    if (!one(db, "SELECT 1 FROM meta WHERE key = 'synced'")) continue
+    try {
+      const now = new Date(); const day = now.toLocaleDateString('sv'); const at = now.getHours() * 60 + now.getMinutes()
+      if (at >= 225 && at < 265 && one(db, "SELECT value FROM meta WHERE key = 'ahead'")?.value !== day) {
+        await askNightly(db, sr, write, log); run(db, "INSERT OR REPLACE INTO meta VALUES ('ahead', ?)", day)
+      }
+      if (Date.now() - looked > often) { looked = Date.now(); await follow(db, sr); await askDecided(db, sr, write, log) }
+      aheadError = null
+    } catch (e) { const m = e instanceof Error ? e.message : String(e); if (m !== aheadError) log(`ahead: ${m}`); aheadError = m; looked = Date.now() - often + Math.min(often, 120_000); await sleep(Math.min(often, 120_000)) }
+  }
+}
 async function notifyLoop() {
   while (!stop) {
     try { await notify(db, (p, m) => send(db, p, m, keys, subject), log) } catch (e) { log(`notifications: ${e instanceof Error ? e.message : e}`) }
@@ -98,6 +117,7 @@ function problem() {
   if (Date.now() - last > every * 3) bad.push(`nothing read from Jellyfin and Seerr for ${last ? Math.round((Date.now() - last) / 60_000) + ' minutes' : 'ever'}${syncError ? `: ${syncError}` : ''}`)
   const failed = all(db, "SELECT kind, person FROM tasks WHERE state = 'failed' AND finished > ?", Date.now() - 86_400_000)
   if (failed.length) bad.push(`${failed.length} change(s) failed in the last day, e.g. ${failed[0]!.kind} for ${failed[0]!.person}`)
+  if (aheadError) bad.push(`requests ahead of time: ${aheadError}`)
   const refused = all(db, 'SELECT person, error FROM phones WHERE failed > ?', Date.now() - 86_400_000)
   if (refused.length) bad.push(`notifications fail for ${refused.length} phone(s), e.g. ${refused[0]!.person}: ${refused[0]!.error}`)
   return bad.join('; ') || 'ok'
@@ -108,4 +128,4 @@ createServer((req, res) => {
 }).listen(Number(E.PORT ?? 8080))
 for (const s of ['SIGTERM', 'SIGINT'] as const) process.on(s, () => { stop = true; db.close(); process.exit(0) })
 log(`started; writes: ${[...write].join(', ') || 'none (dry run)'}`)
-syncLoop(); starLoop(); taskLoop(); notifyLoop(); seasonLoop(); tvLoop()
+syncLoop(); starLoop(); taskLoop(); notifyLoop(); seasonLoop(); tvLoop(); aheadLoop()

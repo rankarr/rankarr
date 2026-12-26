@@ -96,6 +96,7 @@ const leftOut = computed(() => {
 const FEW = 4; const allMine = ref(false); watch([chosen, at], () => { allMine.value = false })
 const reason = (o: Out) => ({
   'elsewhere': `can't come up now: ${o.who} is watching it`, 'airing': 'is still airing, it waits for the last episode', 'not here': 'You said "Not for this group"',
+  'not found': 'was asked for, but not found yet. It comes back by itself when it is here',
   'not now': `You said "Not now", until ${until(o.until ?? 0)}`,
   'stopped': o.mine ? `More to come on ${until(o.until ?? 0)}` : `has more to come on ${until(o.until ?? 0)}. Nobody here has said "Watch now" yet`,
   'seen': o.mine ? `You have seen it. ${o.until ? `Not again before ${until(o.until)}` : 'Done with it'}` : `${o.who} has seen it, ${o.until ? `not again before ${until(o.until)}` : 'and is done with it'}`,
@@ -116,7 +117,7 @@ const reason = (o: Out) => ({
         <PosterImg :c="v.tonight" open />
         <div class="stack">
           <p class="tag gold">{{ v.tonight.kind === 'film' ? 'Tonight\'s film' : 'Tonight' }}</p><h2>{{ v.tonight.name }}</h2><p class="muted small">{{ facts(v.tonight) }}</p>
-          <PlayTv :title="v.tonight.id" :tv="v.tv" :on-disk="v.tonight.onDisk" :busy="busy" @act="act" />
+          <PlayTv :title="v.tonight.id" :tv="v.tv" :on-disk="v.tonight.onDisk" :away="away(v.tonight)" :busy="busy" @act="act" />
           <button v-if="v.decides" class="plain" :disabled="busy" @click="act({ do: 'choose', title: null })">Clear</button>
         </div>
       </section>

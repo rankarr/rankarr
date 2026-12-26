@@ -17,7 +17,7 @@ function pickOther() { if (other.value) start(other.value); other.value = '' }
     <section v-if="now" class="panel now">
       <PosterImg :c="now" open />
       <div class="stack"><p class="tag gold">Watching now</p><h2>{{ now.name }}</h2><p class="muted small">{{ facts(now) }}</p>
-        <PlayTv :title="now.id" :tv="tv" :on-disk="now.onDisk" :busy="busy" @act="b => emit('act', b)" />
+        <PlayTv :title="now.id" :tv="tv" :on-disk="now.onDisk" :away="away(now)" :busy="busy" @act="b => emit('act', b)" />
         <div class="row"><button :disabled="busy" @click="emit('act', { do: 'finished', style: q.style })">Finished it</button><button class="plain" :disabled="busy" @click="emit('act', { do: 'dropped', style: q.style })">Drop it</button></div></div>
     </section>
     <UndoLast :u="q.undo" :r="q.redo" :busy="busy" @act="b => emit('act', b)" />
@@ -25,7 +25,7 @@ function pickOther() { if (other.value) start(other.value); other.value = '' }
     <p v-if="!q.top.length" class="muted">No favourites here yet. <NuxtLink to="/swipe">Swipe some in.</NuxtLink></p>
     <ol class="stack"><li v-for="(c, i) in q.top" :key="c.id" class="panel one">
       <PosterImg :c="c" open />
-      <div><h3>{{ i + 1 }}. {{ c.name }}</h3><p class="muted small">{{ facts(c) }}</p><p v-if="!c.onDisk"><span class="tag">not downloaded yet</span></p>
+      <div><h3>{{ i + 1 }}. {{ c.name }}</h3><p class="muted small">{{ facts(c) }}</p><p v-if="!c.onDisk"><span class="tag">{{ away(c) }}</span></p>
         <button class="plain small about" @click="openTitle(c.id)">About</button></div>
       <div class="buttons wide">
         <button class="main" :disabled="busy" @click="start(c.id)">Watch this</button>

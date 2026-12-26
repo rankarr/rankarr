@@ -177,6 +177,13 @@ CREATE TABLE IF NOT EXISTS tasks (  -- what the web app asks of the worker
   tries INTEGER NOT NULL DEFAULT 0, result TEXT, at INTEGER NOT NULL, finished INTEGER
 );
 CREATE INDEX IF NOT EXISTS tasks_state ON tasks(state);
+CREATE TABLE IF NOT EXISTS coming (  -- asked for in Seerr by Up Next: ahead of time, or with "Get it now"
+  title INTEGER NOT NULL, season INTEGER NOT NULL,   -- season 0: a film
+  why TEXT NOT NULL, who TEXT NOT NULL,              -- favourite, voted, tonight, started, button; the person, or the list
+  loading INTEGER NOT NULL DEFAULT 0,                -- 1: it is downloading
+  at INTEGER NOT NULL, got INTEGER,                  -- got: it has been here. Never asked for twice by itself, unless it had been
+  PRIMARY KEY (title, season)
+);
 CREATE TABLE IF NOT EXISTS plays (  -- every video that began on the TV (README "Who is watching")
   id INTEGER PRIMARY KEY, item TEXT NOT NULL,   -- Jellyfin's id of the film or episode
   title INTEGER NOT NULL, name TEXT NOT NULL,   -- 0: Up Next doesn't know it; 'S1 E4', empty for a film

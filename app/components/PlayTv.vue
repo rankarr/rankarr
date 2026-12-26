@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // Play on TV, and what is on there: for the series a list is on, and for tonight's film. Who isn't there is unticked, for the rest of the evening.
-const props = defineProps<{ title: number, tv: TvView, busy: boolean, onDisk: boolean, beside?: boolean }>()   // beside: not what the list is on, so no Play here
+const props = defineProps<{ title: number, tv: TvView, busy: boolean, onDisk: boolean, away?: string, beside?: boolean }>()   // beside: not what the list is on, so no Play here
 const emit = defineEmits<{ act: [body: Record<string, unknown>] }>()
 const on = computed(() => props.tv.on?.title === props.title ? props.tv.on : null)
 const done = computed(() => !on.value && props.tv.done?.title === props.title ? props.tv.done : null)
@@ -38,7 +38,7 @@ onMounted(() => { tick = setInterval(() => { if (on.value?.intro) now.value = Da
       <button v-for="p in (on ?? done)!.people" :key="p.id" class="small" :aria-pressed="p.here" :disabled="busy" @click="emit('act', { do: 'here-tonight', id: (on ?? done)!.id, person: p.id, here: !p.here })">{{ p.here ? '✓ ' : '' }}{{ p.name }}</button>
     </div>
   </div>
-  <p v-else-if="!beside" class="small"><span class="tag">not downloaded yet</span></p>
+  <p v-else-if="!beside" class="small"><span class="tag">{{ away ?? 'not downloaded yet' }}</span></p>
 </template>
 
 <style scoped>

@@ -2,6 +2,7 @@
 // people, titles and the kinds of change allowed are checked here, and WRITE (compose) switches each kind on.
 import { all, one, run, type DB } from '../lib/db.ts'
 import { HttpError, list, num, type Jellyfin, type Seerr } from './apps.ts'
+import { wrote } from './ahead.ts'
 import { learn } from './find.ts'
 
 export const TRIES = 5
@@ -38,7 +39,8 @@ export async function doTasks(db: DB, jf: Jellyfin, sr: Seerr, write: Set<string
         const d = await sr.details(title.kind, title.tmdb)
         if (title.kind === 'series' && !num(d.externalIds?.tvdbId)) throw new No('It is too new: Sonarr does not know it yet. Try again in a few days.')
         const first = Math.min(...list(d.seasons).map(s => num(s.seasonNumber) ?? 0).filter(n => n > 0))
-        try { result = { fresh: await sr.request(u.id, title.kind, title.tmdb, Number.isFinite(first) ? first : 1) } }
+        const season = Number.isFinite(first) ? first : 1
+        try { result = { fresh: await sr.request(u.id, title.kind, title.tmdb, [season]) }; wrote(db, title.id, title.kind === 'film' ? [0] : [season], 'button', who) }
         catch (e) { throw e instanceof HttpError && e.status === 403 ? new No('Seerr said no.') : e }
       } else {
         const user = (await jf.users()).find(u => u.name.toLowerCase() === who)?.id

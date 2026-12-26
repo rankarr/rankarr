@@ -82,6 +82,7 @@ export async function sync(db: DB, dir: string, jf: Jellyfin, sr: Seerr) {
     }
     run(db, 'UPDATE titles SET on_disk = 0, jellyfin = NULL WHERE on_disk = 1')
     for (const [id, own] of have) run(db, 'UPDATE titles SET on_disk = 1, jellyfin = ? WHERE id = ?', own.join(), id)
+    run(db, 'UPDATE coming SET got = ? WHERE got IS NULL AND season = 0 AND title IN (SELECT id FROM titles WHERE on_disk = 1)', began)
   })
 
   // --- Jellyfin: who has watched what

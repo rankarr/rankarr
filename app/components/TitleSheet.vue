@@ -12,7 +12,7 @@ async function setType(part: PartName) {
 }
 // "Get it now": only for who may request in Seerr, and only what isn't here or on its way.
 const me = useMe()
-const canGet = computed(() => me.value?.mayRequest && !props.t.onDisk && !['waiting', 'done'].includes(props.t.asked?.state ?? ''))
+const canGet = computed(() => me.value?.mayRequest && !props.t.onDisk && !props.t.coming && !['waiting', 'done'].includes(props.t.asked?.state ?? ''))
 async function getIt() {
   busy.value = true
   try { await api('get', { title: props.t.id }); say(`Asked for ${props.t.name}${props.t.kind === 'series' ? ', the first season' : ''}`); emit('changed'); setTimeout(() => emit('changed'), 5000) }   // by then Seerr has answered
@@ -75,7 +75,8 @@ onUnmounted(() => { removeEventListener('keydown', key); document.body.style.ove
           <p v-if="t.airing" class="small gold">Still airing{{ t.airNext ? `, next episode ${until(t.airNext)}` : '' }}. It joins the votes when it has finished.</p>
           <p v-if="t.asked && ['waiting', 'done'].includes(t.asked.state)" class="small gold">Asked for by {{ t.asked.by }}. It turns up here once it has been downloaded.</p>
           <p v-else-if="t.asked?.state === 'refused'" class="small">Not asked for: {{ t.asked.why }}</p>
-          <p v-if="!t.onDisk"><span class="tag">not downloaded yet</span></p>
+          <p v-if="t.coming && t.onDisk && t.coming.seasons.length" class="small gold">Season {{ and(t.coming.seasons.map(String)) }}: {{ away(t) }}</p>
+          <p v-if="!t.onDisk"><span class="tag">{{ away(t) }}</span></p>
         </div>
         <button class="plain x" aria-label="Close" @click="emit('close')">✕</button>
       </div>

@@ -81,4 +81,6 @@ export const plain = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').to
 export const and = (names: string[]) => names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`
 export const facts = (c: Pick<Card, 'year' | 'kind' | 'minutes' | 'episodes' | 'rating'>) => [c.year, c.kind === 'film' ? c.minutes && `${c.minutes}\u00a0min` : c.episodes && `${c.episodes}\u00a0episodes`, c.rating && `★\u00a0${c.rating.toFixed(1)}`].filter(Boolean).join(' · ')
 // Who wants it and who has seen it, in one line.
+// Why something can't be watched yet, in a few words.
+export const away = (c: { coming: { state: 'searching' | 'loading' | 'missing' } | null }) => c.coming ? { searching: 'on its way', loading: 'downloading', missing: 'not found yet' }[c.coming.state] : 'not downloaded yet'
 export const stands = (c: Pick<Card, 'stars' | 'hates' | 'seenBy'>) => [c.stars.length && `Favourite of ${and(c.stars)}`, c.hates.length && `Hate watch of ${and(c.hates)}`, c.seenBy.length && `Seen by ${and(c.seenBy)}`].filter(Boolean).join('. ')

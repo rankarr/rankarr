@@ -1,0 +1,30 @@
+// What Up Next would like to have here before anybody wants to watch it (README "Requests"). Only wishes: the worker looks at Seerr,
+// and asks. Nothing here takes anything back: a favourite less, or a place lower, leaves a request and its files alone.
+import { all, type DB } from './db.ts'
+import { airing, held, isSequel, listsOf, membersOf, rankings, TOP, type Kind } from './lists.ts'
+
+export interface Wish { title: number, why: 'voted' | 'started' | 'tonight' | 'favourite', who: string, place: number, whole: boolean, sequel: boolean }   // who: a person, or the list
+
+// Decided, so as soon as possible: a series that won a group's vote or that somebody has started (all of it), and a film chosen for tonight.
+export function decided(db: DB, now = Date.now()): Wish[] {
+  const wish = (r: Record<string, any>, why: Wish['why']): Wish => ({ title: r.title, why, who: r.list, place: r.slot ?? 0, whole: why !== 'tonight', sequel: false })
+  return [
+    ...all(db, 'SELECT title, list, slot FROM queue ORDER BY slot, at').map(r => wish(r, membersOf(db, r.list).length > 1 ? 'voted' : 'started')),
+    ...all(db, 'SELECT title, list FROM direct ORDER BY at').map(r => wish(r, 'started')),
+    ...all(db, 'SELECT title, list FROM tonight WHERE at > ? ORDER BY at', now - 86_400_000).map(r => wish(r, 'tonight')),
+  ].filter((w, i, l) => l.findIndex(x => x.title === w.title) === i)
+}
+
+// One person's favourites in the order they are asked for: number 1 of every type they rank, then the number 2s... Only places that their
+// own picks have settled: a guess is no reason to download 40 GB. What nobody would vote on yet (still airing, or stopped without their
+// "Watch now") isn't in it. More than five: the worker passes over what can't be had yet.
+export function inTurns(db: DB, who: string, kind: Kind): Wish[] {
+  const wait = held(db, who)
+  const parts = rankings(db, who, kind).map(p => p.r.order.slice(0, p.r.settled).filter(id => !airing(db, id) && !wait.has(id)))
+  return Array.from({ length: Math.max(0, ...parts.map(p => p.length)) }, (_, i) => parts.flatMap(p => p[i] ?? []).map(title => ({ title, i }))).flat()
+    .map(({ title, i }) => ({ title, why: 'favourite', who, place: i + 1, whole: false, sequel: isSequel(db, who, title) }))
+}
+// Whose: who watches alone here too, Casey and Connie (owner, 2026-12-24), as long as Seerr lets them request.
+export const askers = (db: DB, may: string[]) => all(db, 'SELECT id FROM people ORDER BY sort').map(p => p.id as string)
+  .filter(who => may.includes(who) && listsOf(db, who).some(l => membersOf(db, l.id).length === 1))
+export { TOP }

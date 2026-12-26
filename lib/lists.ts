@@ -234,7 +234,7 @@ function setReturn(db: DB, who: string, id: number, to: { at: number, done: numb
 const STOPPED = "(t.kind = 'series' AND t.style = 'anime' AND t.airing = 0 AND t.air_next IS NOT NULL)"
 const stopped = (db: DB, id: number) => !!one(db, `SELECT 1 FROM titles t WHERE t.id = ? AND ${STOPPED}`, id)
 const ANSWER = '(SELECT k.answer FROM stops k WHERE k.person = :p AND k.title = t.id AND k.aired IS t.aired)'   // an answer about an earlier break doesn't count
-const held = (db: DB, who: string) => new Set((db.prepare(`SELECT t.id FROM stars f JOIN titles t ON t.id = f.title LEFT JOIN seen s ON s.person = f.person AND s.title = t.id
+export const held = (db: DB, who: string) => new Set((db.prepare(`SELECT t.id FROM stars f JOIN titles t ON t.id = f.title LEFT JOIN seen s ON s.person = f.person AND s.title = t.id
   WHERE f.person = :p AND ${STOPPED} AND (s.person IS NULL OR NOT ${SEEN}) AND COALESCE(${ANSWER}, '') <> 'now'`).all({ p: who }) as any[]).map(r => r.id as number))
 function setStop(db: DB, who: string, id: number, to: { answer: string, aired: string | null } | null, ops?: Op[]) {
   const was = one<{ answer: string, aired: string | null }>(db, 'SELECT answer, aired FROM stops WHERE person = ? AND title = ?', who, id) ?? null
@@ -594,7 +594,7 @@ export function getIt(db: DB, who: string, id: number, hated = false) {   // hat
     if (!mayRequest(db, who)) throw new Refused('Only some people can request. Make it a favourite instead.', 403)
     if (t.on_disk) throw new Refused(`${t.name} is here already.`, 409)
     if (!t.tmdb) throw new Refused('Seerr does not know this one.', 409)
-    if (['waiting', 'done'].includes(asked(db, id)?.state ?? '')) throw new Refused(`${t.name} has been asked for already.`, 409)
+    if (['waiting', 'done'].includes(asked(db, id)?.state ?? '') || comingOf(db, id)) throw new Refused(`${t.name} has been asked for already.`, 409)
     if (choiceOf(db, who, id) !== 'hate' && !hated && !starred(db, who, id) && !seenBy(db, id).includes(who)) act(db, who, id, 'star')
     task(db, 'request', who, id)
   })
@@ -603,6 +603,17 @@ function asked(db: DB, id: number) {
   const k = one(db, "SELECT k.state, k.result, p.name FROM tasks k JOIN people p ON p.id = k.person WHERE k.title = ? AND k.kind = 'request' AND k.at > ? ORDER BY k.id DESC LIMIT 1", id, Date.now() - ASKED_DAYS * DAY)
   return k ? { state: k.state as 'waiting' | 'done' | 'dry' | 'refused' | 'failed', by: k.name as string, why: (JSON.parse(k.result ?? '{}')?.error ?? null) as string | null } : null
 }
+
+// What has been asked for and isn't here yet. After three days without a download it is "not found yet": Sonarr and Radarr go on looking.
+export const FOUND_DAYS = 3
+export type Coming = { state: 'searching' | 'loading' | 'missing', seasons: number[] }
+export function comingOf(db: DB, id: number, now = Date.now()): Coming | null {
+  const rows = all<{ season: number, loading: number, at: number }>(db, 'SELECT season, loading, at FROM coming WHERE title = ? AND got IS NULL ORDER BY season', id)
+  if (!rows.length) return null
+  return { state: rows.some(r => r.loading) ? 'loading' : rows.every(r => now - r.at > FOUND_DAYS * DAY) ? 'missing' : 'searching', seasons: rows.map(r => r.season).filter(n => n > 0) }
+}
+// Films that can't be watched tonight: asked for, and not found. Out of the votes until they are here.
+const notFound = (db: DB) => new Set(ids(all(db, 'SELECT DISTINCT c.title AS id FROM coming c JOIN titles t ON t.id = c.title WHERE t.kind = \'film\' AND t.on_disk = 0 AND c.got IS NULL AND c.loading = 0 AND c.at < ?', Date.now() - FOUND_DAYS * DAY)))
 
 // ---------------------------------------------------------------- one title by hand, from Browse or a vote
 export const ACTS = ['star', 'unstar', 'want', 'unwant', 'rank', 'seen', 'unseen', 'rewatch', 'done', 'shelf', 'rate', 'rest', 'wake', 'hate', 'unhate', 'hate-no'] as const
@@ -678,6 +689,7 @@ function rate(db: DB, who: string, id: number, score: unknown, ops: Op[]) {
 // Every title Up Next knows, with where it stands for this person. The page searches and filters it by itself. also: titles that were
 // only found, for a search or a title's own window.
 export function library(db: DB, who: string, also: number[] = []) {
+  const coming = new Set(all(db, 'SELECT DISTINCT title FROM coming WHERE got IS NULL').map(r => r.title as number))
   const more = new Set(also); const requests = new Set(all(db, "SELECT DISTINCT title FROM tasks WHERE kind = 'request'").map(r => r.title as number))
   const names = new Map(all(db, 'SELECT id, name FROM people ORDER BY sort').map(p => [p.id as string, p.name as string]))
   const by = (sql: string) => { const m = new Map<number, string[]>(); for (const r of all(db, sql)) m.set(r.title, [...m.get(r.title) ?? [], r.person]); return m }
@@ -713,7 +725,7 @@ export function library(db: DB, who: string, also: number[] = []) {
       sequel: sequels.has(t.id) ? (t.on_disk && (t.episodes ?? 0) > sequels.get(t.id)! ? 'here' : 'out') as 'here' | 'out' : null,   // a new season: on disk or not yet
       canUnsee: last.get(t.id) === 'seen',      // marked in Up Next, so it can be taken back here
       shelf: (c === 'rewatch' || c === 'done' ? c : null) as 'rewatch' | 'done' | null, rewatch: people(rewatch.get(t.id)), score: score.get(t.id) ?? null, rest: rests.get(t.id) ?? null,
-      known: !!t.live, asked: requests.has(t.id) && !t.on_disk ? asked(db, t.id) : null,
+      known: !!t.live, asked: requests.has(t.id) && !t.on_disk ? asked(db, t.id) : null, coming: coming.has(t.id) ? comingOf(db, t.id) : null,
       ranked: known.has(t.id), want: wants.includes(t.id), place: place.get(t.id) ?? null, backlog: backlog.has(t.id),
       // who you'd watch it with that hasn't seen it: seen by you, it is your recommendation to them
       unseenBy: people([...new Set(lists.filter(l => fits(t.style, l[t.kind as Kind])).flatMap(l => l.m))].filter(p => !s.includes(p))),
@@ -852,14 +864,15 @@ export function groupOrder(db: DB, list: string, kind: Kind, part?: Part, withLe
   const wanted = new Set(total.keys())
   for (const who of m) add(here(db, list, who, recommends(db, who, kind, takes)))
   const skipped = new Set(ids(all(db, 'SELECT title AS id FROM skips WHERE list = ? AND until > ?', list, Date.now())))
+  const lost = kind === 'film' ? notFound(db) : new Set<number>()
   const rows = [...total].filter(([id]) => !skipped.has(id)).filter(([id]) => {
     const by = new Set(seenBy(db, id))
-    return m.some(p => !by.has(p)) && (withLeftOut || (!out.has(id) && !airing(db, id) && (!waits.has(id) || now.has(id))))
+    return m.some(p => !by.has(p)) && (withLeftOut || (!out.has(id) && !lost.has(id) && !airing(db, id) && (!waits.has(id) || now.has(id))))
   }).map(([id, s]) => ({ id, s, first: Number(wanted.has(id)), fresh: Number(!seenBy(db, id).some(p => m.includes(p))), r: one(db, 'SELECT rating, name, style FROM titles WHERE id = ?', id)! }))
     .filter(t => !part || takes.includes(t.r.style))
   return rows.sort((a, b) => b.first - a.first || b.s - a.s || b.fresh - a.fresh || (b.r.rating ?? 0) - (a.r.rating ?? 0) || a.r.name.localeCompare(b.r.name)).map(r => r.id)
 }
-const airing = (db: DB, id: number) => one(db, 'SELECT airing FROM titles WHERE id = ?', id)?.airing === 1
+export const airing = (db: DB, id: number) => one(db, 'SELECT airing FROM titles WHERE id = ?', id)?.airing === 1
 const seenBy = (db: DB, id: number): string[] => all(db, `SELECT person FROM seen s WHERE title = ? AND ${SEEN}`, id).map(r => r.person)
 
 export function card(db: DB, id: number, who?: string) {
@@ -868,7 +881,7 @@ export function card(db: DB, id: number, who?: string) {
   return {
     id, kind: t.kind as Kind, name: t.name as string, year: t.year as number | null, overview: t.overview as string | null,
     genres: JSON.parse(t.genres) as string[], rating: t.rating as number | null, minutes: t.minutes as number | null,
-    episodes: t.episodes as number | null, onDisk: !!t.on_disk, airing: t.airing === 1,
+    episodes: t.episodes as number | null, onDisk: !!t.on_disk, airing: t.airing === 1, coming: comingOf(db, id),
     stars: all(db, `SELECT p.name FROM stars f JOIN people p ON p.id = f.person LEFT JOIN seen s ON s.person = f.person AND s.title = f.title
       WHERE f.title = ? AND (s.person IS NULL OR NOT (${SEEN})) AND NOT EXISTS (SELECT 1 FROM rests r WHERE r.person = f.person AND r.title = f.title AND r.until > ?) ORDER BY p.sort`, id, Date.now()).map(r => r.name as string),
     hates: all(db, `SELECT p.name FROM deck d JOIN people p ON p.id = d.person LEFT JOIN seen s ON s.person = d.person AND s.title = d.title
@@ -1306,12 +1319,13 @@ export function view(db: DB, list: string, who: string) {
     // Would be in the votes, but: it is still airing, somebody who has seen it doesn't want it again yet, or you said it isn't
     // for this group. That last one, and "Not now" for what you haven't seen, are only shown to whoever said so. What you can take back yourself comes first.
     leftOut: (() => {
-      const out = leftOut(db, list, who); const no = notHere(db, list, who); const alone = membersOf(db, list).length === 1
+      const out = leftOut(db, list, who); const lost = notFound(db); const no = notHere(db, list, who); const alone = membersOf(db, list).length === 1
       const about = (id: number) => { const t = title(db, id); return { id, name: t.name as string, kind: t.kind as Kind, part: PARTS[t.kind as Kind].find(p => p.styles.includes(t.style))?.id ?? null } }
       const why = [
         ...resting(db, list, who).map(r => ({ ...about(r.id), why: 'not now' as const, who: names.get(who)!, until: r.until })),
         ...(alone ? [] : [...no].map(id => ({ ...about(id), why: 'not here' as const, who: names.get(who)!, until: null }))),
-        ...(['series', 'film'] as const).flatMap(kind => { const inVote = new Set(groupOrder(db, list, kind)); return groupOrder(db, list, kind, undefined, true).filter(id => !inVote.has(id)) }).filter(id => out.has(id) || airing(db, id) || stopped(db, id)).map(id => out.has(id)
+        ...(['series', 'film'] as const).flatMap(kind => { const inVote = new Set(groupOrder(db, list, kind)); return groupOrder(db, list, kind, undefined, true).filter(id => !inVote.has(id)) }).filter(id => out.has(id) || lost.has(id) || airing(db, id) || stopped(db, id)).map(id => lost.has(id) && !out.has(id)
+          ? { ...about(id), why: 'not found' as const, who: '', until: null } : out.has(id)
           ? { ...about(id), why: 'seen' as const, who: names.get(out.get(id)!.who)!, until: out.get(id)!.until } : airing(db, id) ? { ...about(id), why: 'airing' as const, who: '', until: null }
           : { ...about(id), why: 'stopped' as const, who: held(db, who).has(id) ? names.get(who)! : '', until: Date.parse(title(db, id).air_next) }),
         ...[...elsewhere(db, list)].filter(([id]) => title(db, id).kind === 'series' && groupOrder(db, list, 'series').includes(id))   // its name only to who is in it

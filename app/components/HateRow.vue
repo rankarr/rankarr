@@ -4,7 +4,7 @@ type Hate = ListView['hate'][number]
 const props = defineProps<{ c: Hate, decides: boolean, group: boolean, busy: boolean }>()
 const emit = defineEmits<{ act: [body: Record<string, unknown>] }>()
 const me = useMe()
-const coming = computed(() => ['waiting', 'done'].includes(props.c.asked?.state ?? ''))
+const coming = computed(() => ['waiting', 'done'].includes(props.c.asked?.state ?? '') || !!props.c.coming)
 </script>
 
 <template>
@@ -14,8 +14,8 @@ const coming = computed(() => ['waiting', 'done'].includes(props.c.asked?.state 
       <h3>{{ c.name }}</h3>
       <p class="muted small">{{ facts(c) }}</p>
       <p v-if="c.seenBy.length" class="muted small">Seen by {{ and(c.seenBy) }}</p>
-      <p v-if="coming" class="small gold">Asked for by {{ c.asked!.by }}</p>
-      <p v-else-if="!c.onDisk"><span class="tag">not downloaded yet</span></p>
+      <p v-if="c.asked && coming" class="small gold">Asked for by {{ c.asked.by }}</p>
+      <p v-else-if="!c.onDisk"><span class="tag">{{ away(c) }}</span></p>
       <template v-if="group"><p v-if="c.yes.length" class="names">Yes: {{ and(c.yes) }}</p><p v-if="c.no.length" class="names no">No: {{ and(c.no) }}</p></template>
       <button class="plain small more" @click="openTitle(c.id)">About</button>
     </div>

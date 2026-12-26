@@ -25,6 +25,7 @@ const SHOW: Record<string, [string, (t: Title) => boolean]> = {
   rest: ['Not now', t => !!t.rest],
   airing: ['Still airing', t => t.airing],
   missing: ['Not downloaded', t => !t.onDisk],
+  coming: ['On its way', t => !!t.coming],
 }
 if (!SHOW[f.value.show]) f.value.show = 'all'   // a filter from before
 const down = (a: number | string | null, b: number | string | null) => a === b ? 0 : (a ?? '') < (b ?? '') ? 1 : -1
