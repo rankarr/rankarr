@@ -84,6 +84,14 @@ onUnmounted(() => { removeEventListener('keydown', key); document.body.style.ove
         <p class="small">{{ askText(asking) }}</p>
         <div class="row"><button class="yes" :aria-pressed="t.stop === 'now'" :disabled="busy" @click="answer('right')">{{ askWays(asking).right }}</button><button class="yes" :aria-pressed="t.stop === 'wait'" :disabled="busy" @click="answer('up')">{{ askWays(asking).up }}</button><button v-if="t.back" class="no" :disabled="busy" @click="answer('left')">{{ askWays(asking).left }}</button></div>
       </div>
+      <div v-if="t.going" class="hint stack">
+        <p v-if="t.going.from" class="small"><strong>On the Going list.</strong> {{ t.going.why.join('. ') }}. It could go from {{ until(t.going.from) }}. For now this is only a list: nothing is removed.</p>
+        <p v-else class="small">{{ t.shelf === 'done' ? 'You are done with it' : 'Somebody is done with it' }}, and it stays here. {{ t.going.why.join('. ') }}.</p>
+        <div v-if="t.going.from || t.mayGo || t.kept" class="row">
+          <button v-if="t.mayGo" :disabled="busy" @click="act('go', `${t.name} can go`)">Not for me, it can go</button>
+          <button class="yes" :aria-pressed="t.kept" :disabled="busy" @click="t.kept ? act('unkeep', `${t.name}: no longer kept`) : act('keep', `${t.name} stays`)">{{ t.kept ? '✓ Keep it here' : 'Keep it here' }}</button>
+        </div>
+      </div>
       <PlayDirect v-if="me?.mayPlay && t.onDisk" :t="t" />
       <PutForward v-if="t.kind === 'series'" :t="t" @changed="emit('changed')" />
       <button v-if="t.known && !t.seen && t.place !== 1" class="want" :aria-pressed="t.want" :disabled="busy" @click="want">{{ t.want ? '✓ I really want to watch this' : 'I really want to watch this' }}</button>

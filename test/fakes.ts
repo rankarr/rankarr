@@ -2,7 +2,7 @@
 import { createServer } from 'node:http'
 import { createDecipheriv, createECDH, createPublicKey, hkdfSync, randomBytes, verify, type ECDH } from 'node:crypto'
 
-export interface Made { type: 'Movie' | 'Series', name: string, tmdb: number, year: number, rating: number, genres: string[], episodes?: number, about?: string, lang?: string, tvdb?: number | null, airs?: { season?: number, last?: string, next?: string, status?: string },
+export interface Made { type: 'Movie' | 'Series', name: string, tmdb: number, year: number, rating: number, genres: string[], episodes?: number, about?: string, lang?: string, path?: string, tvdb?: number | null, airs?: { season?: number, last?: string, next?: string, status?: string },
   seasons?: (string | null)[][], releases?: { type: number, release_date: string }[] }   // seasons: each one's dates, as TheTVDB has them; without: two seasons, both over
 export interface Aired { id: number, name: string, tmdb?: number, day?: string, after?: number[] }   // in AniList; with a tmdb: in the community list
 export function fakes(made: Made[], notOnDisk: Made[], people: string[]) {
@@ -93,7 +93,7 @@ export function fakes(made: Made[], notOnDisk: Made[], people: string[]) {
       }
       if (q.get('IncludeItemTypes') === 'Episode') return send({ Items: eps().filter(e => !q.get('ParentId') || e.SeriesId === q.get('ParentId')).map(e => ({ ...e, UserData: data(u, e.Id) })) })
       if (q.get('IncludeItemTypes') === 'Movie') return send({ Items: items.filter(i => i.m.type === 'Movie').map(i => ({ Id: i.id, Type: 'Movie', UserData: data(u, i.id) })) })
-      return send({ Items: items.map(({ m, id }) => ({ Id: id, Type: m.type, Name: m.name, ProductionYear: m.year, CommunityRating: m.rating, Genres: m.genres, Overview: m.about, RunTimeTicks: 66e9, ProviderIds: { Tmdb: String(m.tmdb) }, DateCreated: '2026-12-01T00:00:00Z' })) })
+      return send({ Items: items.map(({ m, id }) => ({ Id: id, Type: m.type, Name: m.name, ProductionYear: m.year, CommunityRating: m.rating, Genres: m.genres, Overview: m.about, RunTimeTicks: 66e9, ProviderIds: { Tmdb: String(m.tmdb) }, Path: m.path ?? `/data/media/${m.type === 'Movie' ? 'movies' : 'tv'}/${m.name} (${m.year})`, DateCreated: '2026-12-01T00:00:00Z' })) })
     }
     return send({}, 404)   // posters too: the pages then draw their own
   })

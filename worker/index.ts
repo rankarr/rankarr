@@ -8,6 +8,7 @@ import { anilist, jellyfin, seerr } from './apps.ts'
 import { answer, dueSeasons, readSeason, tidy } from './find.ts'
 import { starNews, sync } from './sync.ts'
 import { doTasks } from './tasks.ts'
+import { keepList } from '../lib/going.ts'
 import { moveOn } from '../lib/lists.ts'
 import { notify } from './notify.ts'
 import { pushKeys, send, type Phone } from './push.ts'
@@ -105,6 +106,17 @@ async function aheadLoop() {
     } catch (e) { const m = e instanceof Error ? e.message : String(e); if (m !== aheadError) log(`ahead: ${m}`); aheadError = m; looked = Date.now() - often + Math.min(often, 120_000); await sleep(Math.min(often, 120_000)) }
   }
 }
+// The Going list (README "Done with it"): since when each title is on it. A list and nothing else.
+async function goingLoop() {
+  while (!stop) {
+    await sleep(60_000 / (E.SYNC_SECONDS ? 20 : 1))
+    try {
+      const { on, off } = keepList(db); const name = (id: number) => one(db, 'SELECT name FROM titles WHERE id = ?', id)?.name ?? id
+      for (const id of on) log(`going: ${name(id)} joins the list; nothing is removed`)
+      for (const id of off) log(`going: ${name(id)} is off the list`)
+    } catch (e) { log(`going: ${e instanceof Error ? e.message : e}`) }
+  }
+}
 async function notifyLoop() {
   while (!stop) {
     try { await notify(db, (p, m) => send(db, p, m, keys, subject), log) } catch (e) { log(`notifications: ${e instanceof Error ? e.message : e}`) }
@@ -128,4 +140,4 @@ createServer((req, res) => {
 }).listen(Number(E.PORT ?? 8080))
 for (const s of ['SIGTERM', 'SIGINT'] as const) process.on(s, () => { stop = true; db.close(); process.exit(0) })
 log(`started; writes: ${[...write].join(', ') || 'none (dry run)'}`)
-syncLoop(); starLoop(); taskLoop(); notifyLoop(); seasonLoop(); tvLoop(); aheadLoop()
+syncLoop(); starLoop(); taskLoop(); notifyLoop(); seasonLoop(); tvLoop(); aheadLoop(); goingLoop()

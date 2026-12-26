@@ -5,6 +5,9 @@ import { all, one, run, tx, LIVE, TV_USER, type DB } from '../lib/db.ts'
 import { caughtUp, finishedAiring, isSequel, newSeason } from '../lib/lists.ts'
 import { airingOf, isNewSeason, list, num, styleOf, text, tmdbPoster, type Jellyfin, type Json, type Seerr } from './apps.ts'
 
+// Where Sonarr and Radarr keep what is theirs. Anything else (the Anime archive, the media share) never goes through "Done with it".
+export const isOurs = (path: unknown) => typeof path === 'string' && /^\/data\/media\/[^/]+\/[^/]/.test(path) && !path.split('/').includes('..')
+
 interface Found { kind: 'film' | 'series', tmdb: number | null, tvdb: number | null, anidb: number | null, name: string,
   year: number | null, overview: string | null, genres: string[], rating: number | null, minutes: number | null, added: string | null }
 
@@ -72,16 +75,16 @@ export async function sync(db: DB, dir: string, jf: Jellyfin, sr: Seerr) {
   const before = new Set(all(db, 'SELECT id FROM titles WHERE on_disk = 1').map(t => t.id as number))
   const byItem = new Map<string, number>()
   tx(db, () => {
-    const have = new Map<number, string[]>()
+    const have = new Map<number, string[]>(); const outside = new Set<number>()
     for (const i of items) {
       const f = fromJellyfin(i)
       if (!f) continue
       const id = saveTitle(db, f)
       byItem.set(String(i.Id), id)
-      have.set(id, [...have.get(id) ?? [], String(i.Id)])
+      have.set(id, [...have.get(id) ?? [], String(i.Id)]); if (!isOurs(i.Path)) outside.add(id)
     }
-    run(db, 'UPDATE titles SET on_disk = 0, jellyfin = NULL WHERE on_disk = 1')
-    for (const [id, own] of have) run(db, 'UPDATE titles SET on_disk = 1, jellyfin = ? WHERE id = ?', own.join(), id)
+    run(db, 'UPDATE titles SET on_disk = 0, jellyfin = NULL, ours = NULL WHERE on_disk = 1')
+    for (const [id, own] of have) run(db, 'UPDATE titles SET on_disk = 1, jellyfin = ?, ours = ? WHERE id = ?', own.join(), Number(!outside.has(id)), id)
     run(db, 'UPDATE coming SET got = ? WHERE got IS NULL AND season = 0 AND title IN (SELECT id FROM titles WHERE on_disk = 1)', began)
   })
 

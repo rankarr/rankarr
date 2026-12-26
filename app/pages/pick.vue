@@ -94,6 +94,7 @@ watch(kind, () => { all.value = null; rewatch.value = []; part.value = ''; load(
           <button class="plain" :disabled="busy" @click="turnBack('undo', reload)">Undo</button>
           <button v-if="me!.redo" class="plain" :disabled="busy" @click="turnBack('redo', reload)">Redo</button>
         </div>
+        <LetGo @changed="reload" />
         <section v-for="c in reviews" :key="c.id" class="panel review">
           <PosterImg :c="c" open />
           <div class="stack">
@@ -125,7 +126,8 @@ watch(kind, () => { all.value = null; rewatch.value = []; part.value = ''; load(
           </div>
         </details>
       </template>
-      <header v-else><h1>Nothing to rank yet</h1><p class="muted">Choose some favourite {{ kind === 'film' ? 'films' : 'series' }} first. <NuxtLink to="/swipe">Swipe</NuxtLink></p></header>
+      <template v-else><header><h1>Nothing to rank yet</h1><p class="muted">Choose some favourite {{ kind === 'film' ? 'films' : 'series' }} first. <NuxtLink to="/swipe">Swipe</NuxtLink></p></header>
+        <LetGo @changed="reload" /></template>
       <section v-if="again" class="panel review again" aria-label="Fancy a rewatch?">
         <PosterImg :c="again.card" open />
         <div class="stack">

@@ -22,7 +22,7 @@ export function jellyfin(base: string, key: string) {
   return {
     async users() { return list(await get('/Users')).map(u => ({ id: String(u.Id), name: String(u.Name) })) },
     async titles() {
-      return list((await get('/Items?Recursive=true&IncludeItemTypes=Movie,Series&Fields=ProviderIds,Genres,Overview,DateCreated&EnableUserData=false'))?.Items)
+      return list((await get('/Items?Recursive=true&IncludeItemTypes=Movie,Series&Fields=ProviderIds,Genres,Overview,DateCreated,Path&EnableUserData=false'))?.Items)
     },
     async watched(user: string, type: 'Movie' | 'Episode') {
       return list((await get(`/Items?userId=${user}&Recursive=true&IncludeItemTypes=${type}&IsMissing=false&EnableUserData=true&EnableImages=false`))?.Items)

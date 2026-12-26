@@ -1,6 +1,7 @@
 // The rules of Up Next (README "Decisions"), on the database: decks, picks, film votes, the series queue.
-import { all, one, run, tx, LIVE, PARTS, SEASONS, STYLES, type DB, type Part, type Season, type Style } from './db.ts'
+import { all, one, run, tx, LIVE, MAINS, PARTS, SEASONS, SEEN, STYLES, type DB, type Part, type Season, type Style } from './db.ts'
 import { fight, type Ballot } from './fight.ts'
+import { goingOf } from './going.ts'
 import { bridge, pairKey, rank, scores, type Fact, type Ranking } from './rank.ts'
 
 export type Kind = 'film' | 'series'
@@ -84,16 +85,12 @@ const fits = (style: string | null, takes: Style[]) => style === null || takes.i
 
 // ---------------------------------------------------------------- stars and seen
 const starred = (db: DB, who: string, id: number) => !!one(db, 'SELECT 1 FROM stars WHERE person = ? AND title = ?', who, id)
-// All of it, and no new season since that they are carrying on with.
-const SEEN = `(EXISTS (SELECT 1 FROM returns b WHERE b.person = s.person AND b.title = s.title)
-  OR (s.watched >= s.total AND s.total > 0 AND NOT EXISTS (SELECT 1 FROM sequels q WHERE q.person = s.person AND q.title = s.title)))`
-
 function task(db: DB, kind: string, who: string, id: number, ref: number | null = null) {
   return Number(run(db, 'INSERT INTO tasks (kind, person, title, ref, at) VALUES (?, ?, ?, ?, ?)', kind, who, id, ref, Date.now()).lastInsertRowid)
 }
 function setStar(db: DB, who: string, id: number, on: boolean, ops?: Op[]) {
   if (starred(db, who, id) === on) return
-  if (!on) setWant(db, who, id, null, ops)
+  if (!on) setWant(db, who, id, null, ops); else if (letOf(db, who, id)?.answer === 'go') setLet(db, who, id, null, ops)
   if (on) run(db, 'INSERT INTO stars VALUES (?, ?, ?)', who, id, Date.now())
   else run(db, 'DELETE FROM stars WHERE person = ? AND title = ?', who, id)
   task(db, on ? 'star' : 'unstar', who, id)
@@ -108,9 +105,20 @@ function setWant(db: DB, who: string, id: number, at: number | null, ops?: Op[])
 }
 function setDeck(db: DB, who: string, id: number, choice: string | null, ops?: Op[]) {
   const was = one(db, 'SELECT choice FROM deck WHERE person = ? AND title = ?', who, id)?.choice ?? null
+  if (choice === 'done' && letOf(db, who, id)) setLet(db, who, id, null, ops)   // done with it after all: no longer "Keep it here"
   if (choice) run(db, 'INSERT OR REPLACE INTO deck VALUES (?, ?, ?, ?)', who, id, choice, Date.now())
   else run(db, 'DELETE FROM deck WHERE person = ? AND title = ?', who, id)
   ops?.push({ t: 'deck', title: id, choice: was })
+}
+// "It can go" and "Keep it here" (README "Done with it").
+type Let = { answer: 'go' | 'keep', at: number }
+const letOf = (db: DB, who: string, id: number) => one<Let>(db, 'SELECT answer, at FROM lets WHERE person = ? AND title = ?', who, id)
+function setLet(db: DB, who: string, id: number, to: Let | null, ops?: Op[]) {
+  const was = letOf(db, who, id) ?? null
+  if (!was && !to) return
+  if (to) run(db, 'INSERT OR REPLACE INTO lets VALUES (?, ?, ?, ?)', who, id, to.answer, to.at)
+  else run(db, 'DELETE FROM lets WHERE person = ? AND title = ?', who, id)
+  ops?.push({ t: 'let', title: id, was: was && { ...was } })
 }
 const choiceOf = (db: DB, who: string, id: number) => one(db, 'SELECT choice FROM deck WHERE person = ? AND title = ?', who, id)?.choice as string | undefined
 function markSeen(db: DB, who: string, id: number, ops?: Op[]) {
@@ -623,7 +631,7 @@ export function comingOf(db: DB, id: number, now = Date.now()): Coming | null {
 const notFound = (db: DB) => new Set(ids(all(db, 'SELECT DISTINCT c.title AS id FROM coming c JOIN titles t ON t.id = c.title WHERE t.kind = \'film\' AND t.on_disk = 0 AND c.got IS NULL AND c.loading = 0 AND c.at < ?', Date.now() - FOUND_DAYS * DAY)))
 
 // ---------------------------------------------------------------- one title by hand, from Browse or a vote
-export const ACTS = ['star', 'unstar', 'want', 'unwant', 'rank', 'seen', 'unseen', 'rewatch', 'done', 'shelf', 'rate', 'rest', 'wake', 'hate', 'unhate', 'hate-no'] as const
+export const ACTS = ['star', 'unstar', 'want', 'unwant', 'rank', 'seen', 'unseen', 'rewatch', 'done', 'shelf', 'rate', 'rest', 'wake', 'hate', 'unhate', 'hate-no', 'go', 'keep', 'unkeep'] as const
 export const MONTHS = [1, 3, 6, 12]   // "Not now": this long the first time, the second...
 export function act(db: DB, who: string, id: number, what: typeof ACTS[number], score?: unknown, months?: unknown): number | null {
   return tx(db, () => {
@@ -645,7 +653,14 @@ export function act(db: DB, who: string, id: number, what: typeof ACTS[number], 
     else if (what === 'wake') { /* done above */ }
     else if (what === 'hate') { if (hasSeen) throw new Refused('You have seen that one.', 409); setHate(db, who, id, ops) }
     else if (what === 'hate-no') setNoHate(db, who, id, true, ops)
-    else if (what === 'unhate') { if (choice === 'hate') setDeck(db, who, id, null, ops) }
+    else if (what === 'keep') { if (!t.on_disk) throw new Refused('That is not here any more.', 409); setLet(db, who, id, { answer: 'keep', at: Date.now() }, ops) }
+    else if (what === 'unkeep') { if (letOf(db, who, id)?.answer === 'keep') setLet(db, who, id, null, ops) }
+    else if (what === 'go') {   // for something they haven't seen; what they have seen has "Done with it"
+      if (!MAINS.includes(who)) throw new Refused('That is not yours to say.', 403)
+      if (hasSeen) throw new Refused('You have seen that one: say "Done with it".', 409)
+      run(db, 'DELETE FROM proposals WHERE person = ? AND title = ?', who, id)
+      setRest(db, who, id, null, ops); setStar(db, who, id, false, ops); setDeck(db, who, id, 'leave', ops); setLet(db, who, id, { answer: 'go', at: Date.now() }, ops)
+    } else if (what === 'unhate') { if (choice === 'hate') setDeck(db, who, id, null, ops) }
     else if (what === 'rest') {
       if (months !== undefined && !MONTHS.includes(months as number)) throw new Refused('Choose how long.')
       if (!hasSeen && !starred(db, who, id)) throw new Refused('That is not one of your favourites.', 409)
@@ -709,6 +724,7 @@ export function library(db: DB, who: string, also: number[] = []) {
   const sequels = mine<number>('SELECT title, had v FROM sequels WHERE person = ?')
   const back = new Set(all(db, 'SELECT title FROM returns WHERE person = ? AND done = 0', who).map(r => r.title as number)); const stops = mine<'now' | 'wait'>('SELECT k.title, k.answer v FROM stops k JOIN titles t ON t.id = k.title WHERE k.person = ? AND k.aired IS t.aired')
   const rests = mine<number>(`SELECT title, until v FROM rests WHERE person = ? AND until > ${Date.now()}`)
+  const lets = mine<'go' | 'keep'>('SELECT title, answer v FROM lets WHERE person = ?'); const going = goingOf(db)
   const known = new Set(factsOf(db, who).flat())
   const place = new Map<number, number>(); const backlog = new Set<number>(); const wants = wantedOf(db, who)
   const open = new Set((['film', 'series'] as const).flatMap(k => deckOf(db, who, 'new', k)))
@@ -732,6 +748,8 @@ export function library(db: DB, who: string, also: number[] = []) {
       sequel: sequels.has(t.id) ? (t.on_disk && (t.episodes ?? 0) > sequels.get(t.id)! ? 'here' : 'out') as 'here' | 'out' : null,   // a new season: on disk or not yet
       canUnsee: last.get(t.id) === 'seen',      // marked in Up Next, so it can be taken back here
       shelf: (c === 'rewatch' || c === 'done' ? c : null) as 'rewatch' | 'done' | null, rewatch: people(rewatch.get(t.id)), score: score.get(t.id) ?? null, rest: rests.get(t.id) ?? null,
+      // done with it: null while neither of the main users is; mayGo: this person is asked whether it can go
+      going: going.has(t.id) ? { from: going.get(t.id)!.from, why: going.get(t.id)!.why } : null, mayGo: going.get(t.id)?.ask.includes(who) ?? false, kept: lets.get(t.id) === 'keep',
       known: !!t.live, asked: requests.has(t.id) && !t.on_disk ? asked(db, t.id) : null, coming: coming.has(t.id) ? comingOf(db, t.id) : null,
       ranked: known.has(t.id), want: wants.includes(t.id), place: place.get(t.id) ?? null, backlog: backlog.has(t.id),
       // who you'd watch it with that hasn't seen it: seen by you, it is your recommendation to them
@@ -771,6 +789,7 @@ type Op =
   | { t: 'rest', title: number, was: { until: number, times: number } | null }
   | { t: 'noes', title: number, count: number | null }
   | { t: 'review', title: number }
+  | { t: 'let', title: number, was: Let | null }
 
 function saveUndo(db: DB, who: string, label: string, ops: Op[]) {
   run(db, 'DELETE FROM redo WHERE person = ?', who)   // something new was done
@@ -800,6 +819,7 @@ function putBack(db: DB, who: string, ops: Op[]): Op[] {
       if (o.state === null) run(db, 'DELETE FROM shortlist WHERE person = ? AND title = ?', who, o.title)
       else run(db, 'INSERT OR REPLACE INTO shortlist VALUES (?, ?, ?, ?)', who, o.title, o.state, o.at)
     } else if (o.t === 'rest') setRest(db, who, o.title, o.was ?? null, back)
+    else if (o.t === 'let') setLet(db, who, o.title, o.was, back)
     else if (o.t === 'want') setWant(db, who, o.title, o.at, back)
     else if (o.t === 'pass') setPass(db, who, o.title, o.at, back)
     else if (o.t === 'no hate') setNoHate(db, who, o.title, o.on, back)

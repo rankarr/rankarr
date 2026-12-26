@@ -1,0 +1,72 @@
+// "Done with it" (README): what could go from the disk because both main users are done with it, and why the rest stays.
+// Only a list: nothing in Up Next can remove a file, or asks Sonarr or Radarr to.
+import { all, run, tx, MAINS, SEEN, type DB } from './db.ts'
+
+const DAY = 86_400_000
+export const GOING_DAYS = 3          // on the list for at least this long before anything may happen to it
+const BUSY_DAYS = 90                 // somebody partway through who watched some of it in this time is still watching it
+export interface Going {
+  from: number | null                // on the list: the first day it could go; null: it stays
+  why: string[]                      // why it stays, or on the list: who said what
+  ask: string[]                      // main users who haven't seen it, once the other is done and nothing else keeps it: can it go?
+}
+const and = (n: string[]) => n.length < 2 ? n.join('') : `${n.slice(0, -1).join(', ')} and ${n.at(-1)}`
+const has = (n: string[]) => n.length > 1 ? "haven't" : "hasn't"
+
+// Every title on disk that at least one main user is done with.
+export function goingOf(db: DB, now = Date.now()): Map<number, Going> {
+  const people = all<{ id: string, name: string }>(db, 'SELECT id, name FROM people ORDER BY sort')
+  const by = (sql: string, ...args: any[]) => { const m = new Map<number, Set<string>>(); for (const r of all(db, sql, ...args)) m.set(r.title, (m.get(r.title) ?? new Set()).add(r.person)); return m }
+  const seen = by(`SELECT title, person FROM seen s WHERE ${SEEN}`)
+  const done = by("SELECT title, person FROM deck WHERE choice = 'done'"); const go = by("SELECT title, person FROM lets WHERE answer = 'go'")
+  const keep = by("SELECT title, person FROM lets WHERE answer = 'keep'"); const stars = by('SELECT title, person FROM stars')
+  const hate = by("SELECT title, person FROM deck WHERE choice = 'hate'"); const rewatch = by("SELECT title, person FROM deck WHERE choice = 'rewatch'")
+  const rest = by('SELECT title, person FROM rests WHERE until > ?', now); const asked = by('SELECT title, person FROM returns WHERE done = 0')
+  const begun = by('SELECT title, person FROM seen WHERE watched > 0 AND at > ?', now - BUSY_DAYS * DAY)
+  // A group has it: in a queue, started from Browse, put forward, in a final or chosen for tonight.
+  const lists = new Map<number, string[]>()
+  for (const r of all(db, `SELECT x.title, l.name FROM (SELECT title, list FROM queue UNION SELECT title, list FROM direct UNION SELECT title, list FROM proposals
+    UNION SELECT title, list FROM finalists UNION SELECT title, list FROM tonight WHERE at > ?) x JOIN lists l ON l.id = x.list ORDER BY l.sort`, now - DAY)) lists.set(r.title, [...lists.get(r.title) ?? [], r.name])
+  const on = new Set(all(db, "SELECT title FROM plays WHERE state IN ('starting', 'on')").map(r => r.title as number))
+  const coming = new Set(all(db, 'SELECT title FROM coming WHERE got IS NULL').map(r => r.title as number)); const since = new Map(all(db, 'SELECT title, at FROM going').map(r => [r.title as number, r.at as number]))
+  const out = new Map<number, Going>()
+  for (const t of all<{ id: number, ours: number | null, airing: number | null }>(db, 'SELECT id, ours, airing FROM titles WHERE on_disk = 1')) {
+    const is = (m: Map<number, Set<string>>, p: string) => m.get(t.id)?.has(p) ?? false
+    const said = (p: string) => !is(keep, p) && (is(seen, p) ? is(done, p) : is(go, p))
+    if (!MAINS.some(said)) continue
+    const names = (f: (p: string) => boolean) => people.filter(p => f(p.id)).map(p => p.name)
+    const line = (n: string[], s: (n: string[]) => string) => n.length ? [s(n)] : []
+    const holds = [
+      ...line(names(p => is(keep, p)), n => `${and(n)} asked to keep it`),
+      ...line(names(p => is(stars, p) && !is(seen, p)), n => `A favourite of ${and(n)}, who ${has(n)} seen it`),
+      ...line(names(p => is(hate, p) && !is(seen, p)), n => `A hate watch of ${and(n)}`),
+      ...line(names(p => is(rewatch, p)), n => `${and(n)} would rewatch it`),
+      ...line(names(p => is(rest, p)), n => `${and(n)} said "Not now", so it may come back`),
+      ...line(names(p => is(asked, p)), n => `${and(n)} ${has(n)} said yet whether to carry on with the new season`),
+      ...line(names(p => is(begun, p) && !is(seen, p) && !is(stars, p) && !is(go, p)), n => `${and(n)} ${n.length > 1 ? 'are' : 'is'} partway through it`),
+      ...line([...new Set(lists.get(t.id))], n => `In the plans of ${and(n)}`),
+      ...on.has(t.id) ? ['It is on the TV now'] : [], ...coming.has(t.id) ? ['More of it is on its way'] : [], ...t.airing === 1 ? ['It is still airing'] : [],
+      ...t.ours === 1 ? [] : [t.ours === 0 ? "Sonarr and Radarr don't look after it" : 'Up Next has yet to look where it is'],
+    ]
+    const open = MAINS.filter(p => !said(p) && !is(keep, p)); const name = (p: string) => people.find(x => x.id === p)?.name ?? p
+    const waits = open.map(p => is(seen, p) ? `${name(p)} hasn't said "Done with it"` : `${name(p)} hasn't seen it`)
+    const goes = !holds.length && !open.length
+    out.set(t.id, { from: goes ? (since.get(t.id) ?? now) + GOING_DAYS * DAY : null, ask: holds.length ? [] : open.filter(p => !is(seen, p)),
+      why: goes ? MAINS.map(p => is(seen, p) ? `${name(p)} is done with it` : `${name(p)} hasn't seen it and said it can go`) : [...holds, ...waits] })
+  }
+  return out
+}
+// The titles that wait for this person's "it can go".
+export const toLetGo = (db: DB, who: string) => MAINS.includes(who) ? [...goingOf(db)].filter(([, g]) => g.ask.includes(who)).map(([id]) => id) : []
+
+// The worker: since when each title is on the list. Off it, even for a moment, and the days start again.
+export function keepList(db: DB, now = Date.now()): { on: number[], off: number[] } {
+  return tx(db, () => {
+    const goes = new Set([...goingOf(db, now)].filter(([, g]) => g.from !== null).map(([id]) => id))
+    const was = new Set(all(db, 'SELECT title FROM going').map(r => r.title as number))
+    const on = [...goes].filter(id => !was.has(id)); const off = [...was].filter(id => !goes.has(id))
+    for (const id of on) run(db, 'INSERT INTO going VALUES (?, ?)', id, now)
+    for (const id of off) run(db, 'DELETE FROM going WHERE title = ?', id)
+    return { on, off }
+  })
+}

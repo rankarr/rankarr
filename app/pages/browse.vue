@@ -23,6 +23,8 @@ const SHOW: Record<string, [string, (t: Title) => boolean]> = {
   fancy: ['Fancy a rewatch?', t => t.seen && !t.shelf && !t.rest],
   rewatch: ['Rewatch someday', t => t.shelf === 'rewatch'],
   rest: ['Not now', t => !!t.rest],
+  done: ['Done with it', t => t.shelf === 'done'],
+  going: ['Going', t => !!t.going?.from],
   airing: ['Still airing', t => t.airing],
   missing: ['Not downloaded', t => !t.onDisk],
   coming: ['On its way', t => !!t.coming],
@@ -101,11 +103,12 @@ const mark = (t: Title) => [t.star && 'favourite', t.hate && 'hate watch', t.pla
     </div>
     <template v-if="all">
       <p v-if="found.length || !only" class="muted small" role="status">{{ found.length }} {{ f.kind === 'film' ? (found.length === 1 ? 'film' : 'films') : 'series' }}</p>
+      <p v-if="f.show === 'going'" class="muted small">Casey and Connie are both done with these. For now this is only a list: nothing is removed. Open one to keep it.</p>
       <ul class="grid">
         <li v-for="t in found.slice(0, some)" :key="t.id">
           <button :aria-label="[t.name, mark(t)].filter(Boolean).join(', ')" @click="openTitle(t.id)">
             <PosterImg :c="t" :class="{ away: !t.onDisk }" />
-            <span class="name">{{ t.name }}</span>
+            <span class="name">{{ t.name }}</span><span v-if="t.going && ['done', 'going'].includes(f.show)" class="muted small">{{ t.going.from ? `Could go from ${until(t.going.from)}` : `Stays: ${t.going.why.join('. ')}` }}</span>
           </button>
         </li>
       </ul>

@@ -1,4 +1,5 @@
 import { all, one, run } from '../../lib/db.ts'
+import { toLetGo } from '../../lib/going.ts'
 import { ownedBy } from '../../lib/people.ts'
 import { pushKey } from '../../lib/phones.ts'
 import { canRedo, isSettled, lateOnes, listsOf, mayRequest, person, questions, rankings, reviewsOf } from '../../lib/lists.ts'
@@ -8,7 +9,7 @@ export default route(({ db, who, event }) => {
   const waiting = (kind: 'film' | 'series') => rankings(db, who, kind).some(f => f.r.ask && !isSettled(f.r))
   return {
     ...person(db, who)!, lists: listsOf(db, who), owns: ownedBy(db, who).groups.length > 0,
-    reviews: reviewsOf(db, who).length, redo: canRedo(db, who),
+    reviews: reviewsOf(db, who).length + toLetGo(db, who).length, redo: canRedo(db, who),
     pick: { film: waiting('film'), series: waiting('series') },
     failed: all(db, `SELECT k.id, k.kind, t.name FROM tasks k JOIN titles t ON t.id = k.title WHERE k.person = ? AND k.state = 'failed' AND k.finished > ?`, who, Date.now() - 86_400_000),
     late: lateOnes(db, who).length > 0, asks: questions(db, who).length > 0, mayRequest: mayRequest(db, who), mayPlay: person(db, who)!.direct === 1,

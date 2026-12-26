@@ -57,7 +57,7 @@ export async function search(db: DB, dir: string, sr: Seerr, q: string, page: nu
 // What a search found and nobody wanted goes again after two weeks, with its poster. The newest number stays, so that none is used twice.
 export function tidy(db: DB, dir: string, now = Date.now()) {
   const old = all(db, `SELECT t.id FROM titles t WHERE t.found < ? AND NOT ${LIVE} AND t.id < (SELECT MAX(id) FROM titles)
-    ${['season_titles', 'deck', 'passes', 'tasks', 'ratings', 'history', 'coming'].map(x => `AND NOT EXISTS (SELECT 1 FROM ${x} y WHERE y.title = t.id)`).join(' ')}`, now - 14 * DAY).map(t => t.id as number)
+    ${['season_titles', 'deck', 'passes', 'tasks', 'ratings', 'history', 'coming', 'lets'].map(x => `AND NOT EXISTS (SELECT 1 FROM ${x} y WHERE y.title = t.id)`).join(' ')}`, now - 14 * DAY).map(t => t.id as number)
   for (const id of old) { run(db, 'DELETE FROM titles WHERE id = ?', id); rmSync(poster(dir, id), { force: true }) }
   return old.length
 }

@@ -67,6 +67,7 @@ CREATE TABLE IF NOT EXISTS titles (
   airing INTEGER,                 -- anime series only: 1 while episodes still come out; empty until the worker has asked Seerr
   air_next TEXT, air_at INTEGER,  -- the date of the next episode, if one is known; when Seerr was last asked
   season INTEGER, aired TEXT,     -- series: the newest season with an episode out, and the date of the last one, as TMDB counts
+  ours INTEGER,                   -- on disk: 1 when all of it is under /data/media, Sonarr's and Radarr's folders (README "Done with it")
   found INTEGER                   -- when a search or a season's list brought it here; it isn't part of Up Next until somebody wants it (LIVE)
 );
 CREATE UNIQUE INDEX IF NOT EXISTS titles_tmdb ON titles(kind, tmdb) WHERE tmdb IS NOT NULL;
@@ -184,6 +185,10 @@ CREATE TABLE IF NOT EXISTS coming (  -- asked for in Seerr by Up Next: ahead of 
   at INTEGER NOT NULL, got INTEGER,                  -- got: it has been here. Never asked for twice by itself, unless it had been
   PRIMARY KEY (title, season)
 );
+CREATE TABLE IF NOT EXISTS lets (  -- "Done with it" (README): go: "Not for me, it can go", from somebody who hasn't seen it; keep: "Keep it here", from anybody
+  person TEXT NOT NULL, title INTEGER NOT NULL, answer TEXT NOT NULL CHECK (answer IN ('go', 'keep')), at INTEGER NOT NULL, PRIMARY KEY (person, title)
+);
+CREATE TABLE IF NOT EXISTS going (title INTEGER PRIMARY KEY, at INTEGER NOT NULL);   -- on the Going list, and since when; the worker keeps it
 CREATE TABLE IF NOT EXISTS plays (  -- every video that began on the TV (README "Who is watching")
   id INTEGER PRIMARY KEY, item TEXT NOT NULL,   -- Jellyfin's id of the film or episode
   title INTEGER NOT NULL, name TEXT NOT NULL,   -- 0: Up Next doesn't know it; 'S1 E4', empty for a film
@@ -235,6 +240,10 @@ export const GROUPS: Record<string, [string, string[]]> = {   // first start onl
 // What Up Next is about: everything on disk, and what somebody wants or has watched. The rest was only found (a search, a season's list).
 export const LIVE = `(t.found IS NULL OR t.on_disk = 1 OR EXISTS (SELECT 1 FROM stars l WHERE l.title = t.id) OR EXISTS (SELECT 1 FROM seen l WHERE l.title = t.id)
   OR EXISTS (SELECT 1 FROM deck l WHERE l.title = t.id AND l.choice = 'hate') OR EXISTS (SELECT 1 FROM proposals l WHERE l.title = t.id) OR EXISTS (SELECT 1 FROM queue l WHERE l.title = t.id))`
+// All of it, and no new season since that they are carrying on with. (s: the row in `seen`)
+export const SEEN = `(EXISTS (SELECT 1 FROM returns b WHERE b.person = s.person AND b.title = s.title)
+  OR (s.watched >= s.total AND s.total > 0 AND NOT EXISTS (SELECT 1 FROM sequels q WHERE q.person = s.person AND q.title = s.title)))`
+export const MAINS = ['casey', 'connie']   // the main users: a title can go once each of them is done with it (README "Done with it")
 export const SEASONS = ['winter', 'spring', 'summer', 'autumn'] as const
 export type Season = typeof SEASONS[number]
 export const STYLES = ['anime', 'asian', 'western'] as const
@@ -268,6 +277,7 @@ export function open(dir: string, ownerEmail?: string): DB {
       db.exec('ALTER TABLE titles ADD COLUMN airing INTEGER; ALTER TABLE titles ADD COLUMN air_next TEXT; ALTER TABLE titles ADD COLUMN air_at INTEGER')
     if (!db.prepare("SELECT 1 FROM pragma_table_info('titles') WHERE name = 'season'").get()) db.exec('ALTER TABLE titles ADD COLUMN season INTEGER; ALTER TABLE titles ADD COLUMN aired TEXT')
     if (!db.prepare("SELECT 1 FROM pragma_table_info('titles') WHERE name = 'found'").get()) db.exec('ALTER TABLE titles ADD COLUMN found INTEGER')
+    if (!db.prepare("SELECT 1 FROM pragma_table_info('titles') WHERE name = 'ours'").get()) db.exec('ALTER TABLE titles ADD COLUMN ours INTEGER')
     if (!db.prepare("SELECT 1 FROM pragma_table_info('rests') WHERE name = 'times'").get()) db.exec('ALTER TABLE rests ADD COLUMN times INTEGER NOT NULL DEFAULT 1')
     if (!db.prepare("SELECT 1 FROM meta WHERE key = 'takes'").get()) {
       for (const [list, styles] of TAKES) for (const s of styles) db.prepare("INSERT INTO takes VALUES (?, 'series', ?)").run(list, s)
