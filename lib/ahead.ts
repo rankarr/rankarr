@@ -1,7 +1,7 @@
 // What Up Next would like to have here before anybody wants to watch it (README "Requests"). Only wishes: the worker looks at Seerr,
 // and asks. Nothing here takes anything back: a favourite less, or a place lower, leaves a request and its files alone.
 import { all, type DB } from './db.ts'
-import { airing, held, isSequel, listsOf, membersOf, rankings, TOP, type Kind } from './lists.ts'
+import { airing, held, isSequel, listsOf, membersOf, provenOf, rankings, TOP, type Kind } from './lists.ts'
 
 export interface Wish { title: number, why: 'voted' | 'started' | 'tonight' | 'favourite', who: string, place: number, whole: boolean, sequel: boolean }   // who: a person, or the list
 
@@ -20,7 +20,7 @@ export function decided(db: DB, now = Date.now()): Wish[] {
 // "Watch now") isn't in it. More than five: the worker passes over what can't be had yet.
 export function inTurns(db: DB, who: string, kind: Kind): Wish[] {
   const wait = held(db, who)
-  const parts = rankings(db, who, kind).map(p => p.r.order.slice(0, p.r.settled).filter(id => !airing(db, id) && !wait.has(id)))
+  const parts = rankings(db, who, kind).map(p => provenOf(db, who, p.r).filter(id => !airing(db, id) && !wait.has(id)))
   return Array.from({ length: Math.max(0, ...parts.map(p => p.length)) }, (_, i) => parts.flatMap(p => p[i] ?? []).map(title => ({ title, i }))).flat()
     .map(({ title, i }) => ({ title, why: 'favourite', who, place: i + 1, whole: false, sequel: isSequel(db, who, title) }))
 }

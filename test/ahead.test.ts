@@ -46,6 +46,12 @@ test('a place that is only a guess is no reason to download', async (t) => {
   const w = await world(t, [film('A', 11), film('B', 12), film('C', 13)]); w.star('casey', 11, 12, 13); await w.read()
   await w.night(); assert.deepEqual(w.asked(), []); w.order('casey', 12, 11); w.order('casey', 12, 13); await w.night(); assert.deepEqual(w.asked(), ['seerr-admin 12'])
 })
+test('new favourites nobody has picked for yet put no proven place in doubt; "I really want to watch this" comes first', async (t) => {
+  const w = await world(t, [1, 2, 3, 4, 5].map(n => film(`F${n}`, 10 + n))); w.star('casey', 11, 12, 13, 14, 15); await w.read(); w.order('casey', 12, 11)
+  assert.equal(L.rankingOf(w.db, 'casey', 'film').settled, 0)   // Pick still has to ask
+  const turns = () => inTurns(w.db, 'casey', 'film').map(x => one(w.db, 'SELECT name FROM titles WHERE id = ?', x.title)!.name)
+  assert.deepEqual(turns(), ['F2', 'F1']); L.act(w.db, 'casey', w.id(15), 'want'); assert.deepEqual(turns(), ['F5', 'F2', 'F1'])
+})
 test('kinds in turns', async (t) => {
   const w = await world(t, [film('En1', 11), film('En2', 12), film('An1', 13, { genres: ['Animation'] }), film('An2', 14, { genres: ['Animation'] }), film('As1', 15, { lang: 'ko' })])
   w.star('casey', 11, 12, 13, 14, 15); await w.read(); w.order('casey', 11, 12); w.order('casey', 13, 14)

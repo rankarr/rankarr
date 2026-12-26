@@ -300,6 +300,13 @@ function rankPool(db: DB, who: string, pool: number[], want = TOP): Ranking {
 export function rankingOf(db: DB, who: string, kind: Kind, only?: Style[]): Ranking {
   return rankPool(db, who, splits(db, who, kind, only).pool)
 }
+// The places somebody's picks have proven, for requests ahead of time. A favourite they never picked for or against doesn't put those in doubt:
+// one new one would, every time. "I really want to watch this" needs no picks.
+export function provenOf(db: DB, who: string, r: Ranking): number[] {
+  const wanted = wantedOf(db, who).filter(id => r.order.includes(id)); const fresh = new Set(r.unplaced)
+  const known = rank(r.order.filter(id => !fresh.has(id)), factsOf(db, who), SHORT)
+  return [...wanted, ...known.order.slice(0, known.settled).filter(id => !wanted.includes(id))]
+}
 export const isSettled = (r: Ranking) => r.settled >= Math.min(TOP, r.order.length)
 // What each favourite adds to a group's order. One in the backlog counts a little, so that something several people
 // starred still shows; one that had its turn and came last counts next to nothing.
