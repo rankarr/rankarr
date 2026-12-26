@@ -114,3 +114,12 @@ test('played on the TV without Up Next: said once, when it is over, to whoever c
   play('on'); await w.go(at(10)); assert.deepEqual(w.took(), []); run(w.db, "UPDATE plays SET state = 'done'")
   await w.go(at(11)); await w.go(at(12)); assert.deepEqual(w.took(), [['casey', 'T28 was played on the TV', '/']])
 })
+test('the disks are filling up: only the owner hears it, by day, once a week for as long as it lasts', async (t) => {
+  const w = await world(t); quiet(w.db, 'us', 'office', 'students'); w.phone('casey'); w.phone('connie')
+  const room = (free: number, now: number) => run(w.db, "INSERT OR REPLACE INTO meta VALUES ('space', ?)", JSON.stringify({ free, at: now }))
+  const said = async (now: number) => { await w.go(now); return w.p.sent.splice(0).filter(s => s.message.url === '/clean').map(s => [s.to, s.message.title, s.message.body]) }
+  room(5e12, at(10)); assert.deepEqual(await said(at(10)), []); room(2.84e12, at(3)); assert.deepEqual(await said(at(3)), [])
+  assert.deepEqual(await said(at(10)), [['casey', '2.8 TB left on the disks', 'Nothing is on the Going list. Mark what you are done with, to have something to pick from.']])
+  run(w.db, 'UPDATE titles SET ours = 1, bytes = 40000000000, airing = 0'); for (const id of [1, 2]) for (const p of ['casey', 'connie']) { L.act(w.db, p, id, 'seen'); L.act(w.db, p, id, 'done') }
+  room(2.8e12, at(10, 9)); assert.deepEqual(await said(at(10, 9)), []); room(2.8e12, at(10, 13)); assert.deepEqual((await said(at(10, 13))).map(x => x[2]), ['You and Connie are done with 2 titles, 80 GB together. Pick what can go.'])
+})

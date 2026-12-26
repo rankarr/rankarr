@@ -8,7 +8,7 @@ import { anilist, jellyfin, seerr } from './apps.ts'
 import { answer, dueSeasons, readSeason, tidy } from './find.ts'
 import { starNews, sync } from './sync.ts'
 import { doTasks } from './tasks.ts'
-import { keepList } from '../lib/going.ts'
+import { kept, measure, readSpace } from './going.ts'
 import { moveOn } from '../lib/lists.ts'
 import { notify } from './notify.ts'
 import { pushKeys, send, type Phone } from './push.ts'
@@ -106,15 +106,18 @@ async function aheadLoop() {
     } catch (e) { const m = e instanceof Error ? e.message : String(e); if (m !== aheadError) log(`ahead: ${m}`); aheadError = m; looked = Date.now() - often + Math.min(often, 120_000); await sleep(Math.min(often, 120_000)) }
   }
 }
-// The Going list (README "Done with it"): since when each title is on it. A list and nothing else.
+// "Done with it" (README): room on the disks every hour, sizes once a day. Nothing is removed.
 async function goingLoop() {
+  let room = 0; let sizes = 0; let wrong = ''; const quick = E.SYNC_SECONDS ? 20 : 1
   while (!stop) {
-    await sleep(60_000 / (E.SYNC_SECONDS ? 20 : 1))
+    await sleep(60_000 / quick)
+    if (!one(db, "SELECT 1 FROM meta WHERE key = 'synced'")) continue
     try {
-      const { on, off } = keepList(db); const name = (id: number) => one(db, 'SELECT name FROM titles WHERE id = ?', id)?.name ?? id
-      for (const id of on) log(`going: ${name(id)} joins the list; nothing is removed`)
-      for (const id of off) log(`going: ${name(id)} is off the list`)
-    } catch (e) { log(`going: ${e instanceof Error ? e.message : e}`) }
+      kept(db, log)
+      if (Date.now() - room > 3_600_000 / quick) { await readSpace(db, sr); room = Date.now() }
+      const again = Date.now() - sizes > 86_400_000; await measure(db, jf, again); if (again) sizes = Date.now()
+      wrong = ''
+    } catch (e) { const m = e instanceof Error ? e.message : String(e); if (m !== wrong) log(`clean up: ${m}`); wrong = m }
   }
 }
 async function notifyLoop() {

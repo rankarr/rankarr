@@ -38,7 +38,7 @@ const waiting = computed(() => me.value ? me.value.reviews + Number(me.value.pic
       <NuxtLink to="/"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11h16v9H4zM8 11l2-7h7l-1 7M8 15h8" /></svg>Vote</NuxtLink>
       <NuxtLink to="/pick"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 14h4v6H4zM10 4h4v16h-4zM16 10h4v10h-4z" /></svg>Pick<i v-if="waiting" aria-label="picks waiting" /></NuxtLink>
       <NuxtLink to="/swipe"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4h11v15H8zM5 7v14h10" /></svg>Swipe<i v-if="me.late || me.asks" :aria-label="me.asks ? 'a show to decide on' : 'new anime in a season'" /></NuxtLink>
-      <NuxtLink to="/browse"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6" /><path d="M15 15l5 5" /></svg>Browse</NuxtLink>
+      <NuxtLink to="/browse"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6" /><path d="M15 15l5 5" /></svg>Browse<i v-if="me.low" aria-label="the disks are filling up" /></NuxtLink>
       <NuxtLink v-if="me.owns" to="/settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9M15 4v6M9 14v6" /></svg>Settings</NuxtLink>
     </nav>
   </template>

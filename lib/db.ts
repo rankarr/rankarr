@@ -68,6 +68,7 @@ CREATE TABLE IF NOT EXISTS titles (
   air_next TEXT, air_at INTEGER,  -- the date of the next episode, if one is known; when Seerr was last asked
   season INTEGER, aired TEXT,     -- series: the newest season with an episode out, and the date of the last one, as TMDB counts
   ours INTEGER,                   -- on disk: 1 when all of it is under /data/media, Sonarr's and Radarr's folders (README "Done with it")
+  bytes INTEGER,                  -- how big it is on disk; only for what is on the Going list
   found INTEGER                   -- when a search or a season's list brought it here; it isn't part of Up Next until somebody wants it (LIVE)
 );
 CREATE UNIQUE INDEX IF NOT EXISTS titles_tmdb ON titles(kind, tmdb) WHERE tmdb IS NOT NULL;
@@ -188,7 +189,8 @@ CREATE TABLE IF NOT EXISTS coming (  -- asked for in Seerr by Up Next: ahead of 
 CREATE TABLE IF NOT EXISTS lets (  -- "Done with it" (README): go: "Not for me, it can go", from somebody who hasn't seen it; keep: "Keep it here", from anybody
   person TEXT NOT NULL, title INTEGER NOT NULL, answer TEXT NOT NULL CHECK (answer IN ('go', 'keep')), at INTEGER NOT NULL, PRIMARY KEY (person, title)
 );
-CREATE TABLE IF NOT EXISTS going (title INTEGER PRIMARY KEY, at INTEGER NOT NULL);   -- on the Going list, and since when; the worker keeps it
+DROP TABLE IF EXISTS going;   -- an afternoon's first try, 2026-12-26: titles went by themselves after three days
+CREATE TABLE IF NOT EXISTS removals (title INTEGER PRIMARY KEY, person TEXT NOT NULL, at INTEGER NOT NULL);   -- picked on the Clean up page, by whom and when; off it when something keeps the title after all
 CREATE TABLE IF NOT EXISTS plays (  -- every video that began on the TV (README "Who is watching")
   id INTEGER PRIMARY KEY, item TEXT NOT NULL,   -- Jellyfin's id of the film or episode
   title INTEGER NOT NULL, name TEXT NOT NULL,   -- 0: Up Next doesn't know it; 'S1 E4', empty for a film
@@ -278,6 +280,7 @@ export function open(dir: string, ownerEmail?: string): DB {
     if (!db.prepare("SELECT 1 FROM pragma_table_info('titles') WHERE name = 'season'").get()) db.exec('ALTER TABLE titles ADD COLUMN season INTEGER; ALTER TABLE titles ADD COLUMN aired TEXT')
     if (!db.prepare("SELECT 1 FROM pragma_table_info('titles') WHERE name = 'found'").get()) db.exec('ALTER TABLE titles ADD COLUMN found INTEGER')
     if (!db.prepare("SELECT 1 FROM pragma_table_info('titles') WHERE name = 'ours'").get()) db.exec('ALTER TABLE titles ADD COLUMN ours INTEGER')
+    if (!db.prepare("SELECT 1 FROM pragma_table_info('titles') WHERE name = 'bytes'").get()) db.exec('ALTER TABLE titles ADD COLUMN bytes INTEGER')
     if (!db.prepare("SELECT 1 FROM pragma_table_info('rests') WHERE name = 'times'").get()) db.exec('ALTER TABLE rests ADD COLUMN times INTEGER NOT NULL DEFAULT 1')
     if (!db.prepare("SELECT 1 FROM meta WHERE key = 'takes'").get()) {
       for (const [list, styles] of TAKES) for (const s of styles) db.prepare("INSERT INTO takes VALUES (?, 'series', ?)").run(list, s)

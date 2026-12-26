@@ -1,6 +1,7 @@
 // Who gets a notification, and when (README "Notifications"). Each thing is said once, in the daytime, and never repeated.
 import { all, one, run, tx, PARTS, type DB, type Style } from '../lib/db.ts'
 import { cameUp, isSequel, justFinished, lateOnes, membersOf, questions, rankings, reviewsOf, roundOf, takesOf } from '../lib/lists.ts'
+import { canGo, cleans, space } from '../lib/going.ts'
 import { checks } from '../lib/tv.ts'
 import { type Message, type Phone } from './push.ts'
 
@@ -37,6 +38,8 @@ export async function notify(db: DB, send: Send, log: (m: string) => void, now =
     if (s) await tell(theirs, s)
     const c = tx(db, () => tvMessage(db, who, now))
     if (c) await tell(theirs, c)
+    const d = tx(db, () => spaceMessage(db, who, now))
+    if (d) await tell(theirs, d)
     const w = h >= 18 && h < 21 ? tx(db, () => weekly(db, who, now)) : null
     if (w) await tell(theirs, w)
   }
@@ -93,6 +96,14 @@ function askMessage(db: DB, who: string, now: number): Message | null {
   const rest = q.next ? ` ${q.half ? 'The second half' : 'More'} starts on ${new Date(q.next).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })}.` : ''
   if (q.back !== null) return { title: `${name(q.id)}: ${q.half ? 'half a new season' : 'a new season'} ${q.anime ? 'has finished airing' : 'is out'}`, body: `You have watched the rest.${rest} Carry on with it?`, ...m }
   return { title: `${name(q.id)}: ${q.half ? 'the first half has finished' : 'finished for now'}`, body: `${rest.trim()} Watch it now, or wait for the rest?`, ...m }
+}
+// The disks are filling up: the owner of the house picks what goes (owner, 2026-12-26). Once a week for as long as it lasts.
+function spaceMessage(db: DB, who: string, now: number): Message | null {
+  const s = cleans(db, who) ? space(db, now) : null
+  if (!s?.low || now - (told(db, who, 'space') ?? 0) < WEEK) return null
+  mark(db, who, 'space', now)
+  const l = canGo(db, now).filter(t => !t.picked); const gb = Math.round(l.reduce((n, t) => n + (t.bytes ?? 0), 0) / 1e9)
+  return { title: `${(s.free / 1e12).toFixed(1)} TB left on the disks`, body: l.length ? `You and Connie are done with ${l.length === 1 ? 'one title' : `${l.length} titles`}${gb ? `, ${gb} GB together` : ''}. Pick what can go.` : 'Nothing is on the Going list. Mark what you are done with, to have something to pick from.', url: '/clean', tag: 'space' }
 }
 // Played on the TV without Up Next: whoever can say who watched it hears of it, once it is over.
 function tvMessage(db: DB, who: string, now: number): Message | null {

@@ -749,7 +749,7 @@ export function library(db: DB, who: string, also: number[] = []) {
       canUnsee: last.get(t.id) === 'seen',      // marked in Up Next, so it can be taken back here
       shelf: (c === 'rewatch' || c === 'done' ? c : null) as 'rewatch' | 'done' | null, rewatch: people(rewatch.get(t.id)), score: score.get(t.id) ?? null, rest: rests.get(t.id) ?? null,
       // done with it: null while neither of the main users is; mayGo: this person is asked whether it can go
-      going: going.has(t.id) ? { from: going.get(t.id)!.from, why: going.get(t.id)!.why } : null, mayGo: going.get(t.id)?.ask.includes(who) ?? false, kept: lets.get(t.id) === 'keep',
+      going: going.has(t.id) ? { since: going.get(t.id)!.since, picked: going.get(t.id)!.picked, why: going.get(t.id)!.why } : null, mayGo: going.get(t.id)?.ask.includes(who) ?? false, kept: lets.get(t.id) === 'keep',
       known: !!t.live, asked: requests.has(t.id) && !t.on_disk ? asked(db, t.id) : null, coming: coming.has(t.id) ? comingOf(db, t.id) : null,
       ranked: known.has(t.id), want: wants.includes(t.id), place: place.get(t.id) ?? null, backlog: backlog.has(t.id),
       // who you'd watch it with that hasn't seen it: seen by you, it is your recommendation to them

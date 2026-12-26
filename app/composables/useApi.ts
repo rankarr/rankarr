@@ -22,7 +22,7 @@ export type Finalist = Round['field'][number]
 export interface Me {
   id: string, name: string, owns: boolean, lists: { id: string, name: string, icon: string, own: boolean }[], redo: boolean,
   reviews: number, pick: Record<Kind, boolean>,
-  late: boolean, asks: boolean, mayRequest: boolean, mayPlay: boolean,
+  late: boolean, asks: boolean, mayRequest: boolean, mayPlay: boolean, cleans: boolean, low: boolean,
   failed: { id: number, kind: string, name: string }[], synced: number, pushKey: string | null
 }
 

@@ -1,12 +1,14 @@
-// "Done with it" (README): what could go from the disk because both main users are done with it, and why the rest stays.
-// Only a list: nothing in Up Next can remove a file, or asks Sonarr or Radarr to.
-import { all, run, tx, MAINS, SEEN, type DB } from './db.ts'
+// "Done with it" (README): what could go from the disk because both main users are done with it, why the rest stays, and what the owner
+// has picked to go. Only lists: nothing in Up Next can remove a file, or asks Sonarr or Radarr to.
+import { all, one, run, tx, MAINS, SEEN, type DB } from './db.ts'
 
 const DAY = 86_400_000
-export const GOING_DAYS = 3          // on the list for at least this long before anything may happen to it
+export const GOING_DAYS = 3          // from the owner's pick to the removal: time for an undo, or for somebody to keep it
+export const LOW_SPACE = 3e12         // bytes free: under this the owner is asked to clean up. Above where requests ahead of time stop (ROOM in worker/ahead.ts)
 const BUSY_DAYS = 90                 // somebody partway through who watched some of it in this time is still watching it
 export interface Going {
-  from: number | null                // on the list: the first day it could go; null: it stays
+  since: number | null               // on the list: when the last of the main users said so; null: it stays
+  picked: { by: string, due: number } | null   // the owner picked it, and the first day it goes
   why: string[]                      // why it stays, or on the list: who said what
   ask: string[]                      // main users who haven't seen it, once the other is done and nothing else keeps it: can it go?
 }
@@ -19,6 +21,7 @@ export function goingOf(db: DB, now = Date.now()): Map<number, Going> {
   const by = (sql: string, ...args: any[]) => { const m = new Map<number, Set<string>>(); for (const r of all(db, sql, ...args)) m.set(r.title, (m.get(r.title) ?? new Set()).add(r.person)); return m }
   const seen = by(`SELECT title, person FROM seen s WHERE ${SEEN}`)
   const done = by("SELECT title, person FROM deck WHERE choice = 'done'"); const go = by("SELECT title, person FROM lets WHERE answer = 'go'")
+  const at = new Map(all(db, "SELECT title, person, at FROM deck WHERE choice = 'done' UNION ALL SELECT title, person, at FROM lets WHERE answer = 'go'").map(r => [`${r.title} ${r.person}`, r.at as number]))
   const keep = by("SELECT title, person FROM lets WHERE answer = 'keep'"); const stars = by('SELECT title, person FROM stars')
   const hate = by("SELECT title, person FROM deck WHERE choice = 'hate'"); const rewatch = by("SELECT title, person FROM deck WHERE choice = 'rewatch'")
   const rest = by('SELECT title, person FROM rests WHERE until > ?', now); const asked = by('SELECT title, person FROM returns WHERE done = 0')
@@ -28,7 +31,7 @@ export function goingOf(db: DB, now = Date.now()): Map<number, Going> {
   for (const r of all(db, `SELECT x.title, l.name FROM (SELECT title, list FROM queue UNION SELECT title, list FROM direct UNION SELECT title, list FROM proposals
     UNION SELECT title, list FROM finalists UNION SELECT title, list FROM tonight WHERE at > ?) x JOIN lists l ON l.id = x.list ORDER BY l.sort`, now - DAY)) lists.set(r.title, [...lists.get(r.title) ?? [], r.name])
   const on = new Set(all(db, "SELECT title FROM plays WHERE state IN ('starting', 'on')").map(r => r.title as number))
-  const coming = new Set(all(db, 'SELECT title FROM coming WHERE got IS NULL').map(r => r.title as number)); const since = new Map(all(db, 'SELECT title, at FROM going').map(r => [r.title as number, r.at as number]))
+  const coming = new Set(all(db, 'SELECT title FROM coming WHERE got IS NULL').map(r => r.title as number)); const picks = new Map(all(db, 'SELECT title, person, at FROM removals').map(r => [r.title as number, { by: people.find(p => p.id === r.person)?.name ?? r.person as string, due: r.at + GOING_DAYS * DAY }]))
   const out = new Map<number, Going>()
   for (const t of all<{ id: number, ours: number | null, airing: number | null }>(db, 'SELECT id, ours, airing FROM titles WHERE on_disk = 1')) {
     const is = (m: Map<number, Set<string>>, p: string) => m.get(t.id)?.has(p) ?? false
@@ -51,7 +54,7 @@ export function goingOf(db: DB, now = Date.now()): Map<number, Going> {
     const open = MAINS.filter(p => !said(p) && !is(keep, p)); const name = (p: string) => people.find(x => x.id === p)?.name ?? p
     const waits = open.map(p => is(seen, p) ? `${name(p)} hasn't said "Done with it"` : `${name(p)} hasn't seen it`)
     const goes = !holds.length && !open.length
-    out.set(t.id, { from: goes ? (since.get(t.id) ?? now) + GOING_DAYS * DAY : null, ask: holds.length ? [] : open.filter(p => !is(seen, p)),
+    out.set(t.id, { since: goes ? Math.max(...MAINS.map(p => at.get(`${t.id} ${p}`) ?? 0)) : null, picked: goes ? picks.get(t.id) ?? null : null, ask: holds.length ? [] : open.filter(p => !is(seen, p)),
       why: goes ? MAINS.map(p => is(seen, p) ? `${name(p)} is done with it` : `${name(p)} hasn't seen it and said it can go`) : [...holds, ...waits] })
   }
   return out
@@ -59,14 +62,30 @@ export function goingOf(db: DB, now = Date.now()): Map<number, Going> {
 // The titles that wait for this person's "it can go".
 export const toLetGo = (db: DB, who: string) => MAINS.includes(who) ? [...goingOf(db)].filter(([, g]) => g.ask.includes(who)).map(([id]) => id) : []
 
-// The worker: since when each title is on the list. Off it, even for a moment, and the days start again.
-export function keepList(db: DB, now = Date.now()): { on: number[], off: number[] } {
+
+// ---------------------------------------------------------------- the Clean up page: the owner of the house picks, nothing goes by itself (owner, 2026-12-26)
+export const cleans = (db: DB, who: string) => one(db, 'SELECT admin FROM people WHERE id = ?', who)?.admin === 1
+// How much room there is, as the worker last heard it from Seerr. Older than a day: nobody knows.
+export function space(db: DB, now = Date.now()): { free: number, low: boolean } | null {
+  const s = JSON.parse(one(db, "SELECT value FROM meta WHERE key = 'space'")?.value ?? 'null') as { free: number, at: number } | null
+  return s && now - s.at < DAY ? { free: s.free, low: s.free < LOW_SPACE } : null
+}
+// What can go, whoever was done with it longest ago first.
+export const canGo = (db: DB, now = Date.now()) => [...goingOf(db, now)].flatMap(([id, g]) => g.since === null ? [] : [{ id, since: g.since, picked: g.picked, why: g.why, bytes: (one(db, 'SELECT bytes FROM titles WHERE id = ?', id)?.bytes ?? null) as number | null }])
+  .sort((a, b) => a.since - b.since || a.id - b.id)
+// Picked, or not after all. False: it can't go any more.
+export function pickToGo(db: DB, who: string, id: number, on: boolean, now = Date.now()): boolean {
   return tx(db, () => {
-    const goes = new Set([...goingOf(db, now)].filter(([, g]) => g.from !== null).map(([id]) => id))
-    const was = new Set(all(db, 'SELECT title FROM going').map(r => r.title as number))
-    const on = [...goes].filter(id => !was.has(id)); const off = [...was].filter(id => !goes.has(id))
-    for (const id of on) run(db, 'INSERT INTO going VALUES (?, ?)', id, now)
-    for (const id of off) run(db, 'DELETE FROM going WHERE title = ?', id)
-    return { on, off }
+    if (!on) { run(db, 'DELETE FROM removals WHERE title = ?', id); return true }
+    if ((goingOf(db, now).get(id)?.since ?? null) === null) return false
+    run(db, 'INSERT OR IGNORE INTO removals VALUES (?, ?, ?)', id, who, now); return true
+  })
+}
+// The worker: something keeps it after all, so it is no longer picked. It has to be picked again, and the three days begin again.
+export function dropPicks(db: DB, now = Date.now()): number[] {
+  return tx(db, () => {
+    const goes = goingOf(db, now); const off = all(db, 'SELECT title FROM removals').map(r => r.title as number).filter(id => (goes.get(id)?.since ?? null) === null)
+    for (const id of off) run(db, 'DELETE FROM removals WHERE title = ?', id)
+    return off
   })
 }

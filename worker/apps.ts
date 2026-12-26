@@ -24,6 +24,11 @@ export function jellyfin(base: string, key: string) {
     async titles() {
       return list((await get('/Items?Recursive=true&IncludeItemTypes=Movie,Series&Fields=ProviderIds,Genres,Overview,DateCreated,Path&EnableUserData=false'))?.Items)
     },
+    // How big one film or series is, all its files together; null: Jellyfin doesn't say.
+    async size(id: string, film: boolean): Promise<number | null> {
+      const l = list((await get(film ? `/Items?Ids=${id}&Fields=MediaSources` : `/Items?ParentId=${id}&Recursive=true&IncludeItemTypes=Episode&IsMissing=false&Fields=MediaSources&EnableUserData=false&EnableImages=false`))?.Items)
+      return l.flatMap(i => list(i.MediaSources)).reduce((n, m) => n + (num(m.Size) ?? 0), 0) || null
+    },
     async watched(user: string, type: 'Movie' | 'Episode') {
       return list((await get(`/Items?userId=${user}&Recursive=true&IncludeItemTypes=${type}&IsMissing=false&EnableUserData=true&EnableImages=false`))?.Items)
     },

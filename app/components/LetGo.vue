@@ -17,7 +17,7 @@ async function answer(c: Card, what: 'go' | 'star' | 'keep', done: string) {
     <PosterImg :c="c" open />
     <div class="stack">
       <h2>Can {{ c.name }} go?</h2>
-      <p class="muted small">{{ and(c.by) }} {{ c.by.length > 1 ? 'are' : 'is' }} done with it, and you haven't seen it. A yes puts it on the Going list. For now that is only a list: nothing is removed.</p>
+      <p class="muted small">{{ and(c.by) }} {{ c.by.length > 1 ? 'are' : 'is' }} done with it, and you haven't seen it. A yes puts it on the Going list: it can go when space is short.</p>
       <div class="row">
         <button class="main" :disabled="busy" @click="answer(c, 'star', `${c.name} is a favourite`)">I want to watch it</button>
         <button :disabled="busy" @click="answer(c, 'go', `${c.name} can go`)">Not for me, it can go</button>

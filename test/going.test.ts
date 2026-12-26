@@ -1,13 +1,14 @@
-// "Done with it" (README): what goes on the Going list, what keeps a title off it, and that nothing is ever removed.
+// "Done with it" (README): what goes on the Going list, what keeps a title off it, what the owner picks, and that nothing is ever removed.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtempSync, readdirSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { open, all, one, run } from '../lib/db.ts'
-import { goingOf, keepList, toLetGo } from '../lib/going.ts'
+import { canGo, cleans, dropPicks, goingOf, pickToGo, space, toLetGo } from '../lib/going.ts'
 import * as L from '../lib/lists.ts'
 import { jellyfin, seerr } from '../worker/apps.ts'
+import { kept, measure, readSpace } from '../worker/going.ts'
 import { isOurs, sync } from '../worker/sync.ts'
 import { fakes, type Made } from './fakes.ts'
 
@@ -18,26 +19,48 @@ function world() {
   for (const [id, kind, here, eps] of [[1, 'series', 1, 12], [2, 'film', 1, null], [3, 'film', 0, null]] as const)
     run(db, "INSERT INTO titles (id, kind, tmdb, name, rating, on_disk, ours, episodes, style, airing) VALUES (?, ?, ?, ?, 7, ?, ?, ?, 'anime', 0)", id, kind, id, `T${id}`, here, here || null, eps)
   const done = (id: number, ...who: string[]) => { for (const p of who) { L.act(db, p, id, 'seen'); L.act(db, p, id, 'done') } }
-  const why = (id: number) => { const g = goingOf(db).get(id); return g ? g.from !== null ? 'goes' : g.why.join('. ') : 'nobody' }
+  const why = (id: number) => { const g = goingOf(db).get(id); return g ? g.since !== null ? 'goes' : g.why.join('. ') : 'nobody' }
   return { db, done, why, asked: (who: string) => toLetGo(db, who) }
 }
 
-test('both main users done with it: on the list, three days before anything could happen; one of them is not enough', () => {
+test('both main users done with it: on the list; one of them is not enough', () => {
   const { db, done, why } = world(); assert.equal(goingOf(db).size, 0)
   L.act(db, 'connie', 1, 'seen'); done(1, 'casey'); assert.equal(why(1), 'Connie hasn\'t said "Done with it"')
   L.act(db, 'connie', 1, 'rate', 9); assert.notEqual(why(1), 'goes')   // a rating alone says nothing about it
   done(1, 'connie'); assert.equal(why(1), 'goes'); assert.deepEqual(goingOf(db).get(1)!.why, ['Casey is done with it', 'Connie is done with it'])
-  const at = Date.now(); assert.deepEqual(keepList(db, at), { on: [1], off: [] }); assert.deepEqual(keepList(db, at + DAY), { on: [], off: [] })
-  assert.equal(goingOf(db).get(1)!.from, at + 3 * DAY); assert.equal(L.library(db, 'jude').find(t => t.id === 1)!.going!.from, at + 3 * DAY)
+  assert.equal(L.library(db, 'jude').find(t => t.id === 1)!.going!.since, one(db, "SELECT at FROM deck WHERE person = 'connie' AND title = 1")!.at)   // the last of the two
   assert.equal(why(2), 'nobody'); done(3, 'casey', 'connie'); assert.equal(why(3), 'nobody')   // not here anyway
 })
 test('friends alone never put anything on it', () => {
   const { why, done } = world(); done(1, 'jude', 'alice', 'cooper'); assert.equal(why(1), 'nobody')
 })
-test('off the list for a moment: the days start again', () => {
-  const { db, done } = world(); done(1, 'casey', 'connie'); const at = Date.now(); keepList(db, at)
-  L.act(db, 'jude', 1, 'star'); assert.deepEqual(keepList(db, at + DAY), { on: [], off: [1] }); L.act(db, 'jude', 1, 'unstar')
-  assert.deepEqual(keepList(db, at + 2 * DAY), { on: [1], off: [] }); assert.equal(goingOf(db).get(1)!.from, at + 5 * DAY)
+test('nothing goes by itself: the owner picks, three days ahead, and can undo it; nobody else can', () => {
+  const { db, done } = world(); done(1, 'casey', 'connie'); const at = Date.now()
+  assert.deepEqual([cleans(db, 'casey'), cleans(db, 'connie'), cleans(db, 'nobody')], [true, false, false])
+  assert.equal(goingOf(db, at + 100 * DAY).get(1)!.picked, null)   // however long it is on the list
+  assert.equal(pickToGo(db, 'casey', 1, true, at), true); assert.deepEqual(goingOf(db).get(1)!.picked, { by: 'Casey', due: at + 3 * DAY })
+  pickToGo(db, 'casey', 1, true, at + DAY); assert.equal(goingOf(db).get(1)!.picked!.due, at + 3 * DAY)   // twice is once
+  pickToGo(db, 'casey', 1, false); assert.equal(goingOf(db).get(1)!.picked, null); assert.equal(pickToGo(db, 'casey', 2, true), false); assert.equal(all(db, 'SELECT * FROM removals').length, 0)   // not on the list
+})
+test('picked, and then somebody keeps it: no longer picked, and it has to be picked again', () => {
+  const { db, done } = world(); done(1, 'casey', 'connie'); pickToGo(db, 'casey', 1, true); assert.deepEqual(dropPicks(db), [])
+  L.act(db, 'connie', 1, 'keep'); assert.equal(goingOf(db).get(1)!.picked, null); assert.equal(pickToGo(db, 'casey', 1, true), false)
+  const log: string[] = []; kept(db, m => log.push(m)); assert.deepEqual(log, ['clean up: T1 is no longer picked, something keeps it'])
+  L.act(db, 'connie', 1, 'unkeep'); assert.equal(goingOf(db).get(1)!.picked, null)
+})
+test('the clean up page: the longest ago first, by the last of the two', () => {
+  const { db, done } = world(); done(1, 'casey', 'connie'); done(2, 'casey', 'connie'); const set = (id: number, who: string, at: number) => run(db, 'UPDATE deck SET at = ? WHERE title = ? AND person = ?', at, id, who)
+  set(1, 'casey', 100); set(1, 'connie', 900); set(2, 'casey', 500); set(2, 'connie', 600)
+  assert.deepEqual(canGo(db).map(t => [t.id, t.since]), [[2, 600], [1, 900]])
+})
+test('room on the disks: low under 3 TB, unknown after a day; sizes of what can go, all files together', async (t) => {
+  const F = (name: string, tmdb: number, more: Partial<Made> = {}): Made => ({ type: 'Movie', name, tmdb, year: 2020, rating: 7, genres: [], ...more })
+  const f = fakes([F('Film', 1), F('Show', 2, { type: 'Series', episodes: 12 }), F('Other', 3)], [], ['casey', 'connie']); const base = await f.start(); t.after(() => f.server.close())
+  const dir = mkdtempSync(join(tmpdir(), 'upnext-')); const db = open(dir); const jf = jellyfin(base, 'jk'); const sr = seerr(`${base}/api/v1`, 'sk'); await sync(db, dir, jf, sr); assert.equal(space(db), null)
+  f.setRoom(2.9e12); await readSpace(db, sr); assert.deepEqual(space(db), { free: 2.9e12, low: true }); assert.equal(space(db, Date.now() + 2 * DAY), null)
+  f.setRoom(3.1e12); await readSpace(db, sr); assert.equal(space(db)!.low, false); f.setRoom(null); await readSpace(db, sr); assert.equal(space(db)!.free, 3.1e12)
+  for (const n of ['Film', 'Show']) for (const p of ['casey', 'connie']) { const id = one(db, 'SELECT id FROM titles WHERE name = ?', n)!.id; L.act(db, p, id, 'seen'); L.act(db, p, id, 'done') }
+  await measure(db, jf, false); assert.deepEqual(all(db, 'SELECT name, bytes FROM titles ORDER BY name').map(r => [r.name, r.bytes]), [['Film', 13e9], ['Other', null], ['Show', 91e9]])   // its special too
 })
 test('everything that keeps it, each with its reason', () => {
   const holds: [string, (db: any) => void, RegExp][] = [
@@ -102,9 +125,9 @@ test('only what Sonarr and Radarr look after, as Jellyfin says where it is', asy
   const dir = mkdtempSync(join(tmpdir(), 'upnext-')); const db = open(dir); await sync(db, dir, jellyfin(base, 'jk'), seerr(`${base}/api/v1`, 'sk'))
   assert.deepEqual(all(db, 'SELECT name, ours FROM titles ORDER BY name').map(r => ({ ...r })), [{ name: 'Archive', ours: 0 }, { name: 'Ours', ours: 1 }])
 })
-test('a database from before gets the new column and an empty list', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'upnext-')); const db = open(dir); db.exec('ALTER TABLE titles DROP COLUMN ours'); db.close()
-  const again = open(dir); assert.ok(one(again, "SELECT 1 FROM pragma_table_info('titles') WHERE name = 'ours'")); assert.deepEqual(keepList(again), { on: [], off: [] })
+test('a database from before gets the new columns and an empty list', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'upnext-')); const db = open(dir); db.exec('ALTER TABLE titles DROP COLUMN ours; ALTER TABLE titles DROP COLUMN bytes; CREATE TABLE going (title INTEGER PRIMARY KEY, at INTEGER NOT NULL)'); db.close()
+  const again = open(dir); assert.ok(one(again, "SELECT 1 FROM pragma_table_info('titles') WHERE name = 'ours'")); assert.ok(one(again, "SELECT 1 FROM pragma_table_info('titles') WHERE name = 'bytes'")); assert.deepEqual(canGo(again), [])
 })
 test('a list and nothing else: the worker has no call that removes anything from Jellyfin, Seerr, Sonarr or Radarr', () => {
   const code = readdirSync('worker').filter(n => n.endsWith('.ts')).map(n => readFileSync(join('worker', n), 'utf8')).join('\n')

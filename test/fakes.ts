@@ -87,10 +87,11 @@ export function fakes(made: Made[], notOnDisk: Made[], people: string[]) {
     if (p === '/Items') {
       const u = q.get('userId')!
       if (q.get('Ids')) {
-        const id = q.get('Ids')!; const s = sounds.get(id)
+        const id = q.get('Ids')!; const s = sounds.get(id); if (q.get('Fields') === 'MediaSources') return send({ Items: [{ Id: id, MediaSources: [{ Size: 13e9 }] }] })
         return send({ Items: [{ Id: id, UserData: data(u, id), ...(id.includes('e') && { SeriesId: id.split('e')[0] }), OriginalLanguage: s?.made, ...(s?.tracks.length && { MediaSources: [{ DefaultAudioStreamIndex: s.chosen, DefaultSubtitleStreamIndex: s.subbed,
           MediaStreams: [{ Type: 'Video', Index: 0 }, ...s.tracks.map(([Language, Channels, Title], n) => ({ Type: 'Audio', Index: n + 1, Language, Channels, Title })), ...(s.subs ?? []).map(([Language, Title, IsForced], n) => ({ Type: 'Subtitle', Index: s.tracks.length + n + 1, Language, Title, IsForced: !!IsForced }))] }] }) }] })
       }
+      if (q.get('Fields') === 'MediaSources') return send({ Items: eps().filter(e => e.SeriesId === q.get('ParentId')).map(e => ({ ...e, MediaSources: [{ Size: 7e9 }] })) })
       if (q.get('IncludeItemTypes') === 'Episode') return send({ Items: eps().filter(e => !q.get('ParentId') || e.SeriesId === q.get('ParentId')).map(e => ({ ...e, UserData: data(u, e.Id) })) })
       if (q.get('IncludeItemTypes') === 'Movie') return send({ Items: items.filter(i => i.m.type === 'Movie').map(i => ({ Id: i.id, Type: 'Movie', UserData: data(u, i.id) })) })
       return send({ Items: items.map(({ m, id }) => ({ Id: id, Type: m.type, Name: m.name, ProductionYear: m.year, CommunityRating: m.rating, Genres: m.genres, Overview: m.about, RunTimeTicks: 66e9, ProviderIds: { Tmdb: String(m.tmdb) }, Path: m.path ?? `/data/media/${m.type === 'Movie' ? 'movies' : 'tv'}/${m.name} (${m.year})`, DateCreated: '2026-12-01T00:00:00Z' })) })

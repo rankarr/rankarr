@@ -2,6 +2,7 @@
 // Everything Up Next knows, searched and filtered here on the phone: no waiting between letters.
 const KEEP = { kind: 'series' as 'film' | 'series', part: '' as PartName | '', show: 'all', sort: 'name' }
 const f = useState('browse', () => ({ ...KEEP, ...JSON.parse(localStorage.getItem('browse') ?? '{}') as Partial<typeof KEEP> }))
+const me = useMe()
 const find = useState('browse-find', () => '')
 const all = useState<Title[] | null>('library', () => null)
 loadLibrary().catch(e => say(e.message))
@@ -24,7 +25,7 @@ const SHOW: Record<string, [string, (t: Title) => boolean]> = {
   rewatch: ['Rewatch someday', t => t.shelf === 'rewatch'],
   rest: ['Not now', t => !!t.rest],
   done: ['Done with it', t => t.shelf === 'done'],
-  going: ['Going', t => !!t.going?.from],
+  going: ['Going', t => !!t.going?.since],
   airing: ['Still airing', t => t.airing],
   missing: ['Not downloaded', t => !t.onDisk],
   coming: ['On its way', t => !!t.coming],
@@ -95,6 +96,7 @@ const mark = (t: Title) => [t.star && 'favourite', t.hate && 'hate watch', t.pla
 
 <template>
   <main class="page">
+    <NuxtLink v-if="me?.low" to="/clean" class="panel low"><strong>The disks are filling up</strong><span class="small">Pick what can go</span></NuxtLink>
     <input v-model="find" type="search" placeholder="Search by name" aria-label="Search by name" enterkeyhint="search">
     <div class="row filters">
       <KindSwitch v-model:kind="f.kind" v-model:part="f.part" :parts="PARTS_OF[f.kind].map(x => ({ part: x }))" any />
@@ -103,12 +105,13 @@ const mark = (t: Title) => [t.star && 'favourite', t.hate && 'hate watch', t.pla
     </div>
     <template v-if="all">
       <p v-if="found.length || !only" class="muted small" role="status">{{ found.length }} {{ f.kind === 'film' ? (found.length === 1 ? 'film' : 'films') : 'series' }}</p>
-      <p v-if="f.show === 'going'" class="muted small">Casey and Connie are both done with these. For now this is only a list: nothing is removed. Open one to keep it.</p>
+      <div v-if="f.show === 'going'" class="stack"><p class="muted small">Casey and Connie are both done with these. Nothing goes by itself: Casey picks what goes when space is short. Open one to keep it.</p>
+        <p v-if="me?.cleans"><NuxtLink to="/clean">Clean up: oldest first, with sizes</NuxtLink></p></div>
       <ul class="grid">
         <li v-for="t in found.slice(0, some)" :key="t.id">
           <button :aria-label="[t.name, mark(t)].filter(Boolean).join(', ')" @click="openTitle(t.id)">
             <PosterImg :c="t" :class="{ away: !t.onDisk }" />
-            <span class="name">{{ t.name }}</span><span v-if="t.going && ['done', 'going'].includes(f.show)" class="muted small">{{ t.going.from ? `Could go from ${until(t.going.from)}` : `Stays: ${t.going.why.join('. ')}` }}</span>
+            <span class="name">{{ t.name }}</span><span v-if="t.going && ['done', 'going'].includes(f.show)" class="muted small">{{ t.going.picked ? `Goes on ${until(t.going.picked.due)}` : t.going.since ? `Done with since ${until(t.going.since)}` : `Stays: ${t.going.why.join('. ')}` }}</span>
           </button>
         </li>
       </ul>
@@ -143,6 +146,7 @@ const mark = (t: Title) => [t.star && 'favourite', t.hate && 'hate watch', t.pla
 </template>
 
 <style scoped>
+.low { display: grid; gap: .2rem; color: var(--gold); text-decoration: none; border: 1px solid #6b5220; } main > div a { color: var(--gold); }
 .page { gap: .9rem; }
 .filters { display: grid; grid-template-columns: 1fr 1fr; } .filters .bar { grid-column: 1 / -1; }
 .filters select { border-radius: 999px; font-weight: 600; text-overflow: ellipsis; padding: .4rem .8rem; }
