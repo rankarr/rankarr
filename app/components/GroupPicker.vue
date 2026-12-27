@@ -1,6 +1,6 @@
 <script setup lang="ts">
-// Your own list first, a person instead of a letter; then your groups as circles, the one you are on opened to its name.
-// A long name gives way before anything moves off the screen. Too many even then: the row slides, with an arrow on each side that has more.
+// Your own list first, a person instead of a letter; then your groups as circles, the one you are on filled; its name is on the line below (pages/index.vue).
+// Too many for the screen: the row slides, with an arrow on each side that has more.
 const props = defineProps<{ waiting: string[] }>()
 const chosen = defineModel<string>({ required: true })
 const me = useMe()
@@ -34,7 +34,7 @@ onUnmounted(() => size.disconnect())
     </template>
     <div class="slide" role="presentation">
       <div ref="row" class="groups" role="presentation" @scroll.passive="look">
-        <button v-for="l in groups" :key="l.id" :data-group="l.id" role="tab" :aria-selected="l.id === chosen" :aria-label="label(l)" :style="{ '--n': l.name.length }" @click="chosen = l.id"><span>{{ l.id === chosen ? l.name : l.icon }}</span><i v-if="waiting.includes(l.id)" /></button>
+        <button v-for="l in groups" :key="l.id" :data-group="l.id" role="tab" :aria-selected="l.id === chosen" :aria-label="label(l)" @click="chosen = l.id"><span>{{ l.icon }}</span><i v-if="waiting.includes(l.id)" /></button>
       </div>
       <button v-for="s in (['left', 'right'] as const)" v-show="hidden[s].length" :key="s" :class="['arrow', s]" tabindex="-1" aria-hidden="true" @click="more(s)">{{ s === 'left' ? '‹' : '›' }}<i v-if="hidden[s].some(id => waiting.includes(id))" /></button>
     </div>
@@ -48,11 +48,8 @@ hr { flex: none; width: 1px; height: 26px; margin: 0; border: 0; background: var
 .groups { display: flex; gap: .5rem; overflow-x: auto; scrollbar-width: none; scroll-padding-inline: 40px; margin: -3px; padding: 3px; }
 [role="tab"] { position: relative; flex: none; width: 44px; height: 44px; min-height: 44px; padding: 0; border-radius: 22px; background: none; color: var(--muted); display: grid; place-items: center; }
 [aria-selected="true"] { background: var(--text); border-color: var(--text); color: var(--ink); }
-/* Shrinks to about five letters, a short name not at all. */
-.groups [aria-selected="true"] { flex: 0 1 auto; width: auto; max-width: 14rem; min-width: clamp(44px, calc(var(--n) * 1ch + 1.7rem), 5.4rem); padding: 0 .85rem; grid-template-columns: minmax(0, auto); }
 /* Room for the hate watch button beside them on a narrow phone. */
 @media (max-width: 389px) { .lists, .groups { gap: .25rem; } [role="tab"] { width: 40px; } }
-@media (max-width: 340px) { .groups [aria-selected="true"] { min-width: clamp(40px, calc(var(--n) * 1ch + 1.1rem), 3.6rem); padding: 0 .5rem; } }
 span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 i { position: absolute; top: -1px; right: -1px; width: 13px; height: 13px; border-radius: 50%; background: var(--gold); border: 2px solid var(--ink); }
 .arrow { position: absolute; top: -3px; bottom: -3px; width: 34px; min-height: 0; padding: 0; border: 0; border-radius: 0; color: var(--gold); font-size: 1.9rem; line-height: 1; }

@@ -109,8 +109,7 @@ const reason = (o: Out) => ({
     <div class="top"><GroupPicker v-model="chosen" :waiting="hating ? [] : waiting" />
       <button class="devil" :aria-pressed="hating" :aria-label="hating && waiting.length ? 'Hate watch, a normal vote is waiting for you' : 'Hate watch'" @click="hating = !hating"><DevilIcon /><i v-if="hating && waiting.length" /></button></div>
     <template v-if="v">
-      <h1 class="unseen">{{ v.name }}</h1>   <!-- the chosen button says it already -->
-      <div class="with"><p class="muted small">{{ group ? and(v.members) : 'Just you' }}{{ hating ? ' · hate watching' : '' }}</p><NotifyPanel at="bell" /></div>
+      <div class="with"><h1>{{ v.name }}</h1><p class="muted small">{{ group ? and(v.members) : 'Just you' }}{{ hating ? ' · hate watching' : '' }}</p><NotifyPanel at="bell" /></div>
       <TvCheck v-for="c in v.tv.checks" :key="`${c.title} ${c.plays.map(p => p.id).join()}`" :c="c" :busy="busy" @act="act" />
       <section v-if="beside" class="panel stack" aria-label="On the TV"><h2>{{ beside.called }}</h2><PlayTv :title="beside.title" :tv="v.tv" on-disk beside :busy="busy" @act="act" /></section>
       <section v-if="v.tonight && (hating ? v.tonight.hates.length : at === 'films')" class="panel tonight">
@@ -188,7 +187,9 @@ a { color: var(--gold); }
 summary { cursor: pointer; padding: .5rem 0; } details li { flex-wrap: nowrap; padding: .4rem 0; border-bottom: 1px solid var(--line); } .left-out li { flex-wrap: nowrap; padding: .5rem 0; } .left-out li + li { border-top: 1px solid var(--line); } .left-out li button { flex: none; } .left-out li span { min-width: 0; overflow-wrap: anywhere; }
 .again { display: grid; grid-template-columns: 90px minmax(0, 1fr); gap: 1rem; align-items: start; } .start { justify-self: start; }
 .about { display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; } .two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem; }
-.with { margin-top: -.5rem; display: flex; justify-content: space-between; align-items: center; gap: .6rem; } .unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+/* One line, whatever the names are: the people give way first, a very long group name after that. */
+.with { margin-top: -.5rem; display: flex; align-items: baseline; gap: .6rem; } .with h1, .with p { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.with h1 { flex: none; max-width: 65%; margin: 0; font-size: 1rem; line-height: 1.4; } .with p { flex: 1; } .with :deep(.bell) { align-self: center; }
 .top { display: flex; align-items: center; gap: .5rem; } .top > :first-child { flex: 1; }
 .devil { position: relative; flex: none; width: 44px; padding: 0; display: grid; place-items: center; background: none; color: var(--muted); } .devil svg { width: 25px; height: 25px; } .devil[aria-pressed="true"] { background: #e5484d; border-color: #e5484d; color: #fff; }
 @media (max-width: 389px) { .top { gap: .25rem; } .devil { width: 40px; } }

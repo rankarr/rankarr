@@ -176,19 +176,22 @@ step('notifications: blocked by the phone, the bell says what to do and the admi
   await p.getByRole('button', { name: 'Notifications are off' }).click(); await p.getByText('Hold the Up Next icon').waitFor(); await shot(p, 'notify-blocked')
   await p.getByRole('button', { name: 'Close' }).click(); await p.getByText('This phone blocks notifications for Up Next.').waitFor(); await p.context().close()
 }),
-step('long names stay on the screen, nine groups get arrows', async () => {
-  // Long names, and nine groups: a long name gives way first; what still doesn't fit is behind an arrow.
+step('long names stay on one line, nine groups get arrows', async () => {
+  // Long names, and nine groups: what doesn't fit is behind an arrow. The name and the people under the circles never wrap.
   const p = await as('casey'); let names = ['❤️', 'Cliffhanger', 'Matinee', 'Test']; const row = p.getByRole('tablist', { name: 'Lists' }).locator('.groups'); const arrow = s => p.locator(`.arrow.${s}`)
   await p.route('**/api/me*', async (r) => { const got = await (await r.fetch()).json(); const own = got.lists.find(l => l.own); const l = got.lists.filter(l => !l.own); await r.fulfill({ json: { ...got, lists: [own, ...names.map((name, i) => ({ id: l[i]?.id ?? `more-${i}`, name, icon: [...name][0], own: false }))] } }) })
+  let called = 'Cliffhanger'; await p.route('**/api/list/*', async (r) => { const got = await (await r.fetch()).json(); await r.fulfill({ json: { ...got, name: called, members: ['Casey', 'Connie', 'Bea', 'Jude'] } }) })
+  const line = () => p.locator('.with').evaluate((e) => { const [h, m] = [e.querySelector('h1'), e.querySelector('p')]; const one = x => x.getClientRects().length === 1 && x.offsetHeight < 30; return { one: one(h) && one(m), after: m.getBoundingClientRect().left >= h.getBoundingClientRect().right && m.offsetWidth > 40, bigger: parseFloat(getComputedStyle(h).fontSize) > parseFloat(getComputedStyle(m).fontSize), whole: h.scrollWidth <= h.clientWidth, fits: document.documentElement.scrollWidth <= innerWidth } })
   const fits = () => row.evaluate(e => e.scrollWidth <= e.clientWidth + 1 && [...e.children].at(-1).getBoundingClientRect().right <= innerWidth - 15)
-  for (const w of [320, 360, 390, 412]) { await p.setViewportSize({ width: w, height: 800 }); await p.goto(`${base}/?list=office`); await p.getByRole('heading', { name: 'Office' }).waitFor({ state: 'attached' }); await p.waitForTimeout(200); assert.ok(await fits(), `five at ${w}`); assert.ok(!await arrow('left').isVisible() && !await arrow('right').isVisible()); if (w === 360) await shot(p, 'groups-long') }
+  for (const w of [320, 360, 390, 412]) { await p.setViewportSize({ width: w, height: 800 }); await p.goto(`${base}/?list=office`); await p.getByRole('heading', { name: called }).waitFor(); await p.waitForTimeout(200); assert.deepEqual(await line(), { one: true, after: true, bigger: true, whole: true, fits: true }, `the line at ${w}`); assert.ok(await fits(), `five at ${w}`); assert.ok(!await arrow('left').isVisible() && !await arrow('right').isVisible()); if (w === 360) await shot(p, 'groups-long') }
+  called = 'Everybody from the old house x'; await p.setViewportSize({ width: 320, height: 800 }); await p.reload(); await p.getByRole('heading', { name: called }).waitFor(); assert.deepEqual(await line(), { one: true, after: true, bigger: true, whole: false, fits: true }); await shot(p, 'groups-longest'); await p.setViewportSize({ width: 412, height: 800 })
   names = [...names, 'Film Club', 'Sunday lunch', 'Horror nights', 'Mum and Dad', 'Neighbours']; await p.reload(); await arrow('right').waitFor(); assert.ok(!await arrow('left').isVisible()); await shot(p, 'groups-nine')
-  await arrow('right').click(); await arrow('left').waitFor(); await p.waitForTimeout(500); await shot(p, 'groups-nine-middle'); await row.evaluate(e => e.scrollTo(9999, 0)); await arrow('right').waitFor({ state: 'hidden' }); await p.context().close()
+  await arrow('right').click(); await arrow('left').waitFor(); await p.waitForTimeout(500); await shot(p, 'groups-nine-middle'); await row.evaluate(e => e.scrollTo(9999, 0)); await arrow('right').waitFor({ state: 'hidden' }); await p.unrouteAll({ behavior: 'ignoreErrors' }); await p.context().close()
 }),
 ])
 beside.catch(() => {})   // reported at the end
 await step('friends see only their own groups and no settings', async () => {
-  assert.deepEqual(await alice.getByRole('tablist', { name: 'Lists' }).getByRole('tab').allInnerTexts(), ['Office'])
+  assert.deepEqual(await alice.getByRole('tablist', { name: 'Lists' }).getByRole('tab').allInnerTexts(), ['O'])
   assert.equal(await alice.locator('nav a', { hasText: 'Settings' }).count(), 0)
 })
 await step('swiping: drag right stars, buttons work, undo brings it back', async () => {
@@ -400,14 +403,14 @@ await step('notifications: a phone that doesn\'t answer says so, and the admin p
   await p.getByRole('button', { name: 'Turn on' }).click(); await p.getByText('It stopped at signing up with the push service').waitFor(); await told; await p.context().close()
   await adm.getByLabel('User name').fill('demo-admin'); await adm.getByLabel('Password').fill('demo'); await adm.getByRole('button', { name: 'Sign in' }).click(); await adm.locator('[data-person=alice]').getByText('AbortError: push service error').waitFor(); await shot(adm, 'admin-trouble')
 })
-await step('your own list first, every group a circle, the one you are on opens, and nothing scrolls', async () => {
+await step('your own list first, every group a circle, its name on the line below, and nothing scrolls', async () => {
   await nav(casey, 'Vote'); const groups = casey.getByRole('tablist', { name: 'Lists' }); await groups.getByRole('tab', { name: 'Casey' }).click(); await casey.getByRole('tab', { name: 'Rewatch' }).waitFor()
   assert.deepEqual((await groups.getByRole('tab').allInnerTexts()).map(t => t.trim()), ['', 'U', 'O', 'S'])
   for (const [w, both] of [[320, false], [360, true], [412, true]]) {
     await casey.setViewportSize({ width: w, height: 800 }); await casey.waitForTimeout(150)
     for (const [n, e] of [['Lists', groups.locator('.groups')], ...both ? [['Kinds', casey.locator('.bar')]] : []]) assert.ok(await e.evaluate(e => e.scrollWidth <= e.clientWidth + 1), `${n} at ${w}`)
   }
-  await groups.getByRole('tab', { name: 'Office' }).click(); await casey.getByRole('heading', { name: 'Office' }).waitFor(); await casey.evaluate(() => scrollTo(0, 0)); await casey.waitForTimeout(300); await shot(casey, 'groups')
+  await groups.getByRole('tab', { name: 'Office' }).click(); await casey.getByRole('heading', { name: 'Office' }).waitFor(); assert.deepEqual((await groups.getByRole('tab').allInnerTexts()).map(t => t.trim()), ['', 'U', 'O', 'S']); await casey.evaluate(() => scrollTo(0, 0)); await casey.waitForTimeout(300); await shot(casey, 'groups')
 })
 await step('starred in Seerr with Up Next in the background: there a moment after coming back', async () => {
   const p = await as('alice'); await nav(p, 'Browse'); await p.getByRole('tab', { name: 'Films' }).click(); await p.getByLabel('Search by name').fill('Hollow Sun'); const its = p.getByRole('button', { name: /^Hollow Sun, favourite/ })
