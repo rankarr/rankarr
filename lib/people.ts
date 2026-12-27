@@ -84,6 +84,17 @@ export function addGroup(db: DB, c: GroupChange) {
   })
 }
 export const saveGroup = (db: DB, id: unknown, c: GroupChange) => tx(db, () => change(db, group(db, id), c))
+// One place up or down among the groups, for everybody (owner, 2026-12-27). People's own lists have a place too, not shown: stepped over.
+export function moveGroup(db: DB, id: unknown, way: unknown) {
+  if (way !== 'up' && way !== 'down') throw new Refused('Up or down.')
+  tx(db, () => {
+    const l = group(db, id); const ids = all<{ id: string }>(db, 'SELECT id FROM lists ORDER BY sort, rowid').map(x => x.id)
+    const shown = ids.filter(x => isGroup(db, x)); const other = shown[shown.indexOf(l) + (way === 'up' ? -1 : 1)]
+    if (!other) return   // at the end already
+    const [a, b] = [ids.indexOf(l), ids.indexOf(other)]; ids[a] = other; ids[b] = l
+    ids.forEach((x, i) => run(db, 'UPDATE lists SET sort = ? WHERE id = ?', i, x))
+  })
+}
 export const removeGroup = (db: DB, id: unknown) => tx(db, () => drop(db, group(db, id)))
 // Its queue, votes and history go with it. Everybody's favourites, rankings and watched marks are their own and stay.
 function drop(db: DB, l: string) {

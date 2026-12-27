@@ -41,6 +41,7 @@ const savePerson = (p: Person) => run(async () => show(await call<All>('save', {
 const addPerson = () => run(async () => { show(await call<All>('save', { do: 'new-person', ...person })); Object.assign(person, { id: '', name: '', email: '', solo: false, direct: false }) }, `${person.name} added. Their address also goes on Cloudflare's list and Google's test users.`)
 const saveGroup = (g: Group) => run(async () => show(await call<All>('save', { do: 'group', ...g }), `g ${g.id}`), `${g.name} saved`)
 const addGroup = () => run(async () => { show(await call<All>('save', { do: 'new-group', ...group.value })); group.value = fresh() }, `${group.value.name} made`)
+const moveGroup = (g: Group, way: 'up' | 'down') => run(async () => show(await call<All>('save', { do: 'move-group', id: g.id, way })), `${g.name} moved ${way}`)
 function removeGroup(g: Group) {
   if (confirm(`Remove the group ${g.name}? Its queue, votes and history go. Everybody keeps their own favourites and rankings.`)) run(async () => show(await call<All>('save', { do: 'remove-group', id: g.id }), `g ${g.id}`), `${g.name} removed`)
 }
@@ -88,11 +89,13 @@ const flip = <T,>(l: T[], x: T) => l.includes(x) ? l.splice(l.indexOf(x), 1) : l
     </section>
     <section aria-label="Groups">
       <h2>Groups</h2>
-      <p class="muted small">The owner locks in what the group watches, and can change its members and types in the app, under Settings.</p>
+      <p class="muted small">The owner locks in what the group watches, and can change its members and types in the app, under Settings.
+        The arrows set the order of the circles on Vote, for everybody.</p>
       <table>
-        <thead><tr><th>Name</th><th>Circle</th><th>Owner</th><th>Who is in it</th><th>Series they vote on</th><th>Films they vote on</th><th /></tr></thead>
+        <thead><tr><th>Order</th><th>Name</th><th>Circle</th><th>Owner</th><th>Who is in it</th><th>Series they vote on</th><th>Films they vote on</th><th /></tr></thead>
         <tbody>
-          <tr v-for="g in [...d.groups, group]" :key="g.id || 'new'" :data-group="g.id || 'new'" :class="{ new: !g.id, changed: g.id && changed('g', g) }">
+          <tr v-for="(g, i) in [...d.groups, group]" :key="g.id || 'new'" :data-group="g.id || 'new'" :class="{ new: !g.id, changed: g.id && changed('g', g) }">
+            <td class="order"><template v-if="g.id"><button :disabled="busy || i === 0" :aria-label="`Move ${g.id} up`" @click="moveGroup(g, 'up')">↑</button><button :disabled="busy || i === d.groups.length - 1" :aria-label="`Move ${g.id} down`" @click="moveGroup(g, 'down')">↓</button></template></td>
             <td><input v-model="g.name" maxlength="30" :placeholder="g.id ? '' : 'New group'" :aria-label="g.id ? `Name of ${g.id}` : 'New group name'"></td>
             <td><input v-model="g.icon" class="icon" maxlength="30" autocomplete="off" placeholder="auto" :aria-label="g.id ? `Circle of ${g.id}` : 'New group circle'"></td>
             <td><select v-model="g.owner" :aria-label="g.id ? `Owner of ${g.id}` : 'New group owner'"><option value="" disabled>Owner</option><option v-for="p in d.people.filter(p => g.members.includes(p.id))" :key="p.id" :value="p.id">{{ p.name }}</option></select></td>
@@ -114,7 +117,7 @@ header { display: grid; grid-template-columns: auto 1fr auto; align-items: cente
 table { border-collapse: collapse; width: 100%; min-width: 980px; } th { text-align: left; color: var(--muted); font-size: .8rem; font-weight: 600; padding: .4rem .6rem; } td { padding: .5rem .6rem; border-top: 1px solid var(--line); vertical-align: middle; }
 td input:not([type=checkbox]), td select { min-height: 38px; padding: .35rem .6rem; min-width: 9rem; } td .icon.icon { min-width: 0; width: 4rem; text-align: center; padding-inline: .3rem; } td input[type=email] { min-width: 17rem; }
 input[type=checkbox] { width: 18px; height: 18px; min-height: 0; accent-color: var(--gold); padding: 0; margin: 0; }
-td button { min-height: 38px; padding: .35rem 1rem; } .mid { text-align: center; } .acts { white-space: nowrap; }
+td button { min-height: 38px; padding: .35rem 1rem; } .mid { text-align: center; } .acts, .order { white-space: nowrap; } td.order button { padding-inline: .6rem; } td.order button + button { margin-left: .3rem; }
 .tick { display: inline-flex; align-items: center; gap: .4rem; margin: .2rem .9rem .2rem 0; white-space: nowrap; } td > .tag { margin-left: .5rem; }
 .changed td { background: #2a2130; } .new td { background: var(--panel); } .trouble { display: block; max-width: 18rem; font-size: .78rem; }
 </style>

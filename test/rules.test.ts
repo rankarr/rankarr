@@ -266,6 +266,16 @@ test('the admin page: people, their addresses and lists, and groups made and rem
   L.setCurrent(db, 'film-club', 'zoe', 12); P.removeGroup(db, 'film-club'); assert.throws(() => L.view(db, 'film-club', 'zoe'), (e: any) => e instanceof L.Refused); assert.equal(all(db, "SELECT * FROM queue WHERE list = 'film-club'").length, 0)
   assert.deepEqual(L.favourites(db, 'zoe', 'series').length, 1); assert.throws(() => P.removeGroup(db, 'casey'), refused(404))
 })
+test('groups are moved up and down for everybody; people\'s own lists stay out of it', () => {
+  const db = world(); const order = () => P.everything(db).groups.map(g => g.id); const of = (who: string) => L.listsOf(db, who).filter(l => !l.own).map(l => l.id)
+  const was = order(); assert.deepEqual(was, ['us', 'office', 'students'])
+  P.moveGroup(db, 'students', 'up'); assert.deepEqual([order(), of('casey'), of('alice')], [['us', 'students', 'office'], ['us', 'students', 'office'], ['office']])
+  P.moveGroup(db, 'students', 'up'); P.moveGroup(db, 'students', 'up'); assert.deepEqual(order(), ['students', 'us', 'office'])   // at the top already: nothing
+  P.moveGroup(db, 'students', 'down'); P.moveGroup(db, 'students', 'down'); P.moveGroup(db, 'students', 'down'); assert.deepEqual(order(), was)
+  run(db, 'UPDATE lists SET sort = 0'); const flat = order(); P.moveGroup(db, flat[2], 'up'); assert.deepEqual(order(), [flat[0], flat[2], flat[1]])   // the same place given twice
+  P.addGroup(db, { name: 'Last', owner: 'jude', members: ['jude', 'casey'] }); assert.equal(order().at(-1), 'last')
+  for (const [id, way, code] of [['casey', 'up', 404], ['nobody', 'up', 404], ['us', 'left', 400]] as const) assert.throws(() => P.moveGroup(db, id, way), refused(code))
+})
 test('swapped out of the final: the next best comes in, everybody\'s order of the others stays', () => {
   const db = world(); star(db, 'casey', 11, 12, 13, 14, 15); star(db, 'connie', 16, 17, 18); L.setCurrent(db, 'us', 'casey', 20); forward(db, 'us', 'casey'); forward(db, 'us', 'connie')
   const was = round(db, 'us')!.field; assert.equal(was.length, 6); const [a, b] = was as [number, number]
