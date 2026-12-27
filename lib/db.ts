@@ -147,7 +147,10 @@ CREATE TABLE IF NOT EXISTS moved (   -- when a shortlist last exchanged some tit
 CREATE TABLE IF NOT EXISTS goals (   -- "Carry on": how many places somebody is ranking for now; otherwise the top 5
   person TEXT NOT NULL, kind TEXT NOT NULL, part TEXT NOT NULL, want INTEGER NOT NULL, until INTEGER NOT NULL, PRIMARY KEY (person, kind, part)
 );
-CREATE TABLE IF NOT EXISTS rests (   -- "not now": each time (times) it stays away longer; kept when it is over, to count on
+CREATE TABLE IF NOT EXISTS not_now (   -- "Not now" said on Vote: this person doesn't put it forward in that group for a while. Kept when it is over, to count on
+  person TEXT NOT NULL, list TEXT NOT NULL, title INTEGER NOT NULL, until INTEGER NOT NULL, times INTEGER NOT NULL DEFAULT 1, PRIMARY KEY (person, list, title)
+);
+CREATE TABLE IF NOT EXISTS rests (   -- "Not now" said anywhere else, for all their groups: each time (times) it stays away longer; kept when it is over, to count on
   person TEXT NOT NULL, title INTEGER NOT NULL, until INTEGER NOT NULL, times INTEGER NOT NULL DEFAULT 1, PRIMARY KEY (person, title)
 );
 CREATE TABLE IF NOT EXISTS phones (  -- where each person's notifications go: one row per browser that turned them on

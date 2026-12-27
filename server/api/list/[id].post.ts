@@ -28,7 +28,9 @@ export default route(async ({ db, who, event, body }) => {
     case 'here-tonight': setHere(db, who, int(body.id), String(body.person), body.here === true); break
     case 'watched-by': answerCheck(db, who, ints(body.plays), Array.isArray(body.people) ? body.people.slice(0, 50).map(String) : []); break
     case 'finished': case 'dropped': L.endCurrent(db, list, who, oneOf(body.style, ...STYLES), body.do); break
-    case 'seen': case 'unseen': case 'rest': case 'wake': case 'done': case 'shelf': case 'rate': case 'hate': case 'hate-no': until = L.act(db, who, title(), body.do, body.score, body.months); break   // only ever your own
+    case 'rest': until = L.notNow(db, list, who, title()); break   // for this group; everywhere is server/api/title.post.ts
+    case 'wake': L.wakeHere(db, list, who, title()); break
+    case 'seen': case 'unseen': case 'done': case 'shelf': case 'rate': case 'hate': case 'hate-no': until = L.act(db, who, title(), body.do, body.score, body.months); break   // only ever your own
     default: throw new L.Refused('Unknown action.')
   }
   return { ...L.view(db, list, who), tv: tvView(db, list, who), until }   // until: how long a "Not now" lasts this time

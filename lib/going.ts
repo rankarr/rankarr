@@ -24,7 +24,7 @@ export function goingOf(db: DB, now = Date.now()): Map<number, Going> {
   const at = new Map(all(db, "SELECT title, person, at FROM deck WHERE choice = 'done' UNION ALL SELECT title, person, at FROM lets WHERE answer = 'go'").map(r => [`${r.title} ${r.person}`, r.at as number]))
   const keep = by("SELECT title, person FROM lets WHERE answer = 'keep'"); const stars = by('SELECT title, person FROM stars')
   const hate = by("SELECT title, person FROM deck WHERE choice = 'hate'"); const rewatch = by("SELECT title, person FROM deck WHERE choice = 'rewatch'")
-  const rest = by('SELECT title, person FROM rests WHERE until > ?', now); const asked = by('SELECT title, person FROM returns WHERE done = 0')
+  const rest = by('SELECT title, person FROM rests WHERE until > ? UNION SELECT title, person FROM not_now WHERE until > ?', now, now); const asked = by('SELECT title, person FROM returns WHERE done = 0')
   const begun = by('SELECT title, person FROM seen WHERE watched > 0 AND at > ?', now - BUSY_DAYS * DAY)
   // A group has it: in a queue, started from Browse, put forward, in a final or chosen for tonight.
   const lists = new Map<number, string[]>()

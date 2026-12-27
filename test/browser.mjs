@@ -340,7 +340,9 @@ await step('seen by everybody: it leaves the vote', async () => {
   const change = t => casey.waitForFunction(x => document.querySelector('[data-ask] h3')?.textContent !== x, t)
   await ask.getByRole('button', { name: 'Not now' }).click(); await casey.getByText(`${what}: not before`).waitFor(); await change(what)
   // changed your mind later: "Left out by you" is in plain sight, and bringing it back can be undone too
-  const out = casey.getByRole('region', { name: 'Left out by you' }); const its = out.locator('li', { hasText: what }); const back = its.getByRole('button', { name: 'Bring it back' }); await its.getByText('You said "Not now"').waitFor(); await its.scrollIntoViewIfNeeded(); await shot(casey, 'left-out-by-you')
+  const out = casey.getByRole('region', { name: 'Left out by you' }); const its = out.locator('li', { hasText: what }); const back = its.getByRole('button', { name: 'Bring it back' }); await its.getByText('You said "Not now" here').waitFor();
+  // only in this group: Office doesn't know about it
+  assert.deepEqual(await casey.evaluate(async t => Promise.all(['us', 'office'].map(async l => (await (await fetch(`/api/list/${l}`)).json()).leftOut.some(o => o.name === t && o.why.startsWith('not now')))), what), [true, false]); await its.scrollIntoViewIfNeeded(); await shot(casey, 'left-out-by-you')
   await back.click(); await its.waitFor({ state: 'detached' }); await ask.getByText(what).waitFor(); await casey.locator('.toast').getByRole('button', { name: 'Undo' }).click(); await its.waitFor(); await change(what)
   await back.click(); await ask.getByText(what).waitFor(); await ask.getByRole('button', { name: 'Not now' }).click(); await casey.getByText(`${what}: not before`).waitFor(); await change(what)
   await casey.locator('.toast').getByRole('button', { name: 'Undo' }).click(); await casey.getByText(`Undone: ${what}`).waitFor(); await ask.getByText(what).waitFor()   // Undo's own message comes last, and would replace the next one

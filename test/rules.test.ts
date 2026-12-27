@@ -558,11 +558,11 @@ test('what somebody has seen counts by how much they liked it, next to what othe
   star(db, 'connie', 11); star(db, 'casey', 12, 13); L.setCurrent(db, 'us', 'casey', 20); forward(db, 'us', 'casey', [12, 13]); forward(db, 'us', 'connie'); L.confirm(db, 'us', 'casey', 12)
   assert.deepEqual(all(db, 'SELECT person FROM wins').map(w => w.person), ['casey']); forward(db, 'us', 'casey', [13]); forward(db, 'us', 'connie', [11]); assert.deepEqual(round(db, 'us')!.result.map(x => x.id), [11, 13])
 })
-test('not for a while: seen, it leaves the votes of that person\'s groups, without penalty, and comes back by itself', () => {
+test('not for a while, everywhere: that person doesn\'t put it forward, the others still can, and it comes back by itself', () => {
   const db = world(); star(db, 'connie', 1); star(db, 'casey', 1, 2); star(db, 'alice', 1); L.act(db, 'casey', 1, 'seen')
   assert.throws(() => L.act(db, 'casey', 1, 'rest', undefined, 2), refused(400)); L.act(db, 'casey', 1, 'rest')
-  for (const l of ['us', 'office']) assert.ok(!L.groupOrder(db, l, 'film').includes(1)); assert.ok(L.groupOrder(db, 'connie', 'film').includes(1))   // she can still watch it alone
-  assert.deepEqual(L.view(db, 'us', 'connie').leftOut.map(o => [o.id, o.who, !!o.until]), [[1, 'Casey', true]]); assert.equal(L.cards(db, 'casey', 'watched', 'film').left, 0)
+  for (const l of ['us', 'office', 'connie']) assert.ok(L.groupOrder(db, l, 'film').includes(1))   // connie and alice want it: casey can say no (owner, 2026-12-27)
+  assert.deepEqual([L.view(db, 'us', 'connie').leftOut, L.view(db, 'us', 'casey').leftOut.map(o => [o.id, o.why, o.mine, !!o.until])], [[], [[1, 'not now anywhere', true, true]]]); assert.equal(L.cards(db, 'casey', 'watched', 'film').left, 0)
   assert.deepEqual([all(db, 'SELECT * FROM noes').length, L.rankingOf(db, 'connie', 'film').order], [0, [1]])
   run(db, 'UPDATE rests SET until = ?', Date.now() - 1); assert.ok(L.groupOrder(db, 'us', 'film').includes(1)); assert.equal(L.fancy(db, 'casey', 'film')[0]!.card.id, 1)   // asked again
   L.act(db, 'casey', 1, 'rest', undefined, 1); L.undo(db, 'casey'); L.act(db, 'casey', 1, 'rest', undefined, 1); L.act(db, 'casey', 1, 'wake'); assert.ok(L.groupOrder(db, 'us', 'film').includes(1))
@@ -570,8 +570,8 @@ test('not for a while: seen, it leaves the votes of that person\'s groups, witho
   // not seen: only that person's own favourite rests
   L.act(db, 'connie', 1, 'rest', undefined, 6); assert.deepEqual(L.favourites(db, 'connie', 'film'), []); assert.ok(L.groupOrder(db, 'office', 'film').includes(1))
   // and only that person sees it under "Left out for now", in all their lists, to take it back
-  const own = (l: string, who: string) => L.view(db, l, who).leftOut.map(o => [o.id, o.why, o.mine]); for (const l of ['us', 'office', 'connie']) assert.deepEqual(own(l, 'connie'), [[1, 'not now', true]]); assert.deepEqual(own('office', 'alice'), [])
-  L.act(db, 'connie', 1, 'wake'); assert.deepEqual([own('us', 'connie'), L.favourites(db, 'connie', 'film')], [[], [1]]); L.undo(db, 'connie'); assert.deepEqual(own('us', 'connie'), [[1, 'not now', true]])
+  const own = (l: string, who: string) => L.view(db, l, who).leftOut.map(o => [o.id, o.why, o.mine]); for (const l of ['us', 'office', 'connie']) assert.deepEqual(own(l, 'connie'), [[1, 'not now anywhere', true]]); assert.deepEqual(own('office', 'alice'), [])
+  L.act(db, 'connie', 1, 'wake'); assert.deepEqual([own('us', 'connie'), L.favourites(db, 'connie', 'film')], [[], [1]]); L.undo(db, 'connie'); assert.deepEqual(own('us', 'connie'), [[1, 'not now anywhere', true]])
   assert.throws(() => L.act(db, 'connie', 7, 'rest', undefined, 1), refused(409))
   // a no to something you have seen is no penalty either
   for (let i = 0; i < 4; i++) { run(db, 'DELETE FROM skips'); L.voteFilm(db, 'office', 'casey', 1, false); L.skip(db, 'office', 'casey', 1) } assert.equal(all(db, 'SELECT * FROM noes').length + L.reviewsOf(db, 'casey').length, 0)
@@ -589,11 +589,36 @@ test('carry on: the next five, and the next, then the backlog, until everything 
   if (anime(db).r.settled < 20) { go('next'); assert.ok(anime(db).want > 5); run(db, 'UPDATE goals SET until = 0'); assert.equal(anime(db).want, 5); go('next'); go('stop'); assert.equal(anime(db).want, 5) }
 })
 test('left out by two people: each sees their own, and takes back only that', () => {
-  const db = world(); star(db, 'connie', 1); for (const p of ['casey', 'alice']) { L.act(db, p, 1, 'seen'); L.act(db, p, 1, 'rest') }
+  const db = world(); star(db, 'connie', 1); for (const p of ['casey', 'alice']) { L.act(db, p, 1, 'seen'); L.act(db, p, 1, 'done') }
   const out = (who: string) => L.view(db, 'office', who).leftOut.map(o => [o.why, o.who, o.mine]); assert.deepEqual([out('casey'), out('alice')], [[['seen', 'Casey', true]], [['seen', 'Alice', true]]]); assert.equal(out('connie')[0]![2], false)
-  L.act(db, 'alice', 1, 'wake'); assert.deepEqual([out('casey'), out('alice')], [[['seen', 'Casey', true]], [['seen', 'Casey', false]]]); L.act(db, 'casey', 1, 'wake'); assert.deepEqual([out('casey'), L.groupOrder(db, 'office', 'film').includes(1)], [[], true])
+  L.act(db, 'alice', 1, 'shelf'); assert.deepEqual([out('casey'), out('alice')], [[['seen', 'Casey', true]], [['seen', 'Casey', false]]]); L.act(db, 'casey', 1, 'shelf'); assert.deepEqual([out('casey'), L.groupOrder(db, 'office', 'film').includes(1)], [[], true])
 })
-test('not now: longer each time, for new things and for rewatches; the third time a favourite is asked about', () => {
+test('not now on Vote: for that group only, whatever you have seen, and nobody else is kept from it', () => {
+  const db = world(); star(db, 'casey', 11, 12, 13); star(db, 'connie', 12); rankAll(db, 'casey', 'series'); L.setCurrent(db, 'us', 'casey', 20); L.setCurrent(db, 'office', 'casey', 19)
+  const mine = (l: string, who = 'casey') => L.candidates(db, l, who, 'anime'); const order = JSON.stringify(L.rankingOf(db, 'casey', 'series')); const months = (at: number) => Math.round((at - Date.now()) / 86_400_000 / 30.4)
+  const out = (l: string, who = 'casey') => L.view(db, l, who).leftOut.map(o => [o.id, o.why, o.mine])
+  for (const l of ['us', 'office']) L.propose(db, l, 'casey', 'anime', [11, 12], false)
+  assert.equal(months(L.notNow(db, 'us', 'casey', 11)), 1); L.notNow(db, 'us', 'casey', 12)
+  assert.deepEqual([mine('us'), mine('office'), mine('casey'), mine('us', 'connie')], [[13], [11, 12, 13], [11, 12, 13], [12]]); assert.equal(JSON.stringify(L.rankingOf(db, 'casey', 'series')), order)   // the ranking doesn't notice
+  assert.deepEqual(all(db, 'SELECT list, title FROM proposals ORDER BY title').map(p => [p.list, p.title]), [['office', 11], ['office', 12]])
+  assert.deepEqual([out('us'), out('us', 'connie'), out('office'), out('casey')], [[[11, 'not now', true], [12, 'not now', true]], [], [], []])   // only who said it, only there
+  assert.deepEqual([L.card(db, 12, 'casey', 'us'), L.card(db, 12, 'casey', 'office')].map(c => [c.stars, c.own]), [[['Connie'], false], [['Casey', 'Connie'], true]])
+  L.undo(db, 'casey'); assert.deepEqual(mine('us'), [12, 13]); L.redo(db, 'casey'); assert.deepEqual(mine('us'), [13]); L.wakeHere(db, 'us', 'casey', 12); assert.deepEqual(mine('us'), [12, 13]); L.undo(db, 'casey'); assert.deepEqual(mine('us'), [13])
+  // longer each time, counted for each group; the third time Pick asks nothing; over by itself
+  const again = (l: string) => { run(db, 'UPDATE not_now SET until = 1'); return months(L.notNow(db, l, 'casey', 11)) }
+  assert.deepEqual([again('us'), again('us'), again('office'), again('us'), again('us')], [3, 6, 1, 12, 12]); assert.deepEqual(L.reviewsOf(db, 'casey'), []); run(db, 'UPDATE not_now SET until = 1'); assert.deepEqual([mine('us'), out('us')], [[11, 12, 13], []])
+  // seen: no longer their recommendation there, and connie can still put it forward and win with it
+  L.act(db, 'casey', 12, 'seen'); L.act(db, 'casey', 14, 'seen'); assert.ok(L.groupOrder(db, 'us', 'series').includes(14)); L.notNow(db, 'us', 'casey', 12); L.notNow(db, 'us', 'casey', 14)
+  assert.deepEqual([L.groupOrder(db, 'us', 'series').includes(12), L.groupOrder(db, 'us', 'series').includes(14), L.groupOrder(db, 'office', 'series').includes(14)], [true, false, true]); assert.deepEqual(out('us'), [[12, 'not now', true], [14, 'not now', true]])
+  forward(db, 'us', 'casey', [13]); forward(db, 'us', 'connie', [12]); assert.deepEqual(round(db, 'us')!.field.sort(), [12, 13]); L.vote(db, 'us', 'casey', 'anime', { order: [13, 12], no: [] })
+  // wanting it, or being done with it, ends it in every group; Browse's own is for everywhere, and Vote takes either back
+  star(db, 'casey', 15); for (const l of ['us', 'office', 'casey']) L.notNow(db, l, 'casey', 15); L.act(db, 'casey', 15, 'want'); assert.equal(all(db, 'SELECT * FROM not_now WHERE title = 15').length, 0); L.undo(db, 'casey'); assert.equal(all(db, 'SELECT * FROM not_now WHERE title = 15').length, 3)
+  L.act(db, 'casey', 15, 'rest'); assert.deepEqual(out('us').filter(o => o[0] === 15), [[15, 'not now anywhere', true]]); L.wakeHere(db, 'us', 'casey', 15); assert.deepEqual([out('us').some(o => o[0] === 15), out('office').filter(o => o[0] === 15)], [false, [[15, 'not now', true]]])
+  assert.throws(() => L.notNow(db, 'us', 'casey', 18), refused(409)); assert.throws(() => L.notNow(db, 'students', 'alice', 12), refused(403))
+  // whoever leaves the group, and a group that goes, take theirs along
+  P.saveGroup(db, 'office', { members: ['connie', 'alice'], owner: 'connie' }); P.removeGroup(db, 'us'); assert.deepEqual(all(db, 'SELECT DISTINCT list FROM not_now').map(r => r.list), ['casey'])
+})
+test('not now everywhere: longer each time, for new things and for rewatches; the third time a favourite is asked about', () => {
   const db = world(); star(db, 'casey', 1, 2); star(db, 'connie', 3); L.act(db, 'casey', 3, 'seen'); const months = (at: number | null) => Math.round((at! - Date.now()) / 86_400_000 / 30.4)
   for (const id of [1, 3]) {
     const got = [1, 2, 3, 4, 5].map(() => { const m = months(L.act(db, 'casey', id, 'rest')); run(db, 'UPDATE rests SET until = 1'); return m }); assert.deepEqual(got, [1, 3, 6, 12, 12])
@@ -615,7 +640,7 @@ test('the vote: first what somebody still wants to see, backed by who has seen i
 })
 
 // Everything a group's decision may touch, without the row numbers of picks.
-const state = (db: any) => Object.fromEntries([...['queue', 'rounds', 'proposals', 'entered', 'finalists', 'ballots', 'wins', 'skips', 'votes', 'tonight', 'noes', 'reviews', 'wants', 'finished', 'not_here'].map(t => [t, all(db, `SELECT * FROM ${t}`).map(r => JSON.stringify(r)).toSorted()]),
+const state = (db: any) => Object.fromEntries([...['queue', 'rounds', 'proposals', 'entered', 'finalists', 'ballots', 'wins', 'skips', 'votes', 'tonight', 'noes', 'reviews', 'wants', 'finished', 'not_here', 'not_now'].map(t => [t, all(db, `SELECT * FROM ${t}`).map(r => JSON.stringify(r)).toSorted()]),
   ['facts', all(db, 'SELECT person, winner, loser FROM facts').map(r => JSON.stringify(r)).toSorted()], ['shortlist', all(db, "SELECT person, title, state FROM shortlist WHERE state != 'in'").map(r => JSON.stringify(r)).toSorted()]])
 const lastOf = (db: any, list: string, kind: 'queues' | 'films' = 'queues', i = 0) => (L.view(db, list, 'casey')[kind][i] as any).undo
 test('every decision about the queue can be taken back, last first, and everything is as it was', () => {
@@ -669,10 +694,10 @@ test('redo of a film: chosen or skipped again, and what a third no did to a rank
 })
 test('redo of your own: swipes, picks, not now, seen it and ratings, there and back, until you do something new', () => {
   const db = world(); star(db, 'casey', 1, 2, 3, 4); const me = 'casey'
-  const state = () => JSON.stringify([['stars', 'title'], ['deck', 'title, choice'], ['ratings', 'title, score'], ['seen', 'title, watched'], ['facts', 'id, winner, loser'], ['laters', 'a, b'], ['rests', 'title, times'], ['shortlist', 'title, state'], ['reviews', 'title']].map(([t, c]) => all(db, `SELECT ${c} FROM ${t} WHERE person = 'casey'`).map(r => JSON.stringify(r)).sort()))
+  const state = () => JSON.stringify([['stars', 'title'], ['deck', 'title, choice'], ['ratings', 'title, score'], ['seen', 'title, watched'], ['facts', 'id, winner, loser'], ['laters', 'a, b'], ['rests', 'title, times'], ['not_now', 'list, title, times'], ['shortlist', 'title, state'], ['reviews', 'title']].map(([t, c]) => all(db, `SELECT ${c} FROM ${t} WHERE person = 'casey'`).map(r => JSON.stringify(r)).sort()))
   const q = () => L.rankingOf(db, me, 'film').ask!
   const steps = [() => L.swipe(db, me, 5, 'new', 'left'), () => L.swipe(db, me, 6, 'new', 'right'), () => L.swipe(db, me, 11, 'new', 'up'), () => L.swipe(db, me, 11, 'watched', 'up', 8), () => { const [a, ...b] = q(); L.pick(db, me, a!, b) },
-    () => L.askLater(db, me, q()), () => L.rankAgain(db, me, 1), () => L.act(db, me, 2, 'rest'), () => L.act(db, me, 3, 'seen'), () => L.act(db, me, 3, 'done')]
+    () => L.askLater(db, me, q()), () => L.rankAgain(db, me, 1), () => L.act(db, me, 2, 'rest'), () => L.notNow(db, 'us', me, 3), () => L.act(db, me, 3, 'seen'), () => L.act(db, me, 3, 'done')]
   const states = [state()]; for (const s of steps) { s(); states.push(state()) } assert.equal(L.canRedo(db, me), false)
   for (let round = 0; round < 2; round++) {
     for (let i = steps.length; i > 0; i--) { assert.ok(L.undo(db, me)); assert.equal(state(), states[i - 1], `undo ${i}`) } assert.equal(L.undo(db, me), null)

@@ -67,6 +67,7 @@ test('everything that keeps it, each with its reason', () => {
     ['a favourite somebody has yet to see', db => L.act(db, 'jude', 1, 'star'), /^A favourite of Jude, who hasn't seen it$/],
     ['two of them', (db) => { L.act(db, 'jude', 1, 'star'); L.act(db, 'alice', 1, 'star') }, /^A favourite of Alice and Jude, who haven't seen it$/],
     ['a rewatch', (db) => { L.act(db, 'alice', 1, 'seen'); L.act(db, 'alice', 1, 'rewatch') }, /^Alice would rewatch it$/],
+    ['put away for a while, in one group', (db) => { L.act(db, 'alice', 1, 'seen'); L.notNow(db, 'office', 'alice', 1) }, /^Alice said "Not now"/],
     ['put away for a while', (db) => { L.act(db, 'alice', 1, 'seen'); L.act(db, 'alice', 1, 'rest') }, /^Alice said "Not now"/],
     ['a hate watch', db => L.act(db, 'jude', 1, 'hate'), /^A hate watch of Jude$/],
     ['a queue', db => run(db, "INSERT INTO queue VALUES ('students', 'anime', 1, 1, 1)"), /^In the plans of Students$/],

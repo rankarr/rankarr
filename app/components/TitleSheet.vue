@@ -113,7 +113,7 @@ onUnmounted(() => { removeEventListener('keydown', key); document.body.style.ove
         <button v-if="!t.seen" class="yes" :aria-pressed="t.hate" :disabled="busy" @click="t.hate ? act('unhate', 'No longer a hate watch') : act('hate', `${t.name} is a hate watch`)">Hate watch</button>
         <RestPicker v-if="t.star && !t.rest" :busy="busy" @rest="rest" />
       </div>
-      <p v-if="t.rest" class="hint small">{{ t.seen ? 'Out of your groups\' votes' : 'Out of your ranking' }} until {{ until(t.rest) }}. <button class="plain small" :disabled="busy" @click="act('wake', 'Back again')">Bring it back now</button></p>
+      <p v-if="t.rest" class="hint small">{{ t.seen ? 'You don\'t recommend it to your groups' : 'Out of your ranking' }} until {{ until(t.rest) }}. <button class="plain small" :disabled="busy" @click="act('wake', 'Back again')">Bring it back now</button></p>
       <template v-if="t.seen">
         <p v-if="t.unseenBy.length && !t.shelf && !t.rest" class="hint small">{{ and(t.unseenBy) }} {{ t.unseenBy.length > 1 ? "haven't" : "hasn't" }} seen it, so it can come up in your votes. A good rating or "Rewatch someday" brings it up sooner.</p>
         <div class="row">
