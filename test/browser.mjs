@@ -146,7 +146,7 @@ step('browse: search, filters, favourite, seen it and back, rate, rewatch, rank 
   await sheet.getByRole('button', { name: 'Rewatch someday' }).click(); await p.goBack(); await sheet.waitFor({ state: 'detached' })
   await p.getByLabel('Show').selectOption({ label: 'Rewatch someday' }); await tile('Pocket Planet 24').click(); await p.unroute('**/api/title', slow); await p.waitForTimeout(300); await shot(p, 'sheet'); await sheet.getByRole('button', { name: 'Watched' }).click(); await sheet.getByRole('button', { name: 'Take it back' }).click(); await sheet.getByRole('button', { name: 'Rewatch someday' }).waitFor({ state: 'detached' }); assert.equal(await sheet.getByRole('button', { name: 'Not now' }).count(), 0)
   await p.keyboard.press('Escape'); await sheet.waitFor({ state: 'detached' }); await p.getByLabel('Show').selectOption({ label: 'Never looked at' })
-  await tile('Pocket Planet 22').click(); const want = sheet.getByRole('button', { name: 'Really want to' }); await want.click(); await sheet.getByText('At the top, until you rank it').waitFor(); await p.waitForTimeout(300); await shot(p, 'want')
+  await tile('Pocket Planet 22').click(); const want = sheet.getByRole('button', { name: /^(Move to top|At the top)$/ }); await want.click(); await sheet.getByText('At the top, until you rank it').waitFor(); await p.waitForTimeout(300); await shot(p, 'want')
   await want.click(); await sheet.getByText('A favourite, not ranked yet').waitFor(); await want.click(); await p.locator('.toast').getByRole('button', { name: 'Rank it' }).click(); await p.locator('.three .choice', { hasText: 'Pocket Planet 22' }).waitFor(); await p.locator('ol li').first().getByText('Pocket Planet 22').waitFor(); await shot(p, 'want-pick')
   // and "About" under a pick shows the same window over the page
   await p.locator('.three').getByRole('button', { name: 'About Pocket Planet 22' }).click(); await sheet.getByRole('heading', { name: 'Pocket Planet 22' }).waitFor(); await sheet.getByRole('button', { name: 'Close' }).click(); await sheet.waitFor({ state: 'detached' }); assert.equal(new URL(p.url()).pathname, '/pick')
@@ -374,8 +374,9 @@ await step('watched deck: rate, then done', async () => {
   await connie.getByRole('button', { name: 'Rate' }).click(); await connie.getByRole('button', { name: '8', exact: true }).click(); await connie.getByText('You gave it 8').waitFor(); await shot(connie, 'watched')
   await connie.getByRole('button', { name: 'Done with it' }).click(); await connie.getByText('All done!').waitFor(); await connie.waitForTimeout(300); await shot(connie, 'all-done'); await connie.getByRole('button', { name: /^Everything\s*series$/ }).click(); await connie.locator('article:not(.under) .about', { hasText: 'episodes' }).waitFor()
   // ten at a time, however many there are; an undo brings the last one back, and ten more are there for who wants them
-  const count = connie.locator('.count'); const leave = connie.getByRole('button', { name: 'Leave' }); assert.equal(await count.innerText(), '10 left')
+  const count = connie.locator('.count'); const leave = connie.getByRole('button', { name: 'Leave' }); assert.equal(await count.innerText(), '10 left'); assert.equal(await connie.locator('.deck article').count(), 2)
   for (let n = 9; n > 0; n--) { await leave.click(); await connie.locator('.count', { hasText: new RegExp(`^${n} left$`) }).waitFor() }
+  assert.equal(await connie.locator('.deck article').count(), 1)   // nothing lies under the last of the ten
   // what is left is asked for after the tenth; an undo before that has been answered still brings the card back
   let free; const hold = new Promise((r) => { free = r }); await connie.route('**/api/deck?*', async (r) => { await hold; await r.continue() })
   await leave.click(); await connie.getByRole('heading', { name: '10 done!' }).waitFor(); await connie.waitForTimeout(300); await shot(connie, 'ten-done')

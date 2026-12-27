@@ -8,6 +8,7 @@
 :root.hate { --ink: #250d14; --panel: #3a1620; --raised: #4d1f2c; --line: #6b3040; --muted: #d3a3ae; --gold: #ff8a78; --nav: #30111a; }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 html, body, #__nuxt { height: 100%; }
+@supports (-webkit-touch-callout: none) { html { -webkit-text-size-adjust: 100%; } }   /* an iPhone on its side makes letters larger by itself; only there: on Android this would switch off the phone's own text size */
 body { margin: 0; background: var(--ink); color: var(--text); overscroll-behavior: none; }
 h1, h2, h3, p { margin: 0; }
 h1 { font-size: 1.6rem; letter-spacing: -.02em; }

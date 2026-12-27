@@ -1,11 +1,11 @@
 #!/bin/bash
 # Builds Up Next (type checks and unit tests are part of the build), then clicks through it in a browser: browser.mjs,
-# browser-tv.mjs and browser-upto.mjs at the same time, each with a made-up house of its own.
-# test/all.sh OUTDIR [STORY...]   STORY: one of those three, twice to see if it fails now and then; without: each once.
+# browser-tv.mjs, browser-upto.mjs and browser-fit.mjs at the same time, each with a made-up house of its own.
+# test/all.sh OUTDIR [STORY...]   STORY: one of those four, twice to see if it fails now and then; without: each once.
 # (OUTDIR: logs and screenshots; the run before stays in OUTDIR.before). Exit 0: everything passed.
 set -uo pipefail
 cd "$(dirname "$0")/.."
-out=$(realpath "${1:?a folder for logs and screenshots}"); shift; [ $# -gt 0 ] || set -- browser.mjs browser-tv.mjs browser-upto.mjs; pw=1.66.1
+out=$(realpath "${1:?a folder for logs and screenshots}"); shift; [ $# -gt 0 ] || set -- browser.mjs browser-tv.mjs browser-upto.mjs browser-fit.mjs; pw=1.66.1
 node=$(sed -n 's/^FROM \(node:[^ ]*\) AS build$/\1/p' Dockerfile)   # the version Renovate keeps
 rm -rf "$out.before"; [ ! -e "$out" ] || mv "$out" "$out.before"; mkdir -p "$out/npm"
 

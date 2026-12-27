@@ -52,7 +52,7 @@ a { color: var(--gold); } ol { list-style: none; margin: 0; padding: 0; }
 .one { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: .8rem 1rem; align-items: start; }
 .ask { background: var(--raised); border-radius: 12px; padding: .8rem; } .ask .buttons button:not(.main) { background: var(--panel); }
 .about { display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; margin-top: .4rem; }
-.wide { grid-column: 1 / -1; } .buttons { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem; } .buttons button { padding: .4rem .3rem; line-height: 1.15; }
+.wide { grid-column: 1 / -1; } .buttons { display: flex; flex-wrap: wrap; gap: .5rem; } .buttons button { flex: 1 1 calc(50% - .25rem); min-width: max-content; padding: .4rem .3rem; } @media (max-width: 400px) { .buttons button { font-size: .9rem; } }
 .mine li { display: grid; grid-template-columns: 1.6rem minmax(0, 1fr) auto auto; align-items: center; border-bottom: 1px solid var(--line); min-height: 44px; } .mine b { color: var(--gold); } .mine button { min-width: 44px; font-size: 1.1rem; }
 .end { border-top: 1px solid var(--line); padding-top: .9rem; }
 </style>

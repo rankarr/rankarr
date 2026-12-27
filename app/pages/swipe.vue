@@ -56,6 +56,8 @@ onUnmounted(() => clearTimeout(fade))
 const drag = reactive({ on: false, x: 0, y: 0, out: '' as '' | Way })
 // What has to be decided (a show that is back, or stopped halfway) lies on top of Everything, films or series, and doesn't count for the ten.
 const top = computed(() => cards.value?.[0]?.ask || done.value < ROUND ? cards.value?.[0] : undefined)
+// Nothing under the last of the ten (owner, 2026-12-27): the deck is empty until ten more are asked for.
+const pile = computed(() => { const [c, next] = cards.value ?? []; return next && (next.ask || done.value + (c!.ask ? 0 : 1) < ROUND) ? [next, c!] : c ? [c] : [] })
 const labels = computed(() => top.value?.ask ? askWays(top.value.ask) : LABELS[deck.value])
 
 const slow = ref(false); let soon: ReturnType<typeof setTimeout> | undefined
@@ -148,7 +150,7 @@ watch([deck, kind, part, season], () => { if (quiet) { quiet = false; return } l
     <template v-if="cards">
       <template v-if="top">
         <div class="deck">
-          <article v-for="c in cards.slice(0, 2).reverse()" :key="c.id" :style="c === top ? moved : undefined" :class="{ under: c !== top }" :aria-hidden="c !== top"
+          <article v-for="c in pile" :key="c.id" :style="c === top ? moved : undefined" :class="{ under: c !== top }" :aria-hidden="c !== top"
             v-on="c === top ? { pointerdown: down, pointermove: move, pointerup: up, pointercancel: up } : {}">
             <PosterImg :c="c" bare />
             <div class="about">
@@ -205,7 +207,7 @@ watch([deck, kind, part, season], () => { if (quiet) { quiet = false; return } l
 <style scoped>
 .grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .5rem; width: min(100%, 34rem); justify-self: center; } .grid.one { grid-template-columns: minmax(0, 11rem); justify-content: center; }
 .main-three button { min-height: 52px; padding: .4rem .4rem; line-height: 1.15; font-weight: 700; border-color: #6d6382; }
-.lower button { padding: .3rem; min-height: 44px; font-size: .88rem; font-weight: 500; background: none; border-color: var(--line); color: var(--muted); }
+.lower button { padding: .3rem; min-height: 44px; font-size: min(.88rem, 4.6vw); font-weight: 500; white-space: nowrap; background: none; border-color: var(--line); color: var(--muted); }
 .tabs { display: grid; grid-template-columns: repeat(4, auto); margin: 0; padding: 3px 0; } .tabs button { position: relative; padding-inline: .3rem; font-size: clamp(.78rem, 3.75vw, 1rem); } .tabs i { position: absolute; top: .35rem; right: .45rem; width: 7px; height: 7px; border-radius: 50%; background: var(--gold); }
 .page { gap: .8rem; justify-items: stretch; }
 .deck { position: relative; width: min(100%, calc((100dvh - var(--edges) - 22.1rem) * .667)); min-width: 128px; aspect-ratio: 2 / 3; margin: 0 auto; }

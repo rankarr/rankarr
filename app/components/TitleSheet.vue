@@ -51,7 +51,7 @@ async function rank() { if (await act('rank', `${props.t.name} is up for a place
 // First of all from now on, and the first thing Pick asks about; they can go and rank it at once, or carry on browsing.
 async function want() {
   if (props.t.want) return act('unwant', 'Still a favourite, no longer at the top')
-  if (await act('want', '')) say(`${props.t.name} is at the top of your picks`, () => { toPick() }, 'Rank it')
+  if (await act('want', '')) say(`${props.t.name} is at the top of your list`, () => { toPick() }, 'Rank it')
 }
 const rate = (n: number) => act('rate', `You gave it ${n}`, { score: n })
 const standing = computed(() => {
@@ -111,7 +111,7 @@ onUnmounted(() => { removeEventListener('keydown', key); document.body.style.ove
       <button v-if="canGet" class="main wide" :disabled="busy" @click="getIt"><ActIcon of="get" />Get it now</button>
       <PutForward v-if="t.kind === 'series'" :t="t" />
       <div v-if="t.known && !t.seen" class="pair">
-        <button v-if="t.place !== 1" class="want" :aria-pressed="t.want" :disabled="busy" @click="want"><ActIcon of="top" />Really want to</button>
+        <button v-if="t.place !== 1" class="want" :aria-pressed="t.want" :disabled="busy" @click="want"><ActIcon of="top" />{{ t.want ? 'At the top' : 'Move to top' }}</button>
         <button :disabled="busy" @click="rank"><ActIcon of="rank" />{{ t.ranked || t.place ? 'Rank it again' : 'Rank it now' }}</button>
       </div>
       <div v-if="t.seen" class="pair">
@@ -121,7 +121,7 @@ onUnmounted(() => { removeEventListener('keydown', key); document.body.style.ove
       <div class="one" role="group" aria-label="Where it stands for you">
         <button :aria-pressed="t.star" :disabled="busy" @click="t.star ? act('unstar', 'No longer a favourite') : act('star', `${t.name} is a favourite`, {}, undo)"><ActIcon of="heart" />Favourite</button>
         <button class="no" :aria-pressed="t.hate" :disabled="busy" @click="t.hate ? act('unhate', 'No longer a hate watch') : act('hate', `${t.name} is a hate watch`, {}, undo)"><ActIcon of="hate" />Hate watch</button>
-        <button :aria-pressed="t.seen ? 'true' : t.upto ? 'mixed' : 'false'" :aria-expanded="t.kind === 'series' ? picking : undefined" :disabled="busy" @click="watched"><ActIcon :of="t.upto && !t.seen ? 'half' : 'seen'" />{{ t.upto && !t.seen ? `Watched to ${t.upto}` : 'Watched' }}</button>
+        <button :aria-pressed="t.seen ? 'true' : t.upto ? 'mixed' : 'false'" :aria-expanded="t.kind === 'series' ? picking : undefined" :aria-label="t.upto && !t.seen ? `Watched to ${t.upto}` : undefined" :disabled="busy" @click="watched"><ActIcon :of="t.upto && !t.seen ? 'half' : 'seen'" />{{ t.upto && !t.seen ? `To ${t.upto}` : 'Watched' }}</button>
       </div>
       <WatchedPick v-if="picking" :t="t" @done="picking = false" @cancel="picking = false" />
       <p v-if="t.rest" class="hint small">{{ t.seen ? 'You don\'t recommend it to your groups' : 'Out of your ranking' }} until {{ until(t.rest) }}. <button class="plain small" :disabled="busy" @click="act('wake', 'Back again')">Bring it back now</button></p>
@@ -141,8 +141,8 @@ onUnmounted(() => { removeEventListener('keydown', key); document.body.style.ove
 .head { display: grid; grid-template-columns: 110px 1fr auto; gap: 1rem; align-items: start; } .head .stack { gap: .35rem; }
 h1 { font-size: 1.3rem; line-height: 1.2; }
 .gold { color: var(--gold); } .seen-to { color: var(--yes); }
-/* Every button in a row has the same size (owner, 2026-12-27). */
-.wide, .pair button { display: flex; align-items: center; gap: .55rem; border-radius: 14px; } .wide { justify-content: center; } .pair { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: .5rem; } .pair button { padding: .3rem .8rem; line-height: 1.15; text-align: left; }
+/* Every button in a row has the same size (owner, 2026-12-27), and its words stay on one line: two that don't fit beside each other go below each other. */
+.wide, .pair button { display: flex; align-items: center; gap: .55rem; border-radius: 14px; } .wide { justify-content: center; } .pair { display: flex; flex-wrap: wrap; gap: .5rem; } .pair button { flex: 1 1 0; min-width: max-content; white-space: nowrap; gap: .4rem; padding: .3rem .5rem .3rem .6rem; font-size: .9rem; } @media (min-width: 420px) { .pair button { gap: .55rem; padding-inline: .8rem; font-size: 1rem; } }
 .one { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 3px; padding: 3px; border: 1px solid var(--line); border-radius: 14px; background: var(--ink); } .one button { border: 0; background: none; border-radius: 11px; color: var(--muted); display: grid; justify-items: center; align-content: center; gap: .15rem; padding: .3rem .2rem; min-height: 50px; font-size: .84rem; line-height: 1.15; }
 .one [aria-pressed="true"] { background: var(--yes); color: #06281a; } .one .no[aria-pressed="true"] { background: var(--no); color: #350c05; } .one [aria-pressed="mixed"] { color: var(--yes); box-shadow: inset 0 0 0 1px var(--yes); }
 .about { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; } .about.more { display: block; } .longer { justify-self: start; min-height: 32px; margin: -.8rem 0 -.4rem; padding: 0; text-decoration: underline; }
