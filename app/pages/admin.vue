@@ -12,6 +12,12 @@ const person = reactive({ id: '', name: '', email: '', solo: false, direct: fals
 const fresh = (): Group => ({ id: '', name: '', icon: '', owner: '', members: [], series: [...PARTS_OF.series], film: [...PARTS_OF.film] })
 const group = ref(fresh())
 
+// Tabs (owner, 2026-12-27). The one that is open is in the address, so a reload stays there; what is typed in the others stays too.
+const TABS = [{ id: 'people', name: 'People' }, { id: 'groups', name: 'Groups' }, { id: 'elsewhere', name: 'Watched elsewhere' }]
+const tab = ref(TABS.find(t => `#${t.id}` === location.hash)?.id ?? 'people')
+const open = (id: string) => { tab.value = id; note.value = ''; history.replaceState(history.state, '', `#${id}`) }
+const unsaved = (id: string) => id === 'people' ? d.value.people.some(p => changed('p', p)) : id === 'groups' && d.value.groups.some(g => changed('g', g))
+
 async function call<T>(path: string, body?: object): Promise<T> {
   const r = await fetch(`/api/admin/${path}`, { method: body ? 'POST' : 'GET', headers: body ? { 'Content-Type': 'application/json' } : {}, body: body && JSON.stringify(body) })
     .catch(() => { throw new Error('No connection. Try again in a moment.') })
@@ -74,8 +80,8 @@ const flip = <T,>(l: T[], x: T) => l.includes(x) ? l.splice(l.indexOf(x), 1) : l
   </main>
   <main v-else-if="state === 'in'" class="admin">
     <header><h1>Up Next admin</h1><p role="status" :class="bad ? 'names no' : 'names'">{{ note }}</p><button class="plain" :disabled="busy" @click="signOut">Sign out</button></header>
-    <section aria-label="People">
-      <h2>People</h2>
+    <div class="tabs" role="tablist" aria-label="Which part"><button v-for="t in TABS" :key="t.id" role="tab" :aria-selected="t.id === tab" @click="open(t.id)">{{ t.name }}<i v-if="unsaved(t.id)" aria-label="something here isn't saved yet" /></button></div>
+    <section v-show="tab === 'people'" aria-label="People">
       <p class="muted small">The email address is the one they sign in with. It also has to be on Cloudflare's list and among Google's test users.
         Plays from Browse: may start anything that is downloaded on the TV, for themselves (needs "Watches alone too"). Everybody in a group can already start what that group is on.</p>
       <table>
@@ -101,22 +107,7 @@ const flip = <T,>(l: T[], x: T) => l.includes(x) ? l.splice(l.indexOf(x), 1) : l
         </tbody>
       </table>
     </section>
-    <section aria-label="Watched elsewhere">
-      <h2>Watched elsewhere</h2>
-      <p class="muted small">For what somebody saw before it was here, on Netflix say. Tick who, find the series, choose the last episode they saw. It is marked in Jellyfin for each of them, and what isn't here yet when it arrives.</p>
-      <div class="panel elsewhere">
-        <div><label v-for="p in d.people.filter(p => p.jellyfin)" :key="p.id" class="tick"><input type="checkbox" :checked="who.includes(p.id)" :disabled="busy" @change="tick(p.id)">{{ p.name }}</label></div>
-        <form class="find" @submit.prevent="search"><input v-model="words" maxlength="100" placeholder="Series" autocomplete="off" aria-label="Series watched elsewhere"><button :disabled="busy || words.trim().length < 2">Search</button></form>
-        <div v-if="found && !series" class="found"><button v-for="t in found" :key="t.id" :disabled="busy" @click="choose(t)">{{ t.name }}{{ t.year ? ` (${t.year})` : '' }}<span v-if="!t.on_disk" class="muted small"> not here</span></button><p v-if="!found.length" class="muted">No series by that name.</p></div>
-        <template v-if="series">
-          <p><strong>{{ series.name }}</strong><template v-if="far">{{ ' ' }}<span class="muted small">Now: {{ far.people.map(p => `${nameOf(p.id)} ${called(p.at)}`).join(', ') }}</span></template></p>
-          <p v-if="!who.length" class="muted">Tick who has seen it.</p>
-          <SeasonPick v-if="far" :key="`${series.id} ${who.join()}`" :seasons="far.seasons" :at="least" :said="far.people.some(p => p.said)" ask="What is the last one they saw?" :busy="busy" @save="setFar" @clear="setFar(null)" @cancel="series = null; far = null" />
-        </template>
-      </div>
-    </section>
-    <section aria-label="Groups">
-      <h2>Groups</h2>
+    <section v-show="tab === 'groups'" aria-label="Groups">
       <p class="muted small">The owner locks in what the group watches, and can change its members and types in the app, under Settings.
         The arrows set the order of the circles on Vote, for everybody.</p>
       <table>
@@ -135,12 +126,26 @@ const flip = <T,>(l: T[], x: T) => l.includes(x) ? l.splice(l.indexOf(x), 1) : l
         </tbody>
       </table>
     </section>
+    <section v-show="tab === 'elsewhere'" aria-label="Watched elsewhere">
+      <p class="muted small">For what somebody saw before it was here, on Netflix say. Tick who, find the series, choose the last episode they saw. It is marked in Jellyfin for each of them, and what isn't here yet when it arrives.</p>
+      <div class="panel elsewhere">
+        <div><label v-for="p in d.people.filter(p => p.jellyfin)" :key="p.id" class="tick"><input type="checkbox" :checked="who.includes(p.id)" :disabled="busy" @change="tick(p.id)">{{ p.name }}</label></div>
+        <form class="find" @submit.prevent="search"><input v-model="words" maxlength="100" placeholder="Series" autocomplete="off" aria-label="Series watched elsewhere"><button :disabled="busy || words.trim().length < 2">Search</button></form>
+        <div v-if="found && !series" class="found"><button v-for="t in found" :key="t.id" :disabled="busy" @click="choose(t)">{{ t.name }}{{ t.year ? ` (${t.year})` : '' }}<span v-if="!t.on_disk" class="muted small"> not here</span></button><p v-if="!found.length" class="muted">No series by that name.</p></div>
+        <template v-if="series">
+          <p><strong>{{ series.name }}</strong><template v-if="far">{{ ' ' }}<span class="muted small">Now: {{ far.people.map(p => `${nameOf(p.id)} ${called(p.at)}`).join(', ') }}</span></template></p>
+          <p v-if="!who.length" class="muted">Tick who has seen it.</p>
+          <SeasonPick v-if="far" :key="`${series.id} ${who.join()}`" :seasons="far.seasons" :at="least" :said="far.people.some(p => p.said)" ask="What is the last one they saw?" :busy="busy" @save="setFar" @clear="setFar(null)" @cancel="series = null; far = null" />
+        </template>
+      </div>
+    </section>
   </main>
 </template>
 
 <style scoped>
 .login { min-height: 100%; display: grid; place-items: center; padding: 1rem; } .login form { width: min(100%, 360px); padding: 1.6rem; gap: 1rem; } label { display: grid; gap: .3rem; }
-.admin { max-width: 1320px; margin: 0 auto; padding: 2rem; display: grid; gap: 2.5rem; font-size: .95rem; } .admin section { display: grid; gap: .8rem; overflow-x: auto; }
+.admin { max-width: 1320px; margin: 0 auto; padding: 2rem; display: grid; gap: 1.5rem; font-size: .95rem; } .admin section { display: grid; gap: .8rem; overflow-x: auto; }
+.tabs { margin: 0; padding: 3px 0; } .tabs button { position: relative; } .tabs i { position: absolute; top: 3px; right: 6px; width: 9px; height: 9px; border-radius: 50%; background: var(--gold); }
 header { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 1.5rem; }
 table { border-collapse: collapse; width: 100%; min-width: 980px; } th { text-align: left; color: var(--muted); font-size: .8rem; font-weight: 600; padding: .4rem .6rem; } td { padding: .5rem .6rem; border-top: 1px solid var(--line); vertical-align: middle; }
 td input:not([type=checkbox]), td select { min-height: 38px; padding: .35rem .6rem; min-width: 9rem; } td .icon.icon { min-width: 0; width: 4rem; text-align: center; padding-inline: .3rem; } td input[type=email] { min-width: 17rem; }

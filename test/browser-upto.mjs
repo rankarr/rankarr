@@ -16,7 +16,7 @@ const upto = async (p, id) => (await api(p, 'library')).find(t => t.id === id).u
 assert.equal(await casey.evaluate(async () => (await fetch('/api/admin/upto?title=1&people=casey')).status), 404)
 await adm.goto(adminAt); assert.equal(await adm.evaluate(async () => (await fetch('/api/admin/upto', { method: 'POST', body: '{}' })).status), 401)
 await adm.getByLabel('User name').fill('demo-admin'); await adm.getByLabel('Password').fill('demo'); await adm.getByRole('button', { name: 'Sign in' }).click()
-const box = adm.getByRole('region', { name: 'Watched elsewhere' }); for (const n of ['Casey', 'Connie']) await box.getByLabel(n, { exact: true }).check()
+await adm.getByRole('tab', { name: 'Watched elsewhere' }).click(); const box = adm.getByRole('region', { name: 'Watched elsewhere' }); for (const n of ['Casey', 'Connie']) await box.getByLabel(n, { exact: true }).check()
 await box.getByLabel('Series watched elsewhere').fill('teahouse'); await box.getByRole('button', { name: 'Search' }).click(); await box.getByRole('button', { name: /Teahouse of Small Gods/ }).click()
 await box.getByText('Now: Casey nothing, Connie nothing').waitFor(); await box.getByRole('button', { name: 'Season 2' }).click(); assert.match(await box.innerText(), /Small Gods Now: Casey/); await box.scrollIntoViewIfNeeded(); await shot(adm, 'upto-admin')
 await box.getByRole('button', { name: 'Seen to S2 E12' }).click(); await adm.getByText('Teahouse of Small Gods: seen to S2 E12 for Casey and Connie').waitFor()

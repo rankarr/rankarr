@@ -55,7 +55,7 @@ await step('the admin page wants its login, and the app itself has no such page'
   const ask = (path, o) => adm.evaluate(async ([p, o]) => (await fetch(p, o)).status, [path, o]); assert.deepEqual([await ask('/api/admin/all'), await ask('/api/admin/save', { method: 'POST', body: '{}' }), await ask('/api/me')], [401, 401, 404])
   assert.equal((await fetch(`${adminAt}/api/admin/login`, { method: 'POST', body: JSON.stringify({ name: 'demo-admin', password: 'demo' }), headers: { 'Content-Type': 'application/json', Origin: 'https://elsewhere.example' } })).status, 403)
   await adm.getByLabel('User name').fill('demo-admin'); await adm.getByLabel('Password').fill('wrong'); await adm.getByRole('button', { name: 'Sign in' }).click(); await adm.getByText('Wrong user name or password.').waitFor()
-  await adm.getByLabel('Password').fill('demo'); await adm.getByRole('button', { name: 'Sign in' }).click(); await adm.getByRole('heading', { name: 'People' }).waitFor()
+  await adm.getByLabel('Password').fill('demo'); await adm.getByRole('button', { name: 'Sign in' }).click(); await adm.getByRole('tab', { name: 'People', selected: true }).waitFor(); assert.deepEqual(await adm.getByRole('tab').allInnerTexts(), ['People', 'Groups', 'Watched elsewhere']); assert.equal(await adm.getByRole('region').count(), 1)
   assert.equal(problems.length, 4); assert.ok(problems.splice(0).every(x => x.includes('404')))   // the ones just asked for
 })
 await step('the emails go in there', async () => {
@@ -392,7 +392,7 @@ await step('on your own: pick one of your best five and watch it', async () => {
 })
 await beside
 await step('a new group with an owner of its own, who runs it from Settings; then it goes', async () => {
-  assert.equal(await connie.locator('nav a', { hasText: 'Settings' }).count(), 0); const fresh = adm.locator('[data-group=new]')
+  assert.equal(await connie.locator('nav a', { hasText: 'Settings' }).count(), 0); const fresh = adm.locator('[data-group=new]'); await adm.getByRole('tab', { name: 'Groups' }).click()
   await fresh.getByLabel('New group name').fill('Film Club'); for (const n of ['Connie', 'Alice']) await fresh.getByText(n, { exact: true }).last().click(); await fresh.getByLabel('New group owner').selectOption({ label: 'Connie' }); await fresh.getByText('English', { exact: true }).first().click(); await shot(adm, 'admin-new')
   await fresh.getByRole('button', { name: 'Add' }).click(); await adm.getByText('Film Club made').waitFor(); await adm.locator('[data-group=film-club]').waitFor()
   await connie.reload(); await nav(connie, 'Settings'); const g = connie.getByRole('region', { name: 'film-club' }); await g.waitFor(); assert.equal(await connie.getByRole('region').count(), 1); assert.ok(!(await connie.content()).includes('alice@example.com'))
@@ -401,6 +401,8 @@ await step('a new group with an owner of its own, who runs it from Settings; the
   // Moved past the group before it, with something typed elsewhere and not saved yet; Connie's circles follow.
   await adm.reload(); const rows = () => adm.locator('tr[data-group]:not([data-group=new])').evaluateAll(l => l.map(e => e.dataset.group)); const up = adm.getByLabel('Move film-club up'); await up.waitFor(); const were = await rows(); assert.equal(were.at(-1), 'film-club'); assert.ok(await adm.getByLabel('Move film-club down').isDisabled())
   await adm.getByLabel('Name of us').fill('Typed'); await up.click(); await adm.getByText('Club moved up').waitFor(); assert.deepEqual(await rows(), [...were.slice(0, -2), 'film-club', were.at(-2)]); assert.equal(await adm.getByLabel('Name of us').inputValue(), 'Typed'); await shot(adm, 'admin-order')
+  // Typed and not saved: still there after a look at another tab, with a dot meanwhile. A reload stays on the tab (above, and below).
+  await adm.getByRole('tab', { name: 'People' }).click(); await adm.getByLabel('Name of us').waitFor({ state: 'hidden' }); await adm.getByRole('tab', { name: 'Groups' }).getByLabel("something here isn't saved yet").waitFor(); await shot(adm, 'admin-tabs'); await adm.getByRole('tab', { name: 'Groups' }).click(); assert.equal(await adm.getByLabel('Name of us').inputValue(), 'Typed')
   await connie.reload(); await nav(connie, 'Vote'); await connie.locator('[data-group=film-club]').waitFor(); const circles = await connie.locator('[data-group]').evaluateAll(l => l.map(e => e.dataset.group)); assert.equal(circles.at(-2), 'film-club')
   await adm.reload(); const row = adm.locator('[data-group=film-club]'); assert.equal(await row.getByLabel('Name of film-club').inputValue(), 'Club'); await row.getByRole('button', { name: 'Remove' }).click(); await adm.getByText('Club removed').waitFor(); assert.equal(await row.count(), 0)
   await adm.getByRole('button', { name: 'Sign out' }).click(); await adm.getByLabel('User name').waitFor()
@@ -411,7 +413,7 @@ await step('notifications: a phone that doesn\'t answer says so, and the admin p
   await p.evaluate(() => { Notification.requestPermission = async () => 'granted'; PushManager.prototype.subscribe = async () => { throw new DOMException('push service error', 'AbortError') } })
   const told = p.waitForResponse(r => r.url().endsWith('/api/phone') && /AbortError/.test(r.request().postData() ?? ''))   // it tells the server without waiting
   await p.getByRole('button', { name: 'Turn on' }).click(); await p.getByText('It stopped at signing up with the push service').waitFor(); await told; await p.context().close()
-  await adm.getByLabel('User name').fill('demo-admin'); await adm.getByLabel('Password').fill('demo'); await adm.getByRole('button', { name: 'Sign in' }).click(); await adm.locator('[data-person=alice]').getByText('AbortError: push service error').waitFor(); await shot(adm, 'admin-trouble')
+  await adm.getByLabel('User name').fill('demo-admin'); await adm.getByLabel('Password').fill('demo'); await adm.getByRole('button', { name: 'Sign in' }).click(); await adm.getByRole('tab', { name: 'People' }).click(); await adm.locator('[data-person=alice]').getByText('AbortError: push service error').waitFor(); await shot(adm, 'admin-trouble')
 })
 await step('your own list first, every group a circle, its name on the line below, and nothing scrolls', async () => {
   await nav(casey, 'Vote'); const groups = casey.getByRole('tablist', { name: 'Lists' }); await groups.getByRole('tab', { name: 'Casey' }).click(); await casey.getByRole('tab', { name: 'Rewatch' }).waitFor()
