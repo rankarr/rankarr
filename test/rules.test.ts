@@ -185,7 +185,7 @@ test('nothing on yet: the first one is voted for too, then each place after it',
   L.endCurrent(db, 'us', 'casey', 'anime', 'finished'); assert.equal(round(db, 'us')!.place, 0); L.setCurrent(db, 'us', 'casey', 20); assert.deepEqual([queue(), round(db, 'us')!.place], [[20, null, null], 1])
 })
 test('a lock-in from before 2026-12-24 that filled two places is still undone and redone in one go', () => {
-  const db = world(); star(db, 'casey', 11, 12); L.setCurrent(db, 'us', 'casey', 20); forward(db, 'us', 'casey', [11, 12]); L.confirm(db, 'us', 'casey', 11)
+  const db = world(); star(db, 'casey', 11, 12); L.setCurrent(db, 'us', 'casey', 20); forward(db, 'us', 'casey', [11, 12]); forward(db, 'us', 'connie', []); L.confirm(db, 'us', 'casey', 11)
   const other = Number(run(db, "INSERT INTO history (list, title, what, detail, at) VALUES ('us', 12, 'voted in', '{}', 1)").lastInsertRowid); const what = () => one(db, 'SELECT what FROM history WHERE id = ?', other)!.what
   const u = L.view(db, 'us', 'casey').queues[0]!.undo!.id; run(db, "UPDATE history SET detail = json_set(detail, '$.with', json(?)) WHERE id = ?", `[${other}]`, u)
   L.takeBack(db, 'us', 'casey', u); assert.equal(what(), 'undone'); L.doAgain(db, 'us', 'casey', u); assert.equal(what(), 'voted in')
@@ -323,12 +323,21 @@ test('a queue for each style: its own current series, vote and turns; a queue wi
   L.setCurrent(db, 'us', 'casey', 13); L.setCurrent(db, 'us', 'casey', 19)
   const v = () => L.view(db, 'us', 'casey').queues
   assert.deepEqual(v().map(q => [q.style, q.queue[0]!.id, q.round!.left]), [['anime', 13, 2], ['western', 19, 2]])
-  for (const [style, two] of [['anime', [11, 12]], ['western', [17, 18]]] as const) L.propose(db, 'us', 'casey', style, [...two], true)   // connie has nothing to put forward: nobody waits for her
+  for (const [style, two] of [['anime', [11, 12]], ['western', [17, 18]]] as const) { L.propose(db, 'us', 'casey', style, [...two], true); L.propose(db, 'us', 'connie', style, [], true) }   // connie: nothing from me this time
   L.vote(db, 'us', 'connie', 'western', { order: [17], no: [] }); L.confirm(db, 'us', 'casey', 12)
-  assert.deepEqual(v().map(q => [q.queue[1]?.id ?? null, q.round!.step, q.round!.waiting.length]), [[12, 'propose', 1], [null, 'final', 1]])   // the western final goes on
+  assert.deepEqual(v().map(q => [q.queue[1]?.id ?? null, q.round!.step, q.round!.waiting.length]), [[12, 'propose', 2], [null, 'final', 1]])   // the western final goes on
   L.endCurrent(db, 'us', 'casey', 'anime', 'finished')
   assert.deepEqual(v().map(q => q.queue[0]!.id), [12, 19])
   assert.throws(() => L.setCurrent(db, 'students', 'casey', 19), refused(409))   // Students watches no western series
+})
+test('somebody new with no favourites of a type is waited for, until they hand in or say they have nothing; no longer once theirs just can\'t go in now', () => {
+  const db = world(); star(db, 'casey', 11, 12, 13); star(db, 'connie', 12, 14); const v = () => L.view(db, 'office', 'casey').queues[0]!.round!
+  forward(db, 'office', 'casey'); forward(db, 'office', 'connie')
+  assert.deepEqual([v().step, v().waiting, v().empty], ['propose', ['Alice'], ['Alice']]); assert.ok(L.waitingFor(db, 'alice').includes('office'))
+  star(db, 'alice', 15); assert.deepEqual([v().waiting, v().empty], [['Alice'], []])                 // one favourite: still to come, like anybody
+  run(db, 'UPDATE titles SET airing = 1 WHERE id = 15'); assert.deepEqual([v().waiting, v().empty], [[], []])   // a favourite, but not one for now: nobody waits
+  run(db, "DELETE FROM stars WHERE person = 'alice'"); assert.deepEqual(v().empty, ['Alice'])
+  L.propose(db, 'office', 'alice', 'anime', [], true); assert.deepEqual([v().step, v().waiting, v().empty], ['final', ['Casey', 'Connie', 'Alice'], []])   // nothing this time, but a vote
 })
 test('a database from before the queues were split keeps what was in them', () => {
   const dir = mkdtempSync(join(tmpdir(), 'upnext-')); let db = open(dir)
@@ -596,7 +605,7 @@ test('done with it: only for whoever says it; the others can still put it forwar
   assert.deepEqual([inVote('us', 1), inVote('us', 12), inVote('us', 13), inVote('office', 13)], [true, true, false, true])   // 13: only casey had brought it up in Us; alice still does in Office
   assert.deepEqual([mine(), mine('connie')], [[], [12]]); assert.deepEqual([out('us', 'casey'), out('us', 'connie'), out('office', 'alice')], [[[1, 'done', true], [12, 'done', true], [13, 'done', true]], [], []])
   const c = (who: string) => { const x = L.view(db, 'us', who).films.flatMap(f => f.top).find(x => x.id === 1)!; return [x.own, x.done] }; assert.deepEqual([c('casey'), c('connie')], [[false, true], [true, false]])   // no more "Not now" or "Done with it" to press
-  L.voteFilm(db, 'us', 'casey', 1, false); star(db, 'connie', 14); forward(db, 'us', 'connie', [12, 14]); assert.deepEqual(round(db, 'us')!.field.sort(), [12, 14]); L.vote(db, 'us', 'casey', 'anime', { order: [14, 12], no: [] })
+  L.voteFilm(db, 'us', 'casey', 1, false); star(db, 'connie', 14); forward(db, 'us', 'connie', [12, 14]); L.startFinal(db, 'us', 'casey', 'anime'); assert.deepEqual(round(db, 'us')!.field.sort(), [12, 14]); L.vote(db, 'us', 'casey', 'anime', { order: [14, 12], no: [] })
   assert.equal(L.forwards(db, 'connie', 13).find(f => f.id === 'office')!.no, null)   // from Browse too
   L.act(db, 'casey', 13, 'shelf'); assert.deepEqual([inVote('us', 13), out('us', 'casey').length], [true, 2])
   // still your own choice: put forward by hand it counts, comes back on your list only, and is done with as before; and "Done with it" takes nothing off that list
@@ -724,8 +733,8 @@ test('the circles: an emoji or letters of your own, else the first letter; a dot
   const db = world(); const icon = (l: string) => L.listsOf(db, 'casey').find(x => x.id === l)!.icon; assert.deepEqual([icon('us'), icon('office')], ['U', 'O'])
   assert.deepEqual(L.listsOf(db, 'casey').filter(l => l.own).map(l => l.id), ['casey'])
   P.ownerChanges(db, 'casey', 'us', { name: '❤️' }); assert.equal(icon('us'), '❤️'); P.ownerChanges(db, 'casey', 'us', { icon: '👨‍👩‍👧' }); assert.equal(icon('us'), '👨‍👩‍👧'); assert.throws(() => P.ownerChanges(db, 'casey', 'us', { icon: 'abc' }), refused(400)); P.ownerChanges(db, 'casey', 'us', { icon: '' }); assert.equal(icon('us'), '❤️')
-  star(db, 'connie', 11); assert.deepEqual([L.view(db, 'us', 'connie').waiting.toSorted(), L.view(db, 'us', 'casey').waiting], [['office', 'students', 'us'], []])
-  forward(db, 'us', 'connie'); assert.deepEqual([L.waitingFor(db, 'connie'), L.waitingFor(db, 'casey')], [['us', 'office', 'students'], ['us']])   // the final in Us now waits for both
+  star(db, 'connie', 11); assert.deepEqual([L.view(db, 'us', 'connie').waiting.toSorted(), L.view(db, 'us', 'casey').waiting.toSorted()], [['office', 'students', 'us'], ['office', 'students', 'us']])   // casey has no favourites yet: for him too
+  forward(db, 'us', 'connie'); assert.deepEqual(L.waitingFor(db, 'connie'), ['office', 'students']); forward(db, 'us', 'casey', []); assert.deepEqual([L.waitingFor(db, 'connie'), L.waitingFor(db, 'casey')], [['us', 'office', 'students'], ['us', 'office', 'students']])   // the final in Us now waits for both
 })
 test('skip: behind all the others of the deck, nothing decided, there again next time; undone, it is in front', () => {
   const db = open(mkdtempSync(join(tmpdir(), 'upnext-')))
@@ -797,6 +806,6 @@ test('put forward from Browse: into your five for that group, past favourites an
 test('put forward: with nothing else to vote on it opens the round; what is airing or seen by all waits', () => {
   const db = world(); assert.equal(round(db, 'us'), null); run(db, 'UPDATE titles SET airing = 1 WHERE id = 12'); assert.match(L.forwards(db, 'casey', 12)[0]!.no!, /still airing/); assert.throws(() => L.putForward(db, 'us', 'casey', 12, true), refused(409))
   L.act(db, 'casey', 13, 'seen'); L.act(db, 'connie', 13, 'seen'); assert.match(L.forwards(db, 'casey', 13)[0]!.no!, /all seen it/)
-  run(db, 'UPDATE titles SET found = 1, on_disk = 0 WHERE id = 14'); L.putForward(db, 'us', 'casey', 14, true); assert.deepEqual(round(db, 'us')!.waiting, ['casey']); assert.ok(L.library(db, 'connie').some(t => t.id === 14))   // found by a search: now part of Up Next
+  run(db, 'UPDATE titles SET found = 1, on_disk = 0 WHERE id = 14'); L.putForward(db, 'us', 'casey', 14, true); assert.deepEqual(round(db, 'us')!.waiting, ['casey', 'connie']); assert.ok(L.library(db, 'connie').some(t => t.id === 14))   // found by a search: now part of Up Next
   L.forGroup(db, 'us', 'casey', 14, false); assert.equal(round(db, 'us'), null); L.putForward(db, 'us', 'casey', 14, true); assert.equal(L.view(db, 'us', 'casey').leftOut.length, 0)   // on second thoughts
 })

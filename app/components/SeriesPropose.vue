@@ -5,7 +5,8 @@ const emit = defineEmits<{ act: [body: Record<string, unknown>] }>()
 const MOST = 5
 const mine = computed(() => props.r.mine.map(c => c.id))
 const next = computed(() => props.r.next[0])
-const others = computed(() => props.r.waiting.filter(n => n !== props.me))
+const others = computed(() => props.r.waiting.filter(n => n !== props.me && !props.r.empty.includes(n)))
+const empty = computed(() => props.r.empty.filter(n => n !== props.me)); const asked = computed(() => props.r.waiting.includes(props.me))
 const save = (titles: number[], done = false) => emit('act', { do: 'propose', style: props.r.style, titles, done })
 const up = (i: number) => save(mine.value.flatMap((id, n) => n === i - 1 ? [mine.value[i]!, id] : n === i ? [] : [id]))
 const full = computed(() => mine.value.length >= MOST || !next.value)
@@ -28,7 +29,7 @@ function start() { if (!props.r.waiting.length || confirm(`${and(props.r.waiting
           <button :disabled="busy" @click="emit('act', { do: 'not-here', title: next.id })">Not for this group</button>
         </div>
       </div>
-      <p v-if="!mine.length && !next && !r.entered" class="muted">You have no favourites here to put forward. <NuxtLink to="/swipe">Swipe some in</NuxtLink>, or wait for the final: you can vote there either way.</p>
+      <p v-if="!mine.length && !next && !r.entered" class="muted">You have no favourites here to put forward. <NuxtLink to="/swipe">Swipe some in</NuxtLink>, or {{ asked ? 'say that you have nothing this time' : 'wait for the final' }}: you can vote in the final either way.</p>
 
       <template v-if="mine.length">
         <h3>Your {{ mine.length }}{{ r.entered || full ? '' : ` of ${MOST}` }}, best first</h3>
@@ -38,10 +39,10 @@ function start() { if (!props.r.waiting.length || confirm(`${and(props.r.waiting
       </template>
       <button v-if="r.entered" class="plain" :disabled="busy" @click="save(mine)">Change mine</button>
       <button v-else-if="mine.length" :class="{ main: full }" :disabled="busy" @click="save(mine, true)">{{ full ? `Hand in my ${mine.length}` : `That's all, hand in ${mine.length}` }}</button>
-      <button v-else-if="next" class="plain" :disabled="busy" @click="save([], true)">Nothing from me this time</button>
+      <button v-else-if="next || asked" class="plain" :disabled="busy" @click="save([], true)">Nothing from me this time</button>
 
       <div class="end stack">
-        <p class="muted small"><template v-if="r.done.length">In: {{ and(r.done) }}. </template><template v-if="others.length">Still to come: {{ and(others) }}.</template></p>
+        <p class="muted small"><template v-if="r.done.length">In: {{ and(r.done) }}. </template><template v-if="others.length">Still to come: {{ and(others) }}. </template><template v-if="empty.length">{{ and(empty) }} {{ empty.length > 1 ? 'have' : 'has' }} nothing to put forward yet.</template></p>
         <button v-if="v.decides && (r.done.length || mine.length)" class="plain" :disabled="busy" @click="start">Start the final now</button>
       </div>
   </div>

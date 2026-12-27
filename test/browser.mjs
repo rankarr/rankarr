@@ -275,6 +275,12 @@ await step('a favourite turned down three times asks for a review', async () => 
   await nav(alice, 'Pick'); await alice.getByText(`Still want to watch ${name}?`).waitFor(); await alice.waitForTimeout(300); await shot(alice, 'review')
   await alice.getByRole('button', { name: 'Leave it low' }).click(); await alice.getByText('Still want to watch').waitFor({ state: 'detached' }); await nav(alice, 'Vote')
 })
+await step('nobody new is passed over: the page says who has nothing to put forward yet, and they can say "nothing this time"', async () => {
+  await see(casey, 'Asian'); await see(alice, 'Asian'); const [c, a] = [casey, alice].map(p => p.locator('[data-style=asian]'))
+  await c.getByText('Connie and Alice have nothing to put forward yet.').waitFor(); await shot(casey, 'nothing-yet')
+  await a.getByText('You have no favourites here to put forward.').waitFor(); await shot(alice, 'nothing-from-me'); await a.getByRole('button', { name: 'Nothing from me this time' }).click()
+  await a.getByText('In: Alice.').waitFor(); await c.getByText('Connie has nothing to put forward yet.').waitFor({ timeout: 9000 }); assert.equal(await c.getByText('Tap them in the order').count(), 0)
+})
 await step('the series queue: everybody puts some forward, a final, skip or lock in, and all of it back', async () => {
   await see(casey, 'Anime'); await see(alice, 'Anime'); await nav(connie, 'Vote'); await connie.getByRole('tab', { name: 'Office' }).click(); await see(connie, 'Anime')
   const q = p => p.locator('[data-style=anime]'); const [c, a, l] = [casey, alice, connie].map(q); const dot = alice.locator('.bar').getByLabel('waiting for you')

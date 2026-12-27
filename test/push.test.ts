@@ -54,9 +54,9 @@ test('a new round and its final are announced once each, by day, to those it wai
   L.setCurrent(w.db, 'office', 'casey', 3); L.roundOf(w.db, 'office', 'anime')
   run(w.db, 'UPDATE rounds SET at = ?', at(12)); await w.go(at(12) + SETTLE - 1000); assert.deepEqual(w.took(), [])
   run(w.db, 'UPDATE rounds SET at = ?', at(1)); await w.go(at(8)); await w.go(at(22)); assert.deepEqual(w.took(), [])
-  await w.go(at(9)); assert.deepEqual(w.took(), ['casey', 'connie'].map(p => [p, 'Office: what would you watch next?', url]))   // alice has nothing to put forward
+  await w.go(at(9)); assert.deepEqual(w.took(), ['casey', 'connie', 'alice'].map(p => [p, 'Office: what would you watch next?', url]))   // alice too: no favourites yet
   await w.go(at(10)); await w.go(at(10, 8)); assert.deepEqual(w.took(), [])
-  L.propose(w.db, 'office', 'casey', 'anime', [1, 2, 4], true); L.propose(w.db, 'office', 'connie', 'anime', [2], true); run(w.db, 'UPDATE rounds SET final = ?', at(11))
+  L.propose(w.db, 'office', 'casey', 'anime', [1, 2, 4], true); L.propose(w.db, 'office', 'connie', 'anime', [2], true); L.propose(w.db, 'office', 'alice', 'anime', [], true); run(w.db, 'UPDATE rounds SET final = ?', at(11))
   L.vote(w.db, 'office', 'connie', 'anime', { order: [2], no: [] }); await w.go(at(12)); assert.match(w.p.sent[0]!.message.body, /^T\d, T\d and T\d\. Put them in order\.$/)
   assert.deepEqual(w.took(), ['casey', 'alice'].map(p => [p, 'Office: the final is on', url])); await w.go(at(13)); assert.deepEqual(w.took(), [])
   // two at once are one message; a list of one person never is

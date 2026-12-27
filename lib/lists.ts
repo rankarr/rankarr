@@ -1146,6 +1146,7 @@ function fill(db: DB, list: string, style: Style, upTo: number, can = canChoose(
   const left = contenders(db, list, style, can).filter(id => !inIt.includes(id)); let n = inIt.filter(id => can.includes(id)).length
   for (const id of left) if (n < upTo) { run(db, 'INSERT INTO finalists SELECT ?, ?, ?, COALESCE(MAX(place), -1) + 1 FROM finalists WHERE list = ? AND style = ?', list, style, id, list, style); n++ }
 }
+const isNew = (db: DB, who: string, style: Style) => !one(db, "SELECT 1 FROM stars f JOIN titles t ON t.id = f.title WHERE f.person = ? AND t.kind = 'series' AND t.style = ?", who, style)
 // The round that is on for a queue, or null when every place is taken or nobody has anything to put forward.
 export function roundOf(db: DB, list: string, style: Style) {
   return tx(db, () => {
@@ -1164,9 +1165,12 @@ export function roundOf(db: DB, list: string, style: Style) {
     const ballots = new Map<string, Ballot>()
     for (const v of rows) { const b = ballots.get(v.person) ?? { order: [], no: [] }; (v.place === null ? b.no : b.order).push(v.title); ballots.set(v.person, b) }
     const entered = new Set(all(db, 'SELECT person FROM entered WHERE list = ? AND style = ?', list, style).map(r => r.person as string))
-    // Nobody waits for somebody who has nothing to put forward; in the final everybody has a vote.
-    const waiting = members.filter(p => final === null ? !entered.has(p) && (put.some(x => x.person === p) || candidates(db, list, p, style).length > 0) : !ballots.has(p))
-    return { at, final, place, field, put, entered, waiting, ballots, result: fight(contenders(db, list, style, can).filter(id => field.includes(id)), [...ballots.values()]) }
+    // Nobody waits for somebody whose favourites can't be put forward now, but for somebody with no favourites of this type yet they do: they are new,
+    // and the final began without them (owner, 2026-12-27). `empty`: those. In the final everybody has a vote.
+    const open = final === null ? members.filter(p => !entered.has(p)) : []; const has = open.filter(p => put.some(x => x.person === p) || candidates(db, list, p, style).length > 0)   // slow: once each
+    const empty = open.filter(p => !has.includes(p) && isNew(db, p, style))
+    const waiting = final === null ? open.filter(p => has.includes(p) || empty.includes(p)) : members.filter(p => !ballots.has(p))
+    return { at, final, place, field, put, entered, waiting, empty, ballots, result: fight(contenders(db, list, style, can).filter(id => field.includes(id)), [...ballots.values()]) }
   })
 }
 // Your own list for this round, best first; `done` hands it in. When everybody has, the final begins by itself.
@@ -1425,7 +1429,7 @@ export function view(db: DB, list: string, who: string) {
         queue: [0, 1, 2].map(s => q.has(s) ? card(db, q.get(s)!, who, list) : null),
         seenTo: q.has(0) ? seenTo(db, list, q.get(0)!) : null,
         round: r && {
-          style, place: r.place, at: r.at, step: r.final === null ? 'propose' as const : 'final' as const, waiting: r.waiting.map(name),
+          style, place: r.place, at: r.at, step: r.final === null ? 'propose' as const : 'final' as const, waiting: r.waiting.map(name), empty: r.empty.map(name),
           done: membersOf(db, list).filter(p => r.final === null ? r.entered.has(p) : r.ballots.has(p)).map(name),
           next: next.slice(0, 1).map(id => card(db, id, who, list)), left: next.length, mine: mine.map(id => card(db, id, who, list)), entered: r.entered.has(who),
           field: r.field.map((id) => {
