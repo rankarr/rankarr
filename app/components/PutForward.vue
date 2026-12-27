@@ -1,7 +1,6 @@
 <script setup lang="ts">
 // "Put forward" in a title's window, for everybody (owner, 2026-12-25): straight into your five for that group and type, without swiping or ranking.
 const props = defineProps<{ t: Title }>()
-const emit = defineEmits<{ changed: [] }>()
 const groups = ref<Forward[]>([])
 const busy = ref(false)
 api<Forward[]>(`forward?title=${props.t.id}`).then((g) => { groups.value = g }).catch(e => say(e.message))
@@ -10,7 +9,7 @@ async function put(g: Forward) {
   busy.value = true
   try {
     const got = await api<{ now: boolean, groups: Forward[] }>('forward', { title: props.t.id, list: g.id, on: !g.mine }); groups.value = got.groups
-    say(g.mine ? `${props.t.name} is off your list for ${g.name}` : `${props.t.name} is on your list for ${g.name}${got.now ? '' : ', for the next vote'}`); emit('changed')
+    say(g.mine ? `${props.t.name} is off your list for ${g.name}` : `${props.t.name} is on your list for ${g.name}${got.now ? '' : ', for the next vote'}`); titleChanged()
   } catch (e) { say((e as Error).message) } finally { busy.value = false }
 }
 </script>

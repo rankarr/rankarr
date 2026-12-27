@@ -69,8 +69,15 @@ export async function turnBack(what: 'undo' | 'redo', after: () => Promise<unkno
 // The window of one title (TitlePopup), from any poster; what is done there counts up, for the page underneath to look again.
 export const openTitle = (id: number) => { useRouter().push({ query: { t: id } }) }
 // Everything Up Next knows, and the title whose window is open: that can be one that was only found.
-export async function loadLibrary() { const t = Number(useRouter().currentRoute.value.query.t) || 0; const all = useState<Title[] | null>('library', () => null); all.value = await api<Title[]>(t ? `library?also=${t}` : 'library') }
+let asked = 0; let shown = 0   // an answer that comes after a newer one is old news
+export async function loadLibrary() {
+  const t = Number(useRouter().currentRoute.value.query.t) || 0; const all = useState<Title[] | null>('library', () => null); const mine = ++asked
+  const got = await api<Title[]>(t ? `library?also=${t}` : 'library'); if (mine > shown) { shown = mine; all.value = got }
+}
 export const useTitleChanged = () => useState('title-changed', () => 0)
+// Something was done in a title's window: everything looks again. Called, not emitted: Vue drops what a closed window emits,
+// and people close it before the answer is in.
+export async function titleChanged() { useTitleChanged().value++; await loadLibrary().catch(e => say(e.message)) }
 export const until = (at: number | string) => new Date(at).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })
 // Carry on, or watch it now? (owner, 2026-12-25) The words of the card in Swipe and of the title's window.
 export const askText = (a: { back: boolean, next: string | null, half?: boolean, anime?: boolean, label?: string | null }) => [

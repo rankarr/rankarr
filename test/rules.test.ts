@@ -599,6 +599,12 @@ test('done with it: only for whoever says it; the others can still put it forwar
   L.voteFilm(db, 'us', 'casey', 1, false); star(db, 'connie', 14); forward(db, 'us', 'connie', [12, 14]); assert.deepEqual(round(db, 'us')!.field.sort(), [12, 14]); L.vote(db, 'us', 'casey', 'anime', { order: [14, 12], no: [] })
   assert.equal(L.forwards(db, 'connie', 13).find(f => f.id === 'office')!.no, null)   // from Browse too
   L.act(db, 'casey', 13, 'shelf'); assert.deepEqual([inVote('us', 13), out('us', 'casey').length], [true, 2])
+  // still your own choice: put forward by hand it counts, comes back on your list only, and is done with as before; and "Done with it" takes nothing off that list
+  const forMe = () => L.view(db, 'office', 'casey').queues.find(q => q.style === 'anime')!.round!.mine.map(c => c.id); L.setCurrent(db, 'office', 'casey', 19); L.act(db, 'casey', 13, 'done'); L.act(db, 'alice', 13, 'done'); assert.ok(!inVote('office', 13))
+  assert.equal(L.forwards(db, 'casey', 13).find(f => f.id === 'office')!.no, null); L.putForward(db, 'office', 'casey', 13, true); assert.deepEqual([inVote('office', 13), forMe(), out('office', 'casey').some(o => o[0] === 13), L.library(db, 'casey').find(t => t.id === 13)!.shelf], [true, [13], false, 'done'])
+  L.act(db, 'casey', 13, 'shelf'); L.act(db, 'casey', 13, 'done'); assert.deepEqual([inVote('office', 13), forMe()], [true, [13]])
+  L.propose(db, 'office', 'casey', 'anime', [13], true); L.propose(db, 'office', 'connie', 'anime', [12], true); L.startFinal(db, 'office', 'casey', 'anime'); assert.deepEqual(round(db, 'office')!.field.sort(), [12, 13])
+  L.act(db, 'casey', 13, 'shelf'); L.act(db, 'casey', 13, 'done'); assert.ok(round(db, 'office')!.field.includes(13))   // in the final too
   // a rewatch: everybody has seen it, one is done with it, another would see it again
   L.act(db, 'connie', 1, 'seen'); assert.ok(!inVote('us', 1)); L.act(db, 'connie', 1, 'rewatch'); assert.deepEqual(L.view(db, 'us', 'casey').rewatch.map(r => [r.id, r.by]), [[1, ['Connie']]])
 })

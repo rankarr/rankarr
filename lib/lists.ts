@@ -336,13 +336,13 @@ function recommends(db: DB, who: string, kind: Kind, only: Style[]): Map<number,
 // Nobody keeps a title from the others (owner, 2026-12-27): "Not now", "Not for this group" and "Done with it" say what somebody doesn't put forward themselves.
 // The others still can, and whoever doesn't fancy it ranks it last.
 // Your own "Not now", said here or for everywhere, and "Done with it" (no until): others can still want it, so it may well be in the vote. Only you see it, to change your mind (owner,
-// 2026-12-25). What you have seen only while it could be your recommendation here.
+// 2026-12-25). What you have seen only while it could be your recommendation here. Not what you put forward yourself all the same.
 const resting = (db: DB, list: string, who: string) => all<{ id: number, until: number | null, here: number }>(db, `SELECT t.id, t.kind, t.style, r.until, r.here
   FROM (SELECT title, until, 0 here FROM rests WHERE person = :p AND until > :now UNION ALL SELECT title, until, 1 FROM not_now WHERE person = :p AND list = :l AND until > :now
     UNION ALL SELECT title, NULL, 0 FROM deck WHERE person = :p AND choice = 'done') r
   JOIN titles t ON t.id = r.title LEFT JOIN stars f ON f.person = :p AND f.title = t.id LEFT JOIN seen s ON s.person = :p AND s.title = t.id LEFT JOIN ratings g ON g.person = :p AND g.title = t.id
-  WHERE (f.person IS NOT NULL AND (s.person IS NULL OR NOT ${SEEN})) OR (s.person IS NOT NULL AND ${SEEN} AND COALESCE(g.score, 10) > ${LOW}
-    AND EXISTS (SELECT 1 FROM members m WHERE m.list = :l AND NOT EXISTS (SELECT 1 FROM seen s WHERE s.person = m.person AND s.title = t.id AND ${SEEN})))
+  WHERE NOT EXISTS (SELECT 1 FROM proposals x WHERE x.person = :p AND x.list = :l AND x.title = t.id) AND ((f.person IS NOT NULL AND (s.person IS NULL OR NOT ${SEEN})) OR (s.person IS NOT NULL AND ${SEEN} AND COALESCE(g.score, 10) > ${LOW}
+    AND EXISTS (SELECT 1 FROM members m WHERE m.list = :l AND NOT EXISTS (SELECT 1 FROM seen s WHERE s.person = m.person AND s.title = t.id AND ${SEEN}))))
   ORDER BY t.name, r.here`, { p: who, l: list, now: Date.now() }).filter((t: any) => fits(t.style, takesOf(db, list, t.kind)))
 // "Not for this group" (owner, 2026-12-24): somebody doesn't put this forward there, now or later. It says nothing about the
 // title itself: their ranking and their other groups stay as they are, and anybody else can still put it forward.
@@ -674,7 +674,7 @@ export function act(db: DB, who: string, id: number, what: typeof ACTS[number], 
     const hasSeen = seenBy(db, id).includes(who)
     const favourite = () => { setStar(db, who, id, true, ops); if (!hasSeen) setDeck(db, who, id, 'keep', ops) }
     const back = returnOf(db, who, id); if (what === 'done' && back) setReturn(db, who, id, { at: back.at, done: 1 }, ops)   // no to the new season too
-    if (['unstar', 'rest', 'done'].includes(what)) run(db, 'DELETE FROM proposals WHERE person = ? AND title = ?', who, id)   // no longer what you put forward
+    if (['unstar', 'rest'].includes(what)) run(db, 'DELETE FROM proposals WHERE person = ? AND title = ?', who, id)   // no longer what you put forward. Done with it: what you did put forward is still your choice (owner, 2026-12-27)
     if (['star', 'want', 'rank', 'rewatch', 'done', 'unseen'].includes(what)) endRest(db, who, id, ops); else if (what === 'wake') setRest(db, who, id, null, ops)
     if (what === 'star') favourite()
     else if (what === 'unstar') { setStar(db, who, id, false, ops); if (!hasSeen) setDeck(db, who, id, 'leave', ops) }

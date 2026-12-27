@@ -1,13 +1,13 @@
 <script setup lang="ts">
 // One title: what it is, who stands where, and everything you can do with it.
 const props = defineProps<{ t: Title }>()
-const emit = defineEmits<{ close: [], changed: [] }>()
+const emit = defineEmits<{ close: [] }>()
 const busy = ref(false)
 const rating = ref(false)
 const types = ref(false)
 async function setType(part: PartName) {
   busy.value = true
-  try { await api('type', { title: props.t.id, part }); types.value = false; say(`${props.t.name} is ${inText(part)} now, for everybody`, () => turnBack('undo', async () => { emit('changed') })); emit('changed'); refreshMe().catch(() => {}) }
+  try { await api('type', { title: props.t.id, part }); types.value = false; say(`${props.t.name} is ${inText(part)} now, for everybody`, () => turnBack('undo', titleChanged)); titleChanged(); refreshMe().catch(() => {}) }
   catch (e) { say((e as Error).message) } finally { busy.value = false }
 }
 // "Get it now": only for who may request in Seerr, and only what isn't here or on its way.
@@ -15,27 +15,27 @@ const me = useMe()
 const canGet = computed(() => me.value?.mayRequest && !props.t.onDisk && !props.t.coming && !['waiting', 'done'].includes(props.t.asked?.state ?? ''))
 async function getIt() {
   busy.value = true
-  try { await api('get', { title: props.t.id }); say(`Asked for ${props.t.name}${props.t.kind === 'series' ? ', the first season' : ''}`); emit('changed'); setTimeout(() => emit('changed'), 5000) }   // by then Seerr has answered
+  try { await api('get', { title: props.t.id }); say(`Asked for ${props.t.name}${props.t.kind === 'series' ? ', the first season' : ''}`); titleChanged(); setTimeout(titleChanged, 5000) }   // by then Seerr has answered
   catch (e) { say((e as Error).message) } finally { busy.value = false }
 }
 // The same question as on the card in Swipe; here an answer can be changed.
 const asking = computed(() => props.t.back || (props.t.more && props.t.star && !props.t.seen) ? { back: props.t.back, next: props.t.more, anime: props.t.part === 'anime' } : null)
 async function answer(way: 'left' | 'up' | 'right') {
   busy.value = true
-  try { await api('ask', { title: props.t.id, way }); say(`${props.t.name}: ${askWays(asking.value!)[way].toLowerCase()}`, () => turnBack('undo', async () => { emit('changed') })); emit('changed'); refreshMe().catch(() => {}) }
+  try { await api('ask', { title: props.t.id, way }); say(`${props.t.name}: ${askWays(asking.value!)[way].toLowerCase()}`, () => turnBack('undo', titleChanged)); titleChanged(); refreshMe().catch(() => {}) }
   catch (e) { say((e as Error).message) } finally { busy.value = false }
 }
 const box = ref<HTMLElement>()
 async function act(what: string, done: string, more: object = {}) {
   busy.value = true
-  try { await api('title', { title: props.t.id, do: what, ...more }); if (done) say(done); emit('changed'); refreshMe().catch(() => {}); return true }
+  try { await api('title', { title: props.t.id, do: what, ...more }); if (done) say(done); titleChanged(); refreshMe().catch(() => {}); return true }
   catch (e) { say((e as Error).message); return false } finally { busy.value = false }
 }
 // The owner of the house picks what goes, here or on the Clean up page, whenever they like (owner, 2026-12-26).
 async function remove(on: boolean) {
   busy.value = true
-  try { await api('clean', { title: props.t.id, on }); say(on ? `${props.t.name} goes in three days` : `${props.t.name} stays for now`, on ? () => { remove(false) } : undefined); emit('changed') }
-  catch (e) { say((e as Error).message); emit('changed') } finally { busy.value = false }
+  try { await api('clean', { title: props.t.id, on }); say(on ? `${props.t.name} goes in three days` : `${props.t.name} stays for now`, on ? () => { remove(false) } : undefined); titleChanged() }
+  catch (e) { say((e as Error).message); titleChanged() } finally { busy.value = false }
 }
 function seen() {
   if (props.t.kind === 'series' && !confirm(`Mark every episode of ${props.t.name} as watched for you?`)) return
@@ -101,7 +101,7 @@ onUnmounted(() => { removeEventListener('keydown', key); document.body.style.ove
         </div>
       </div>
       <PlayDirect v-if="me?.mayPlay && t.onDisk" :t="t" />
-      <PutForward v-if="t.kind === 'series'" :t="t" @changed="emit('changed')" />
+      <PutForward v-if="t.kind === 'series'" :t="t" />
       <button v-if="t.known && !t.seen && t.place !== 1" class="want" :aria-pressed="t.want" :disabled="busy" @click="want">{{ t.want ? '✓ I really want to watch this' : 'I really want to watch this' }}</button>
       <div class="row">
         <button v-if="!t.seen" class="yes" :aria-pressed="t.star" :disabled="busy" @click="t.star ? act('unstar', 'No longer a favourite') : act('star', `${t.name} is a favourite`)">{{ t.star ? '♥' : '♡' }}︎ Favourite</button>
