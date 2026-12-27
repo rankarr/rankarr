@@ -1,7 +1,7 @@
 // "Seen part of it" (owner, 2026-12-27; README): how far somebody has seen a series, wherever that was. Jellyfin can't mark what it
 // doesn't have, so it is remembered here; the worker marks what is here now, and the rest once it arrives.
 import { all, one, run, tx, type DB } from './db.ts'
-import { hadOf, membersOf, Refused, saveUndo, seenBy, setHad, setReturn, task, title, type Op } from './lists.ts'
+import { hadOf, membersOf, Refused, saveUndo, seenBy, setHad, setReturn, task, title, unmark, type Op } from './lists.ts'
 
 export interface At { season: number, episode: number }
 export type Seasons = [season: number, episodes: number][]   // what is out, as TheTVDB counts, which is how Sonarr and Jellyfin have it too
@@ -43,7 +43,11 @@ export function setUpto(db: DB, who: string, id: number, to: At | null, ops?: Op
 }
 // In a title's window: your own.
 export function sayUpto(db: DB, who: string, id: number, at: unknown) {
-  tx(db, () => { const to = chosen(db, id, at); const ops: Op[] = []; setUpto(db, who, id, to, ops); if (ops.length) saveUndo(db, who, title(db, id).name, ops) })
+  tx(db, () => {
+    const to = chosen(db, id, at); const ops: Op[] = []; const end = outOf(db, id).at(-1)
+    if (to && end && !(to.season === end[0] && to.episode === end[1])) unmark(db, who, id, ops)   // "Seen it" before, and less of it after all
+    setUpto(db, who, id, to, ops); if (ops.length) saveUndo(db, who, title(db, id).name, ops)
+  })
 }
 // On the admin page: for several people at once. Not in their own Undo: they didn't do it.
 export function backfill(db: DB, people: unknown, id: number, at: unknown) {

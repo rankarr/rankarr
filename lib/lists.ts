@@ -1,6 +1,6 @@
 // The rules of Up Next (README "Decisions"), on the database: decks, picks, film votes, the series queue.
 import { all, one, run, tx, LIVE, MAINS, PARTS, SEASONS, SEEN, STYLES, type DB, type Part, type Season, type Style } from './db.ts'
-import { called, nextAfter, outOf, setUpto, together, type At } from './upto.ts'
+import { called, nextAfter, outOf, setUpto, together, uptoOf, type At } from './upto.ts'
 import { fight, type Ballot } from './fight.ts'
 import { goingOf } from './going.ts'
 import { bridge, pairKey, rank, scores, type Fact, type Ranking } from './rank.ts'
@@ -123,6 +123,9 @@ function setLet(db: DB, who: string, id: number, to: Let | null, ops?: Op[]) {
 }
 const choiceOf = (db: DB, who: string, id: number) => one(db, 'SELECT choice FROM deck WHERE person = ? AND title = ?', who, id)?.choice as string | undefined
 function markSeen(db: DB, who: string, id: number, ops?: Op[]) {
+  // They had said how far they were: that is all of it now, or the next read would take them back there.
+  const far = uptoOf(db, who, id); const out = outOf(db, id); const end = out.at(-1)
+  if (far && end) { ops?.push({ t: 'upto', title: id, at: { season: far.season, episode: far.episode } }); run(db, 'UPDATE upto SET season = ?, episode = ?, had = ? WHERE person = ? AND title = ?', ...end, out.reduce((n, [, e]) => n + e, 0), who, id) }
   const was = one(db, 'SELECT watched, total FROM seen WHERE person = ? AND title = ?', who, id)
   const total = title(db, id).episodes || 1
   run(db, 'INSERT OR REPLACE INTO seen VALUES (?, ?, ?, ?, ?)', who, id, total, total, Date.now())
@@ -141,15 +144,18 @@ const marked = (db: DB, who: string, id: number) => {
   const t = one(db, "SELECT id, kind FROM tasks WHERE person = ? AND title = ? AND kind IN ('seen', 'unseen') ORDER BY id DESC LIMIT 1", who, id)
   return t?.kind === 'seen' ? t.id as number : null
 }
-function unmark(db: DB, who: string, id: number) {
-  const ref = marked(db, who, id)
-  if (ref === null) throw new Refused('Jellyfin says you have watched it. Take the mark off there.', 409)
+export function unmark(db: DB, who: string, id: number, ops: Op[]) {
+  const ref = marked(db, who, id); if (ref === null) return
   const was = all(db, 'SELECT ops FROM undo WHERE person = ? ORDER BY id DESC', who).flatMap(u => JSON.parse(u.ops) as Op[]).find(o => o.t === 'seen' && o.ref === ref)
   if (was?.t === 'seen' && was.watched !== null) run(db, 'INSERT OR REPLACE INTO seen VALUES (?, ?, ?, ?, ?)', who, id, was.watched, was.total, Date.now())
   else run(db, 'DELETE FROM seen WHERE person = ? AND title = ?', who, id)
   if (was?.t === 'seen') setHad(db, who, id, was.had ?? null)
-  task(db, 'unseen', who, id, ref)
-  run(db, 'DELETE FROM redo WHERE person = ?', who)
+  task(db, 'unseen', who, id, ref); ops.push({ t: 'see', title: id })
+}
+// Everything they said about having seen it, a part too.
+function notSeen(db: DB, who: string, id: number, ops: Op[]) {
+  unmark(db, who, id, ops); setUpto(db, who, id, null, ops)
+  if (seenBy(db, id).includes(who)) throw new Refused('Jellyfin says you have watched it. Take the mark off there.', 409)
 }
 
 // ---------------------------------------------------------------- one person's ranking
@@ -672,7 +678,8 @@ export function act(db: DB, who: string, id: number, what: typeof ACTS[number], 
     const t = title(db, id)
     const ops: Op[] = []
     const choice = choiceOf(db, who, id)
-    const hasSeen = seenBy(db, id).includes(who)
+    let hasSeen = seenBy(db, id).includes(who)
+    if (hasSeen && (what === 'star' || what === 'hate')) { notSeen(db, who, id, ops); hasSeen = false }   // a favourite, a hate watch or watched: one of them (owner, 2026-12-27)
     const favourite = () => { setStar(db, who, id, true, ops); if (!hasSeen) setDeck(db, who, id, 'keep', ops) }
     const back = returnOf(db, who, id); if (what === 'done' && back) setReturn(db, who, id, { at: back.at, done: 1 }, ops)   // no to the new season too
     if (['unstar', 'rest'].includes(what)) run(db, 'DELETE FROM proposals WHERE person = ? AND title = ?', who, id)   // no longer what you put forward. Done with it: what you did put forward is still your choice (owner, 2026-12-27)
@@ -684,7 +691,7 @@ export function act(db: DB, who: string, id: number, what: typeof ACTS[number], 
     else if (what === 'unwant') setWant(db, who, id, null, ops)   // still a favourite, to be ranked like any other
     else if (what === 'seen') { if (!hasSeen) markSeen(db, who, id, ops) }
     else if (what === 'wake') { /* done above */ }
-    else if (what === 'hate') { if (hasSeen) throw new Refused('You have seen that one.', 409); setHate(db, who, id, ops) }
+    else if (what === 'hate') setHate(db, who, id, ops)
     else if (what === 'hate-no') setNoHate(db, who, id, true, ops)
     else if (what === 'keep') { if (!t.on_disk) throw new Refused('That is not here any more.', 409); setLet(db, who, id, { answer: 'keep', at: Date.now() }, ops) }
     else if (what === 'unkeep') { if (letOf(db, who, id)?.answer === 'keep') setLet(db, who, id, null, ops) }
@@ -703,7 +710,7 @@ export function act(db: DB, who: string, id: number, what: typeof ACTS[number], 
         if (times === NOES) run(db, 'INSERT OR REPLACE INTO reviews VALUES (?, ?, ?)', who, id, Date.now())   // still want to watch it?
       }
       if (choice === 'done' || choice === 'rewatch') setDeck(db, who, id, null, ops)
-    } else if (what === 'unseen') { unmark(db, who, id); if (choice === 'done' || choice === 'rewatch') setDeck(db, who, id, null); return null }
+    } else if (what === 'unseen') { notSeen(db, who, id, ops); if (choice === 'done' || choice === 'rewatch') setDeck(db, who, id, null, ops) }
     else if (!hasSeen) throw new Refused('That is for something you have watched.', 409)
     else if (what === 'rate') rate(db, who, id, score, ops)
     else setDeck(db, who, id, what === 'shelf' ? null : what, ops)

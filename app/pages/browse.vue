@@ -72,6 +72,15 @@ async function heart(t: Title) {
   try { await api('title', { title: t.id, do: on ? 'star' : 'unstar' }); say(on ? `${t.name} is a favourite` : `${t.name}: no longer a favourite`); refreshMe().catch(() => {}); loadLibrary().catch(() => {}) }
   catch (e) { put(!on); say((e as Error).message) } finally { adding.value = 0 }
 }
+// Watched elsewhere, for what isn't here (owner, 2026-12-27): a film at once, a series asks how much.
+const how = ref<Title | null>(null)
+async function tick(t: Title) {
+  if (t.kind === 'series') { how.value = t; return }
+  if (adding.value) return
+  adding.value = t.id
+  try { await api('title', { title: t.id, do: t.seen ? 'unseen' : 'seen' }); say(`${t.name}: ${t.seen ? 'not watched after all' : 'watched'}`, () => turnBack('undo', titleChanged)); titleChanged(); refreshMe().catch(() => {}) }
+  catch (e) { say((e as Error).message) } finally { adding.value = 0 }
+}
 const matching = computed(() => {
   const w = plain(find.value).split(/\s+/).filter(Boolean); const same = new Set(far.value?.titles.map(t => t.id))
   return (all.value ?? []).filter(t => t.known && (w.every(x => plain(t.name).includes(x)) || same.has(t.id)))
@@ -126,9 +135,10 @@ const mark = (t: Title) => [t.star && 'favourite', t.hate && 'hate watch', t.pla
         <ul v-if="shown.length" class="grid">
           <li v-for="t in shown" :key="t.id">
             <button :aria-label="[t.name, mark(t)].filter(Boolean).join(', ')" @click="openTitle(t.id)">
-              <PosterImg :c="{ ...t, star: false }" />
+              <PosterImg :c="{ ...t, star: false, seen: false }" />
               <span class="name">{{ t.name }}</span><span class="muted small">{{ t.kind === 'film' ? 'Film' : 'Series' }}{{ t.year ? `, ${t.year}` : '' }}</span>
             </button>
+            <button class="heart tick" :aria-pressed="t.seen" :aria-label="`${t.name}: watched`" :disabled="adding === t.id" @click="tick(t)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg></button>
             <button v-if="!t.seen" class="heart" :aria-pressed="t.star" :aria-label="`${t.name}: favourite`" :disabled="adding === t.id" @click="heart(t)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.5S3.5 15.4 3.5 9.3A4.7 4.7 0 0 1 12 6.6a4.7 4.7 0 0 1 8.5 2.7c0 6.1-8.5 11.2-8.5 11.2z" /></svg></button>
           </li>
         </ul>
@@ -141,6 +151,7 @@ const mark = (t: Title) => [t.star && 'favourite', t.hate && 'hate watch', t.pla
           <button v-if="otherKind" @click="f.kind = f.kind === 'film' ? 'series' : 'film'; f.show = 'all'">{{ count(otherKind, f.kind === 'film' ? 'series' : 'film') }}</button></div>
         <button v-if="far?.more && !busy" @click="look(far!.page + 1)">More</button>
       </section>
+      <WatchedSheet v-if="how" :t="how" @close="how = null" />
     </template>
   </main>
 </template>
@@ -156,7 +167,8 @@ const mark = (t: Title) => [t.star && 'favourite', t.hate && 'hate watch', t.pla
 .away :deep(img) { opacity: .5; }
 .name { font-size: .85rem; font-weight: 600; line-height: 1.25; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .far { margin-top: .6rem; }
-.heart { position: absolute; right: .35rem; top: calc((100cqw) * 1.5 - 44px - .35rem); width: 44px; padding: 0; display: grid; place-items: center; border: 0; background: #15121be6; } .grid li { container-type: inline-size; }
-.heart svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2; } .heart[aria-pressed="true"] { background: var(--gold); color: #241700; } .heart[aria-pressed="true"] svg { fill: currentColor; }
+.heart { position: absolute; right: .25rem; top: calc((100cqw) * 1.5 - 44px - .25rem); width: 44px; padding: 0; display: grid; place-items: center; border: 0; background: #15121be6; } .grid li { container-type: inline-size; }
+.heart svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2; } .heart[aria-pressed="true"] { background: var(--gold); color: #241700; } .heart[aria-pressed="true"]:not(.tick) svg { fill: currentColor; }
+.tick { right: auto; left: .25rem; } .tick svg { stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; } .tick[aria-pressed="true"] { background: var(--yes); color: #06281a; }
 .other { justify-self: stretch; text-align: left; border-radius: 12px; }
 </style>

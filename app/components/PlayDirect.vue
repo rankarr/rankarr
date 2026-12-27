@@ -18,11 +18,11 @@ onMounted(() => { timer = setInterval(() => { if (!document.hidden) load().catch
   <PlayTv v-if="d?.on" :title="t.id" :tv="d.on" on-disk beside :busy="busy" @act="b => send(`list/${useMe().value!.id}`, b)" />
   <p v-else-if="d?.no" class="muted small">{{ d.no }}</p>
   <div v-else-if="d" class="direct">
-    <button class="main" :disabled="busy" @click="play">{{ starting ? 'Starting on the TV…' : 'Play on TV, just for me' }}</button>
+    <button class="main" :disabled="busy" @click="play"><ActIcon of="play" />{{ starting ? 'Starting on the TV…' : 'Play on TV, just for me' }}</button>
     <p v-if="d.next" class="muted small">Next: {{ d.next }}</p>
   </div>
 </template>
 
 <style scoped>
-.direct { display: grid; gap: .5rem; justify-items: start; } .direct p { margin: 0; }
+.direct { display: grid; gap: .5rem; } .direct button { display: flex; align-items: center; justify-content: center; gap: .5rem; border-radius: 14px; } .direct p { margin: 0; }
 </style>

@@ -17,10 +17,11 @@ async function put(g: Forward) {
 <template>
   <div v-if="groups.length" class="forward" role="group" aria-label="Put forward for">
     <span class="muted small">Put forward for</span>
-    <button v-for="g in groups" :key="g.id" class="yes" :class="{ off: g.no }" :aria-pressed="g.mine" :disabled="busy" @click="put(g)">{{ g.mine ? '✓ ' : '' }}{{ g.name }}</button>
+    <div><button v-for="g in groups" :key="g.id" class="yes" :class="{ off: g.no }" :aria-pressed="g.mine" :disabled="busy" @click="put(g)">{{ g.name }}</button></div>
   </div>
 </template>
 
 <style scoped>
-.forward { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; } .forward span { flex-basis: 100%; } .off { opacity: .5; }
+.forward { display: grid; gap: .4rem; } .forward div { display: grid; grid-template-columns: repeat(auto-fit, minmax(5.6rem, 1fr)); gap: .4rem; } .off { opacity: .5; }
+.forward button { min-height: 38px; padding: .2rem .4rem; border-radius: 12px; font-size: .9rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 </style>

@@ -108,3 +108,34 @@ test('the admin page: several at once, each their own, not in anybody\'s Undo', 
   assert.throws(() => U.backfill(db, [], s, null), /Tick who/); assert.throws(() => U.backfill(db, ['casey', 'nobody'], s, null), /Unknown person/); assert.throws(() => U.backfill(db, 'casey', s, null), /Tick who/)
   U.backfill(db, ['casey', 'connie'], s, null); await work(); assert.deepEqual(['casey', 'connie'].map(has), [NONE, NONE])
 })
+test('"Seen it" after "seen part of it" is all of it, and stays so; undone it is that part again', async (t) => {
+  const { say, mine, work, db, s, show, has } = await world(t); await say('casey', 2, 12); L.act(db, 'casey', s, 'seen'); await work(); await work(); assert.deepEqual(mine('casey'), { star: false, seen: true, partway: false, upto: 'S3 E12' })
+  L.undo(db, 'casey'); await work(); await work(); assert.deepEqual(mine('casey'), { star: true, seen: false, partway: true, upto: 'S2 E12' }); assert.equal(has('casey'), ONE)
+  L.act(db, 'casey', s, 'seen'); await work(); L.act(db, 'casey', s, 'unseen'); await work(); assert.deepEqual(mine('casey'), { star: true, seen: false, partway: false, upto: null }); assert.equal(has('casey'), NONE)
+  L.undo(db, 'casey'); await work(); assert.equal(mine('casey').seen, true); show.episodes = 24; await work(); await work(); assert.equal(has('casey'), ONE + ONE)
+})
+test('"Seen it", and less of it after all', async (t) => {
+  const { say, mine, work, db, s, has } = await world(t); L.act(db, 'casey', s, 'seen'); await work(); assert.equal(has('casey'), ONE)
+  await say('casey', 1, 4); await work(); assert.equal(mine('casey').upto, 'S1 E4'); assert.equal(has('casey'), '111100000000')
+  L.undo(db, 'casey'); await work(); await work(); assert.equal(mine('casey').seen, true); assert.equal(has('casey'), ONE)
+})
+test('a favourite, a hate watch or watched: one of them; what Jellyfin says itself is taken off there', async (t) => {
+  const { say, mine, work, db, s, has, mark } = await world(t); const hate = () => L.library(db, 'casey').find(x => x.id === s)!.hate
+  await say('casey', 3, 12); assert.equal(mine('casey').seen, true)
+  L.act(db, 'casey', s, 'hate'); await work(); assert.equal(hate(), true); assert.deepEqual(mine('casey'), { star: false, seen: false, partway: false, upto: null }); assert.equal(has('casey'), NONE)
+  L.act(db, 'casey', s, 'star'); assert.equal(hate(), false); assert.equal(mine('casey').star, true); L.act(db, 'casey', s, 'seen'); await work(); L.act(db, 'casey', s, 'star'); await work(); assert.deepEqual(mine('casey'), { star: true, seen: false, partway: false, upto: null })
+  for (let n = 0; n < 12; n++) mark('casey', n)
+  await work(); assert.equal(mine('casey').seen, true); for (const what of ['star', 'hate', 'unseen'] as const) assert.throws(() => L.act(db, 'casey', s, what), /Take the mark off there/); assert.equal(mine('casey').seen, true)
+})
+test('all of it, and then a new season: asked about, like after "Seen it" in Swipe, also when it was never here', async (t) => {
+  for (const way of ['swipe', 'all of it', 'all of it, not here']) {
+    const w = await world(t); const { f, db, s, show, read, work, say } = w; const again = async () => { run(db, 'UPDATE titles SET air_at = 0'); await read(); await read() }
+    show.airs = { season: 3, last: day(-90) }; await again()
+    if (way.endsWith('not here')) { f.items.pop(); const other = { ...show, tmdb: 99, name: 'Other', episodes: 1, seasons: undefined }; f.known.push(other, show); f.items.push({ m: other, id: 'i9' }); await read() }
+    if (way === 'swipe') { L.swipe(db, 'casey', s, 'mine', 'up'); await work() } else await say('casey', 3, 12)
+    const asks = () => L.questions(db, 'casey').map(q => q.id);
+    await again(); await again(); assert.equal(w.mine('casey').seen, true, way); assert.deepEqual(asks(), [], way)   // the seasons that aren't here are no news
+    show.seasons![3] = year(-99); show.airs = { season: 4, last: day(-1), status: 'Ended' }; await again(); assert.deepEqual(asks(), [s], way)
+    L.answer(db, 'casey', s, 'right'); assert.deepEqual([w.mine('casey').star, w.mine('casey').seen], [true, false], way)
+  }
+})

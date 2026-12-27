@@ -3,7 +3,6 @@
 const props = defineProps<{ t: Title }>()
 const emit = defineEmits<{ close: [] }>()
 const busy = ref(false)
-const rating = ref(false)
 const types = ref(false)
 async function setType(part: PartName) {
   busy.value = true
@@ -26,9 +25,9 @@ async function answer(way: 'left' | 'up' | 'right') {
   catch (e) { say((e as Error).message) } finally { busy.value = false }
 }
 const box = ref<HTMLElement>()
-async function act(what: string, done: string, more: object = {}) {
+async function act(what: string, done: string, extra: object = {}, back?: () => void) {
   busy.value = true
-  try { await api('title', { title: props.t.id, do: what, ...more }); if (done) say(done); titleChanged(); refreshMe().catch(() => {}); return true }
+  try { await api('title', { title: props.t.id, do: what, ...extra }); if (done) say(done, back); titleChanged(); refreshMe().catch(() => {}); return true }
   catch (e) { say((e as Error).message); return false } finally { busy.value = false }
 }
 // The owner of the house picks what goes, here or on the Clean up page, whenever they like (owner, 2026-12-26).
@@ -37,23 +36,16 @@ async function remove(on: boolean) {
   try { await api('clean', { title: props.t.id, on }); say(on ? `${props.t.name} goes in three days` : `${props.t.name} stays for now`, on ? () => { remove(false) } : undefined); titleChanged() }
   catch (e) { say((e as Error).message); titleChanged() } finally { busy.value = false }
 }
-function seen() {
-  if (props.t.kind === 'series' && !confirm(`Mark every episode of ${props.t.name} as watched for you?`)) return
-  act('seen', `${props.t.name}: watched`)
+const undo = () => turnBack('undo', titleChanged)
+// Watched: a film in one tap, a series asks how much, all of it unless you change it. A favourite, a hate watch or watched: one of
+// them, except that a series you have seen part of can be a favourite as well (owner, 2026-12-27).
+const picking = ref(false)
+function watched() {
+  if (props.t.kind === 'series') picking.value = !picking.value
+  else if (props.t.seen) act('unseen', `${props.t.name}: not watched after all`, {}, undo)
+  else act('seen', `${props.t.name}: watched`, {}, undo)
 }
-// "Seen part of it" (owner, 2026-12-27): how far, wherever that was. What there is comes from Seerr, so it takes a moment.
-const far = ref<{ seasons: [number, number][], at: { season: number, episode: number } | null, said: boolean } | null>(null)
-const picker = ref<HTMLElement>()
-async function part() {
-  if (far.value) { far.value = null; return }
-  busy.value = true
-  try { far.value = await api(`upto?title=${props.t.id}`); await nextTick(); picker.value?.scrollIntoView({ block: 'nearest' }) } catch (e) { say((e as Error).message) } finally { busy.value = false }
-}
-async function setPart(at: { season: number, episode: number } | null) {
-  busy.value = true
-  try { await api('upto', { title: props.t.id, at }); far.value = null; say(at ? `${props.t.name}: seen to S${at.season} E${at.episode}` : `${props.t.name}: taken back`, () => turnBack('undo', titleChanged)); titleChanged(); refreshMe().catch(() => {}) }
-  catch (e) { say((e as Error).message) } finally { busy.value = false }
-}
+const more = ref(false)
 const toPick = () => navigateTo(`/pick?kind=${props.t.kind}&part=${props.t.part ?? ''}`, { replace: true })
 async function rank() { if (await act('rank', `${props.t.name} is up for a place`)) await toPick() }
 // First of all from now on, and the first thing Pick asks about; they can go and rank it at once, or carry on browsing.
@@ -61,8 +53,7 @@ async function want() {
   if (props.t.want) return act('unwant', 'Still a favourite, no longer at the top')
   if (await act('want', '')) say(`${props.t.name} is at the top of your picks`, () => { toPick() }, 'Rank it')
 }
-const rate = async (n: number) => { if (await act('rate', `You gave it ${n}`, { score: n })) rating.value = false }
-const rest = (months: number) => act('rest', `${props.t.name}: not now`, { months })
+const rate = (n: number) => act('rate', `You gave it ${n}`, { score: n })
 const standing = computed(() => {
   const t = props.t
   if (!t.star || t.rest) return ''
@@ -100,6 +91,8 @@ onUnmounted(() => { removeEventListener('keydown', key); document.body.style.ove
         </div>
         <button class="plain x" aria-label="Close" @click="emit('close')">✕</button>
       </div>
+      <p class="small about" :class="{ more }">{{ t.overview || 'No description.' }}</p>
+      <button v-if="(t.overview?.length ?? 0) > 170" class="plain small longer" :aria-expanded="more" @click="more = !more">{{ more ? 'Less' : 'More' }}</button>
       <div v-if="asking" class="hint stack">
         <p class="small">{{ askText(asking) }}</p>
         <div class="row"><button class="yes" :aria-pressed="t.stop === 'now'" :disabled="busy" @click="answer('right')">{{ askWays(asking).right }}</button><button class="yes" :aria-pressed="t.stop === 'wait'" :disabled="busy" @click="answer('up')">{{ askWays(asking).up }}</button><button v-if="t.back" class="no" :disabled="busy" @click="answer('left')">{{ askWays(asking).left }}</button></div>
@@ -115,32 +108,27 @@ onUnmounted(() => { removeEventListener('keydown', key); document.body.style.ove
         </div>
       </div>
       <PlayDirect v-if="me?.mayPlay && t.onDisk" :t="t" />
+      <button v-if="canGet" class="main wide" :disabled="busy" @click="getIt"><ActIcon of="get" />Get it now</button>
       <PutForward v-if="t.kind === 'series'" :t="t" />
-      <button v-if="t.known && !t.seen && t.place !== 1" class="want" :aria-pressed="t.want" :disabled="busy" @click="want">{{ t.want ? '✓ I really want to watch this' : 'I really want to watch this' }}</button>
-      <div class="row">
-        <button v-if="!t.seen" class="yes" :aria-pressed="t.star" :disabled="busy" @click="t.star ? act('unstar', 'No longer a favourite') : act('star', `${t.name} is a favourite`)">{{ t.star ? '♥' : '♡' }}︎ Favourite</button>
-        <button v-if="canGet" :disabled="busy" @click="getIt">Get it now</button>
-        <button v-if="t.known && !t.seen" :disabled="busy" @click="rank">{{ t.ranked || t.place ? 'Rank it again' : 'Rank it now' }}</button>
-        <button v-if="!t.seen" :disabled="busy" @click="seen">Seen it</button>
-        <button v-else-if="t.canUnsee" class="yes" aria-pressed="true" :disabled="busy" @click="act('unseen', 'Not watched after all')">✓ Seen it</button>
-        <span v-else class="tag">✓ watched in Jellyfin</span>
-        <button v-if="t.kind === 'series' && (!t.seen || t.upto)" class="yes" :aria-pressed="!!t.upto" :aria-expanded="!!far" :disabled="busy" @click="part">{{ t.upto ? `✓ Seen to ${t.upto}` : 'Seen part of it' }}</button>
-        <button v-if="!t.seen" class="yes" :aria-pressed="t.hate" :disabled="busy" @click="t.hate ? act('unhate', 'No longer a hate watch') : act('hate', `${t.name} is a hate watch`)">Hate watch</button>
-        <RestPicker v-if="t.star && !t.rest" :busy="busy" @rest="rest" />
+      <div v-if="t.known && !t.seen" class="pair">
+        <button v-if="t.place !== 1" class="want" :aria-pressed="t.want" :disabled="busy" @click="want"><ActIcon of="top" />Really want to</button>
+        <button :disabled="busy" @click="rank"><ActIcon of="rank" />{{ t.ranked || t.place ? 'Rank it again' : 'Rank it now' }}</button>
       </div>
-      <div v-if="far" ref="picker"><SeasonPick :seasons="far.seasons" :at="far.at" :said="far.said" ask="What is the last one you saw?" :busy="busy" @save="setPart" @clear="setPart(null)" @cancel="far = null" /></div>
+      <div v-if="t.seen" class="pair">
+        <button class="yes" :aria-pressed="t.shelf === 'rewatch'" :disabled="busy" @click="act(t.shelf === 'rewatch' ? 'shelf' : 'rewatch', t.shelf === 'rewatch' ? 'Off your rewatch list' : 'On your rewatch list')"><ActIcon of="again" />Rewatch someday</button>
+        <button class="no" :aria-pressed="t.shelf === 'done'" :disabled="busy" @click="act(t.shelf === 'done' ? 'shelf' : 'done', t.shelf === 'done' ? 'Back again' : `Done with ${t.name}`)"><ActIcon of="done" />Done with it</button>
+      </div>
+      <div class="one" role="group" aria-label="Where it stands for you">
+        <button :aria-pressed="t.star" :disabled="busy" @click="t.star ? act('unstar', 'No longer a favourite') : act('star', `${t.name} is a favourite`, {}, undo)"><ActIcon of="heart" />Favourite</button>
+        <button class="no" :aria-pressed="t.hate" :disabled="busy" @click="t.hate ? act('unhate', 'No longer a hate watch') : act('hate', `${t.name} is a hate watch`, {}, undo)"><ActIcon of="hate" />Hate watch</button>
+        <button :aria-pressed="t.seen ? 'true' : t.upto ? 'mixed' : 'false'" :aria-expanded="t.kind === 'series' ? picking : undefined" :disabled="busy" @click="watched"><ActIcon :of="t.upto && !t.seen ? 'half' : 'seen'" />{{ t.upto && !t.seen ? `Watched to ${t.upto}` : 'Watched' }}</button>
+      </div>
+      <WatchedPick v-if="picking" :t="t" @done="picking = false" @cancel="picking = false" />
       <p v-if="t.rest" class="hint small">{{ t.seen ? 'You don\'t recommend it to your groups' : 'Out of your ranking' }} until {{ until(t.rest) }}. <button class="plain small" :disabled="busy" @click="act('wake', 'Back again')">Bring it back now</button></p>
       <template v-if="t.seen">
+        <div class="scores" role="group" aria-label="Your rating"><span class="muted small">Your rating</span><button v-for="n in 10" :key="n" :aria-pressed="t.score === n" :disabled="busy" @click="rate(n)">{{ n }}</button></div>
         <p v-if="t.unseenBy.length && !t.shelf && !t.rest" class="hint small">{{ and(t.unseenBy) }} {{ t.unseenBy.length > 1 ? "haven't" : "hasn't" }} seen it, so it can come up in your votes. A good rating or "Rewatch someday" brings it up sooner.</p>
-        <div class="row">
-          <button class="yes" :aria-pressed="t.shelf === 'rewatch'" :disabled="busy" @click="act(t.shelf === 'rewatch' ? 'shelf' : 'rewatch', t.shelf === 'rewatch' ? 'Off your rewatch list' : 'On your rewatch list')">Rewatch someday</button>
-          <RestPicker v-if="!t.rest" :busy="busy" @rest="rest" />
-          <button class="no" :aria-pressed="t.shelf === 'done'" :disabled="busy" @click="act(t.shelf === 'done' ? 'shelf' : 'done', t.shelf === 'done' ? 'Back again' : `Done with ${t.name}`)">Done with it</button>
-          <button :aria-expanded="rating" :disabled="busy" @click="rating = !rating">{{ t.score ? `You gave it ${t.score}` : 'Rate' }}</button>
-        </div>
-        <div v-if="rating" class="scores"><button v-for="n in 10" :key="n" :aria-pressed="t.score === n" :disabled="busy" @click="rate(n)">{{ n }}</button></div>
       </template>
-      <p class="small">{{ t.overview || 'No description.' }}</p>
       <div class="stack types">
         <button class="plain small" :aria-expanded="types" @click="types = !types">{{ t.part ? `${PART_NAMES[t.part]}: wrong type?` : 'Which type is it?' }}</button>
         <div v-if="types" class="row" role="group" aria-label="Type"><button v-for="x in PARTS_OF[t.kind]" :key="x" :class="{ chosen: t.part === x }" :aria-pressed="t.part === x" :disabled="busy || t.part === x" @click="setType(x)">{{ PART_NAMES[x] }}</button></div>
@@ -150,14 +138,18 @@ onUnmounted(() => { removeEventListener('keydown', key); document.body.style.ove
 </template>
 
 <style scoped>
-.veil { position: fixed; inset: 0; z-index: 8; background: #0009; display: grid; align-items: end; justify-items: center; }
-.sheet { width: min(100%, 640px); max-height: 88dvh; overflow-y: auto; overscroll-behavior: contain; background: var(--panel); border-radius: 20px 20px 0 0; padding: 1rem 1rem calc(env(safe-area-inset-bottom) + 1.4rem); gap: 1rem; outline: none; }
-@media (min-width: 700px) { .veil { align-items: center; } .sheet { border-radius: 20px; } }
 .head { display: grid; grid-template-columns: 110px 1fr auto; gap: 1rem; align-items: start; } .head .stack { gap: .35rem; }
 h1 { font-size: 1.3rem; line-height: 1.2; }
-.gold { color: var(--gold); } .seen-to { color: var(--yes); } .want { border-color: var(--gold); color: var(--gold); background: none; } .want[aria-pressed="true"] { background: var(--gold); color: #241700; }
-.types { justify-items: start; } .types .plain { padding-inline: 0; text-decoration: underline; } .types .chosen { border-color: var(--gold); color: var(--gold); opacity: 1; }
+.gold { color: var(--gold); } .seen-to { color: var(--yes); }
+/* Every button in a row has the same size (owner, 2026-12-27). */
+.wide, .pair button { display: flex; align-items: center; gap: .55rem; border-radius: 14px; } .wide { justify-content: center; } .pair { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: .5rem; } .pair button { padding: .3rem .8rem; line-height: 1.15; text-align: left; }
+.one { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 3px; padding: 3px; border: 1px solid var(--line); border-radius: 14px; background: var(--ink); } .one button { border: 0; background: none; border-radius: 11px; color: var(--muted); display: grid; justify-items: center; align-content: center; gap: .15rem; padding: .3rem .2rem; min-height: 50px; font-size: .84rem; line-height: 1.15; }
+.one [aria-pressed="true"] { background: var(--yes); color: #06281a; } .one .no[aria-pressed="true"] { background: var(--no); color: #350c05; } .one [aria-pressed="mixed"] { color: var(--yes); box-shadow: inset 0 0 0 1px var(--yes); }
+.about { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; } .about.more { display: block; } .longer { justify-self: start; min-height: 32px; margin: -.8rem 0 -.4rem; padding: 0; text-decoration: underline; }
+.hint .row { display: grid; grid-template-columns: repeat(auto-fit, minmax(7.4rem, 1fr)); gap: .5rem; } .hint .row button { border-radius: 14px; padding: .3rem .5rem; line-height: 1.15; }
+.want { color: var(--gold); } .want[aria-pressed="true"] { background: var(--gold); color: #241700; }
+.types { justify-items: start; } .types .plain { padding-inline: 0; text-decoration: underline; } .types .row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .5rem; width: 100%; } .types .row button { padding-inline: .3rem; border-radius: 14px; } .types .chosen { border-color: var(--gold); color: var(--gold); opacity: 1; }
 .hint { border-left: 3px solid var(--gold); padding-left: .7rem; }
 .x { min-width: 44px; margin: -.4rem -.4rem 0 0; }
-.scores { display: grid; grid-template-columns: repeat(5, 1fr); gap: .5rem; } .scores button { padding: 0; } .scores [aria-pressed="true"] { background: var(--gold); color: #241700; }
+.scores { display: grid; grid-template-columns: repeat(5, 1fr); gap: .4rem; } .scores span { grid-column: 1 / -1; } .scores button { padding: 0; min-height: 38px; border-radius: 12px; } .scores [aria-pressed="true"] { background: var(--gold); color: #241700; }
 </style>

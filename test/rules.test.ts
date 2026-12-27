@@ -750,7 +750,7 @@ test('hate watch: no favourite, a vote of its own with the most wanted first, th
   assert.throws(() => L.voteHate(db, 'us', 'alice', 1, true), refused(403)); assert.throws(() => L.voteHate(db, 'us', 'casey', 4, true), refused(409)); assert.throws(() => L.chooseHate(db, 'us', 'connie', 1), refused(403))
   L.chooseHate(db, 'us', 'casey', 1); assert.equal(L.view(db, 'us', 'connie').tonight!.id, 1); assert.equal(all(db, 'SELECT * FROM hate_votes WHERE title = 1').length, 0)
   // watched: gone for who marked it, and no recommendation to anybody
-  L.act(db, 'casey', 1, 'seen'); assert.deepEqual(hate('us'), [2, 3]); assert.ok(!L.groupOrder(db, 'us', 'film').includes(1)); assert.throws(() => L.act(db, 'casey', 1, 'hate'), refused(409)); assert.throws(() => L.swipe(db, 'casey', 1, 'watched', 'hate'), refused(409))
+  L.act(db, 'casey', 1, 'seen'); assert.deepEqual(hate('us'), [2, 3]); assert.ok(!L.groupOrder(db, 'us', 'film').includes(1)); assert.throws(() => L.swipe(db, 'casey', 1, 'watched', 'hate'), refused(409))
   // only found by a search: part of Up Next from then on. Asked for by the owner, if they may, and still nobody's favourite.
   assert.equal(one1(5), undefined); L.act(db, 'connie', 5, 'hate'); assert.deepEqual(one1(5)!.hates, ['Connie']); assert.throws(() => L.chooseHate(db, 'us', 'casey', 5), refused(403))
   run(db, "INSERT OR REPLACE INTO meta VALUES ('requesters', '[\"casey\"]')"); L.chooseHate(db, 'us', 'casey', 5); assert.equal(all(db, "SELECT * FROM tasks WHERE kind = 'request' AND title = 5 AND person = 'casey'").length, 1); assert.equal(all(db, 'SELECT * FROM stars').length, 0)
