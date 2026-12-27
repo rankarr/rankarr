@@ -41,6 +41,19 @@ function seen() {
   if (props.t.kind === 'series' && !confirm(`Mark every episode of ${props.t.name} as watched for you?`)) return
   act('seen', `${props.t.name}: watched`)
 }
+// "Seen part of it" (owner, 2026-12-27): how far, wherever that was. What there is comes from Seerr, so it takes a moment.
+const far = ref<{ seasons: [number, number][], at: { season: number, episode: number } | null, said: boolean } | null>(null)
+const picker = ref<HTMLElement>()
+async function part() {
+  if (far.value) { far.value = null; return }
+  busy.value = true
+  try { far.value = await api(`upto?title=${props.t.id}`); await nextTick(); picker.value?.scrollIntoView({ block: 'nearest' }) } catch (e) { say((e as Error).message) } finally { busy.value = false }
+}
+async function setPart(at: { season: number, episode: number } | null) {
+  busy.value = true
+  try { await api('upto', { title: props.t.id, at }); far.value = null; say(at ? `${props.t.name}: seen to S${at.season} E${at.episode}` : `${props.t.name}: taken back`, () => turnBack('undo', titleChanged)); titleChanged(); refreshMe().catch(() => {}) }
+  catch (e) { say((e as Error).message) } finally { busy.value = false }
+}
 const toPick = () => navigateTo(`/pick?kind=${props.t.kind}&part=${props.t.part ?? ''}`, { replace: true })
 async function rank() { if (await act('rank', `${props.t.name} is up for a place`)) await toPick() }
 // First of all from now on, and the first thing Pick asks about; they can go and rank it at once, or carry on browsing.
@@ -75,7 +88,8 @@ onUnmounted(() => { removeEventListener('keydown', key); document.body.style.ove
           <p v-if="t.stars.length" class="muted small">Favourite of {{ and(t.stars) }}</p>
           <p v-if="t.hates.length" class="muted small">Hate watch of {{ and(t.hates) }}</p>
           <p v-if="t.seenBy.length" class="muted small">Seen by {{ and(t.seenBy) }}</p>
-          <p v-if="t.sequel && !asking" class="small gold">You have watched the rest, and a new season is out{{ t.sequel === 'out' ? ', not downloaded yet' : '' }}</p>
+          <p v-if="t.upto && !t.seen" class="small seen-to">You have seen up to {{ t.upto }}</p>
+          <p v-else-if="t.sequel && !asking" class="small gold">You have watched the rest, and a new season is out{{ t.sequel === 'out' ? ', not downloaded yet' : '' }}</p>
           <p v-else-if="t.partway" class="muted small">You are partway through</p>
           <p v-if="others.length" class="muted small">{{ and(others) }} would rewatch it</p>
           <p v-if="t.airing" class="small gold">Still airing{{ t.airNext ? `, next episode ${until(t.airNext)}` : '' }}. It joins the votes when it has finished.</p>
@@ -110,9 +124,11 @@ onUnmounted(() => { removeEventListener('keydown', key); document.body.style.ove
         <button v-if="!t.seen" :disabled="busy" @click="seen">Seen it</button>
         <button v-else-if="t.canUnsee" class="yes" aria-pressed="true" :disabled="busy" @click="act('unseen', 'Not watched after all')">✓ Seen it</button>
         <span v-else class="tag">✓ watched in Jellyfin</span>
+        <button v-if="t.kind === 'series' && (!t.seen || t.upto)" class="yes" :aria-pressed="!!t.upto" :aria-expanded="!!far" :disabled="busy" @click="part">{{ t.upto ? `✓ Seen to ${t.upto}` : 'Seen part of it' }}</button>
         <button v-if="!t.seen" class="yes" :aria-pressed="t.hate" :disabled="busy" @click="t.hate ? act('unhate', 'No longer a hate watch') : act('hate', `${t.name} is a hate watch`)">Hate watch</button>
         <RestPicker v-if="t.star && !t.rest" :busy="busy" @rest="rest" />
       </div>
+      <div v-if="far" ref="picker"><SeasonPick :seasons="far.seasons" :at="far.at" :said="far.said" ask="What is the last one you saw?" :busy="busy" @save="setPart" @clear="setPart(null)" @cancel="far = null" /></div>
       <p v-if="t.rest" class="hint small">{{ t.seen ? 'You don\'t recommend it to your groups' : 'Out of your ranking' }} until {{ until(t.rest) }}. <button class="plain small" :disabled="busy" @click="act('wake', 'Back again')">Bring it back now</button></p>
       <template v-if="t.seen">
         <p v-if="t.unseenBy.length && !t.shelf && !t.rest" class="hint small">{{ and(t.unseenBy) }} {{ t.unseenBy.length > 1 ? "haven't" : "hasn't" }} seen it, so it can come up in your votes. A good rating or "Rewatch someday" brings it up sooner.</p>
@@ -139,7 +155,7 @@ onUnmounted(() => { removeEventListener('keydown', key); document.body.style.ove
 @media (min-width: 700px) { .veil { align-items: center; } .sheet { border-radius: 20px; } }
 .head { display: grid; grid-template-columns: 110px 1fr auto; gap: 1rem; align-items: start; } .head .stack { gap: .35rem; }
 h1 { font-size: 1.3rem; line-height: 1.2; }
-.gold { color: var(--gold); } .want { border-color: var(--gold); color: var(--gold); background: none; } .want[aria-pressed="true"] { background: var(--gold); color: #241700; }
+.gold { color: var(--gold); } .seen-to { color: var(--yes); } .want { border-color: var(--gold); color: var(--gold); background: none; } .want[aria-pressed="true"] { background: var(--gold); color: #241700; }
 .types { justify-items: start; } .types .plain { padding-inline: 0; text-decoration: underline; } .types .chosen { border-color: var(--gold); color: var(--gold); opacity: 1; }
 .hint { border-left: 3px solid var(--gold); padding-left: .7rem; }
 .x { min-width: 44px; margin: -.4rem -.4rem 0 0; }

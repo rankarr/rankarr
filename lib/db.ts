@@ -68,6 +68,7 @@ CREATE TABLE IF NOT EXISTS titles (
   air_next TEXT, air_at INTEGER,  -- the date of the next episode, if one is known; when Seerr was last asked
   season INTEGER, aired TEXT,     -- series: the newest season with an episode out, and the date of the last one, as TMDB counts
   ours INTEGER,                   -- on disk: 1 when all of it is under /data/media, Sonarr's and Radarr's folders (README "Done with it")
+  seasons TEXT,                   -- series: [season, episodes out] for each, once somebody asked for "Seen part of it"
   bytes INTEGER,                  -- how big it is on disk; only for what is on the Going list
   found INTEGER                   -- when a search or a season's list brought it here; it isn't part of Up Next until somebody wants it (LIVE)
 );
@@ -131,6 +132,12 @@ CREATE TABLE IF NOT EXISTS finished (   -- a favourite that has finished airing:
 );
 CREATE TABLE IF NOT EXISTS sequels (   -- a new season of something this person had seen all of (had: that many episodes): not seen until they have seen that too
   person TEXT NOT NULL, title INTEGER NOT NULL, had INTEGER NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (person, title)
+);
+CREATE TABLE IF NOT EXISTS upto (   -- "Seen part of it": the last episode this person has seen, here or elsewhere. had: how many that is; before: how "seen" and "sequels" were without it
+  person TEXT NOT NULL, title INTEGER NOT NULL, season INTEGER NOT NULL, episode INTEGER NOT NULL, had INTEGER NOT NULL, before TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (person, title)
+);
+CREATE TABLE IF NOT EXISTS upto_marks (   -- what of it has been marked in Jellyfin, each once. made: Up Next did that, so it can take it back, with the place there was
+  person TEXT NOT NULL, title INTEGER NOT NULL, item TEXT NOT NULL, made INTEGER NOT NULL, ticks INTEGER NOT NULL, PRIMARY KEY (person, item)
 );
 CREATE TABLE IF NOT EXISTS returns (   -- of those, the ones this person hasn't said "Carry on" to yet: until then it counts as seen, as it was. done: they said no
   person TEXT NOT NULL, title INTEGER NOT NULL, at INTEGER NOT NULL, done INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (person, title)
@@ -213,7 +220,8 @@ CREATE INDEX IF NOT EXISTS plays_item ON plays(item); CREATE INDEX IF NOT EXISTS
 CREATE TABLE IF NOT EXISTS tv_runs (  -- whose place in a series the TV's own marks are: one list at a time
   title INTEGER PRIMARY KEY, list TEXT NOT NULL, run TEXT NOT NULL,   -- run: the decision it began with
   saved TEXT,                          -- no longer watched there: the marks that were taken off, for when that is undone
-  next TEXT, at INTEGER NOT NULL
+  next TEXT, at INTEGER NOT NULL,
+  start TEXT NOT NULL DEFAULT ''       -- how far everybody there had seen it, when the marks were last made to match (worker/tv.ts)
 );
 CREATE TABLE IF NOT EXISTS direct (  -- series started from Browse, beside every queue: whose they are and where they began (who pressed it)
   title INTEGER PRIMARY KEY, list TEXT NOT NULL, person TEXT NOT NULL, at INTEGER NOT NULL
@@ -284,6 +292,8 @@ export function open(dir: string, ownerEmail?: string): DB {
     if (!db.prepare("SELECT 1 FROM pragma_table_info('titles') WHERE name = 'found'").get()) db.exec('ALTER TABLE titles ADD COLUMN found INTEGER')
     if (!db.prepare("SELECT 1 FROM pragma_table_info('titles') WHERE name = 'ours'").get()) db.exec('ALTER TABLE titles ADD COLUMN ours INTEGER')
     if (!db.prepare("SELECT 1 FROM pragma_table_info('titles') WHERE name = 'bytes'").get()) db.exec('ALTER TABLE titles ADD COLUMN bytes INTEGER')
+    if (!db.prepare("SELECT 1 FROM pragma_table_info('titles') WHERE name = 'seasons'").get()) db.exec('ALTER TABLE titles ADD COLUMN seasons TEXT')
+    if (!db.prepare("SELECT 1 FROM pragma_table_info('tv_runs') WHERE name = 'start'").get()) db.exec("ALTER TABLE tv_runs ADD COLUMN start TEXT NOT NULL DEFAULT ''")
     if (!db.prepare("SELECT 1 FROM pragma_table_info('rests') WHERE name = 'times'").get()) db.exec('ALTER TABLE rests ADD COLUMN times INTEGER NOT NULL DEFAULT 1')
     if (!db.prepare("SELECT 1 FROM meta WHERE key = 'takes'").get()) {
       for (const [list, styles] of TAKES) for (const s of styles) db.prepare("INSERT INTO takes VALUES (?, 'series', ?)").run(list, s)

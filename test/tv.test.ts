@@ -246,7 +246,7 @@ test('after Jellyfin\'s nightly restart, which forgets that the TV can be contro
   assert.ok((await ask('us', 'casey', s)).ok); await look(); assert.ok(f.tv.full); await watch(1); assert.equal(has('connie'), '1000')
 })
 test('the last episode: Play says so', async (t) => {
-  const { db, id, ask, mark } = await world(t); const s = id(4); votedIn(db, 'us', s); await ask('us', 'casey', id(3)); run(db, "INSERT OR REPLACE INTO tv_runs VALUES (?, 'us', ?, NULL, NULL, 0)", s, T.runOf(db, 'us', s).run)
+  const { db, id, ask, mark } = await world(t); const s = id(4); votedIn(db, 'us', s); await ask('us', 'casey', id(3)); run(db, "INSERT OR REPLACE INTO tv_runs (title, list, run, at) VALUES (?, 'us', ?, 0)", s, T.runOf(db, 'us', s).run)
   mark('tv', 'i2e0'); mark('tv', 'i2e1'); assert.match((await ask('us', 'casey', s)).no, /all there is/)
 })
 test('skip intro: counted down to, only by the group\'s owner, whose phone says so, and only forward', async (t) => {

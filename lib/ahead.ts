@@ -1,13 +1,14 @@
 // What Up Next would like to have here before anybody wants to watch it (README "Requests"). Only wishes: the worker looks at Seerr,
 // and asks. Nothing here takes anything back: a favourite less, or a place lower, leaves a request and its files alone.
 import { all, type DB } from './db.ts'
+import { together, uptoOf, type At } from './upto.ts'
 import { airing, held, isSequel, listsOf, membersOf, provenOf, rankings, TOP, type Kind } from './lists.ts'
 
-export interface Wish { title: number, why: 'voted' | 'started' | 'tonight' | 'favourite', who: string, place: number, whole: boolean, sequel: boolean }   // who: a person, or the list
+export interface Wish { title: number, why: 'voted' | 'started' | 'tonight' | 'favourite', who: string, place: number, whole: boolean, sequel: boolean, seen?: At | null }   // who: a person, or the list; seen: how far all of them have seen it ("Seen part of it")
 
 // Decided, so as soon as possible: a series that won a group's vote or that somebody has started (all of it), and a film chosen for tonight.
 export function decided(db: DB, now = Date.now()): Wish[] {
-  const wish = (r: Record<string, any>, why: Wish['why']): Wish => ({ title: r.title, why, who: r.list, place: r.slot ?? 0, whole: why !== 'tonight', sequel: false })
+  const wish = (r: Record<string, any>, why: Wish['why']): Wish => ({ title: r.title, why, who: r.list, place: r.slot ?? 0, whole: why !== 'tonight', sequel: false, seen: together(db, r.list, r.title) })
   return [
     ...all(db, 'SELECT title, list, slot FROM queue ORDER BY slot, at').map(r => wish(r, membersOf(db, r.list).length > 1 ? 'voted' : 'started')),
     ...all(db, 'SELECT title, list FROM direct ORDER BY at').map(r => wish(r, 'started')),
@@ -22,7 +23,7 @@ export function inTurns(db: DB, who: string, kind: Kind): Wish[] {
   const wait = held(db, who)
   const parts = rankings(db, who, kind).map(p => provenOf(db, who, p.r).filter(id => !airing(db, id) && !wait.has(id)))
   return Array.from({ length: Math.max(0, ...parts.map(p => p.length)) }, (_, i) => parts.flatMap(p => p[i] ?? []).map(title => ({ title, i }))).flat()
-    .map(({ title, i }) => ({ title, why: 'favourite', who, place: i + 1, whole: false, sequel: isSequel(db, who, title) }))
+    .map(({ title, i }) => ({ title, why: 'favourite', who, place: i + 1, whole: false, sequel: isSequel(db, who, title), seen: uptoOf(db, who, title) ?? null }))
 }
 // Whose: who watches alone here too, Casey and Connie (owner, 2026-12-24), as long as Seerr lets them request.
 export const askers = (db: DB, may: string[]) => all(db, 'SELECT id FROM people ORDER BY sort').map(p => p.id as string)

@@ -4,8 +4,9 @@ import { existsSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { all, one, run, tx, LIVE, SEASONS, type DB, type Season } from '../lib/db.ts'
 import { FIRST_YEAR, seasonRead } from '../lib/lists.ts'
-import { airingOf, HttpError, list, num, styleOf, text, tmdbPoster, type AniList, type Json, type Listed, type Seerr } from './apps.ts'
+import { airingOf, HttpError, list, num, styleOf, text, tmdbPoster, type AniList, type Jellyfin, type Json, type Listed, type Seerr } from './apps.ts'
 import { fromSeerr, saveTitle } from './sync.ts'
+import type { At, Seasons } from '../lib/upto.ts'
 
 const DAY = 86_400_000
 async function each<T, R>(items: T[], many: number, fn: (x: T) => Promise<R>): Promise<R[]> {
@@ -62,6 +63,34 @@ export function tidy(db: DB, dir: string, now = Date.now()) {
   return old.length
 }
 
+// For "Seen part of it": how many episodes of each season are out, also of what isn't here, and how far these people are in Jellyfin.
+// Seerr counts what is still to come too, so the newest seasons are looked at one by one, back to one that is out completely.
+export async function seasons(db: DB, sr: Seerr, jf: Jellyfin, id: number, people: string[], now = Date.now()) {
+  const t = one(db, "SELECT * FROM titles WHERE id = ? AND kind = 'series'", id); if (!t) throw new Error('no such series')
+  const out = new Map<number, number>(); const at: Record<string, At> = {}
+  if (t.tmdb) {
+    const l = list((await sr.details('series', t.tmdb)).seasons).map(s => ({ n: num(s.seasonNumber) ?? 0, all: num(s.episodeCount) ?? 0 })).filter(s => s.n > 0).sort((a, b) => b.n - a.n)
+    let whole = false
+    for (const s of l) {
+      if (whole) { out.set(s.n, s.all); continue }
+      const eps = await sr.season(t.tmdb, s.n); const past = eps.findLastIndex((e) => { const d = Date.parse(text(e.airDate) ?? ''); return !Number.isNaN(d) && d <= now }) + 1
+      if (past) out.set(s.n, past); whole = past > 0 && past >= eps.length
+    }
+  }
+  const users = await jf.users()
+  for (const who of people) {
+    const user = users.find(u => u.name.toLowerCase() === who)?.id; if (!user) continue
+    for (const own of (t.jellyfin ?? '').split(',').filter(Boolean)) for (const e of await jf.episodes(user, own)) {
+      const season = num(e.ParentIndexNumber); const episode = num(e.IndexNumberEnd) ?? num(e.IndexNumber); if (!season || !episode || e.LocationType === 'Virtual') continue
+      out.set(season, Math.max(out.get(season) ?? 0, episode))
+      const a = at[who]; if (e.UserData?.Played === true && (!a || season > a.season || (season === a.season && episode > a.episode))) at[who] = { season, episode }
+    }
+  }
+  const l: Seasons = [...out].filter(([, n]) => n > 0).sort((a, b) => a[0] - b[0])
+  run(db, 'UPDATE titles SET seasons = ? WHERE id = ?', JSON.stringify(l), id)
+  return { seasons: l, at }
+}
+
 // ---------------------------------------------------------------- a season
 // AniList says what is in it. Its number in Seerr (TMDB's) comes from the community list; a new one that isn't there yet from the season
 // before it, or by its name in Seerr. What can't be found at all comes in later, on top of the deck.
@@ -114,8 +143,8 @@ export async function readSeason(db: DB, dir: string, sr: Seerr, al: AniList, ye
 }
 
 // ---------------------------------------------------------------- what the web app asks
-// It faces the internet, so what it asks is checked here once more. An answer is only numbers of titles, never anything Seerr said.
-export async function answer(db: DB, dir: string, sr: Seerr, al: AniList, log: (m: string) => void, busy: Set<number>) {
+// It faces the internet, so what it asks is checked here once more. An answer is only numbers, of titles or of episodes, never any text that Seerr sent.
+export async function answer(db: DB, dir: string, sr: Seerr, al: AniList, log: (m: string) => void, busy: Set<number>, jf?: Jellyfin) {
   run(db, 'DELETE FROM asks WHERE at < ?', Date.now() - DAY)
   await Promise.all(all(db, 'SELECT * FROM asks WHERE answer IS NULL AND kind NOT IN (\'play\', \'pause\', \'skip\', \'stop\') AND at > ? ORDER BY id LIMIT 20', Date.now() - 60_000).filter(a => !busy.has(a.id)).map(async (a) => {
     busy.add(a.id)
@@ -123,6 +152,7 @@ export async function answer(db: DB, dir: string, sr: Seerr, al: AniList, log: (
     try {
       const v = JSON.parse(a.q)
       if (a.kind === 'search' && typeof v.q === 'string' && v.q.trim() && v.q.length <= 100 && Number.isInteger(v.page) && v.page >= 1 && v.page <= 50) said = await search(db, dir, sr, v.q.trim(), v.page)
+      else if (a.kind === 'seasons' && jf && Number.isInteger(v.title) && Array.isArray(v.people) && v.people.length <= 100) said = await seasons(db, sr, jf, v.title, all(db, 'SELECT id FROM people').map(p => p.id as string).filter(p => v.people.includes(p)))
       else if (a.kind === 'season' && SEASONS.includes(v.season) && Number.isInteger(v.year) && v.year >= FIRST_YEAR && v.year <= new Date().getFullYear() + 1) {
         const r = await readSeason(db, dir, sr, al, v.year, v.season); log(`season ${v.season} ${v.year}: ${r.found} of ${r.listed}`); said = { ok: true }
       } else throw new Error('odd question')

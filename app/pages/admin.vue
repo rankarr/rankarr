@@ -45,6 +45,20 @@ const moveGroup = (g: Group, way: 'up' | 'down') => run(async () => show(await c
 function removeGroup(g: Group) {
   if (confirm(`Remove the group ${g.name}? Its queue, votes and history go. Everybody keeps their own favourites and rankings.`)) run(async () => show(await call<All>('save', { do: 'remove-group', id: g.id }), `g ${g.id}`), `${g.name} removed`)
 }
+// Watched elsewhere (owner, 2026-12-27): who, which series, how far; for everybody ticked at once, and on to the next series.
+interface Far { seasons: [number, number][], people: { id: string, said: boolean, at: { season: number, episode: number } | null }[] }
+const who = ref<string[]>([]); const words = ref(''); const found = ref<{ id: number, name: string, year: number | null, on_disk: number }[] | null>(null)
+const series = ref<{ id: number, name: string } | null>(null); const far = ref<Far | null>(null)
+const called = (at: { season: number, episode: number } | null) => at ? `S${at.season} E${at.episode}` : 'nothing'
+const least = computed(() => far.value?.people.reduce<{ season: number, episode: number } | null>((a, p, i) => !p.at || (i && !a) ? null : !a || p.at.season < a.season || (p.at.season === a.season && p.at.episode < a.episode) ? p.at : a, null) ?? null)
+const nameOf = (id: string) => d.value.people.find(p => p.id === id)?.name ?? id
+const look = async () => { const t = series.value; far.value = t && who.value.length ? await call<Far>(`upto?title=${t.id}&people=${who.value.join()}`) : null }
+const search = () => run(async () => { series.value = far.value = null; found.value = null; found.value = await call(`search?q=${encodeURIComponent(words.value)}`) })
+const choose = (t: { id: number, name: string }) => run(async () => { series.value = t; await look() })
+const tick = (id: string) => { flip(who.value, id); if (series.value) { far.value = null; run(look) } }
+const setFar = (at: { season: number, episode: number } | null) => run(async () => {
+  await call('upto', { title: series.value!.id, people: who.value, at }); series.value = far.value = found.value = null; words.value = ''
+}, `${series.value!.name}: ${at ? `seen to ${called(at)}` : 'taken back'} for ${and(who.value.map(nameOf))}`)
 const flip = <T,>(l: T[], x: T) => l.includes(x) ? l.splice(l.indexOf(x), 1) : l.push(x)
 </script>
 
@@ -87,6 +101,20 @@ const flip = <T,>(l: T[], x: T) => l.includes(x) ? l.splice(l.indexOf(x), 1) : l
         </tbody>
       </table>
     </section>
+    <section aria-label="Watched elsewhere">
+      <h2>Watched elsewhere</h2>
+      <p class="muted small">For what somebody saw before it was here, on Netflix say. Tick who, find the series, choose the last episode they saw. It is marked in Jellyfin for each of them, and what isn't here yet when it arrives.</p>
+      <div class="panel elsewhere">
+        <div><label v-for="p in d.people.filter(p => p.jellyfin)" :key="p.id" class="tick"><input type="checkbox" :checked="who.includes(p.id)" :disabled="busy" @change="tick(p.id)">{{ p.name }}</label></div>
+        <form class="find" @submit.prevent="search"><input v-model="words" maxlength="100" placeholder="Series" autocomplete="off" aria-label="Series watched elsewhere"><button :disabled="busy || words.trim().length < 2">Search</button></form>
+        <div v-if="found && !series" class="found"><button v-for="t in found" :key="t.id" :disabled="busy" @click="choose(t)">{{ t.name }}{{ t.year ? ` (${t.year})` : '' }}<span v-if="!t.on_disk" class="muted small"> not here</span></button><p v-if="!found.length" class="muted">No series by that name.</p></div>
+        <template v-if="series">
+          <p><strong>{{ series.name }}</strong><template v-if="far">{{ ' ' }}<span class="muted small">Now: {{ far.people.map(p => `${nameOf(p.id)} ${called(p.at)}`).join(', ') }}</span></template></p>
+          <p v-if="!who.length" class="muted">Tick who has seen it.</p>
+          <SeasonPick v-if="far" :key="`${series.id} ${who.join()}`" :seasons="far.seasons" :at="least" :said="far.people.some(p => p.said)" ask="What is the last one they saw?" :busy="busy" @save="setFar" @clear="setFar(null)" @cancel="series = null; far = null" />
+        </template>
+      </div>
+    </section>
     <section aria-label="Groups">
       <h2>Groups</h2>
       <p class="muted small">The owner locks in what the group watches, and can change its members and types in the app, under Settings.
@@ -120,4 +148,5 @@ input[type=checkbox] { width: 18px; height: 18px; min-height: 0; accent-color: v
 td button { min-height: 38px; padding: .35rem 1rem; } .mid { text-align: center; } .acts, .order { white-space: nowrap; } td.order button { padding-inline: .6rem; } td.order button + button { margin-left: .3rem; }
 .tick { display: inline-flex; align-items: center; gap: .4rem; margin: .2rem .9rem .2rem 0; white-space: nowrap; } td > .tag { margin-left: .5rem; }
 .changed td { background: #2a2130; } .new td { background: var(--panel); } .trouble { display: block; max-width: 18rem; font-size: .78rem; }
+.elsewhere { max-width: 44rem; display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; } .find { display: flex; gap: .6rem; } .found { display: flex; flex-wrap: wrap; gap: .5rem; } .found button { text-align: left; }
 </style>

@@ -4,6 +4,7 @@ import { all, one, run, TV_USER, type DB } from '../lib/db.ts'
 import { membersOf, Refused } from '../lib/lists.ts'
 import type { Message } from './push.ts'
 import { introOf, LEAST, SOON, place, type Clock, awayTonight, endDirect, isDirect, isOn, isReady, mayPause, mayPlay, maySkip, names, playing, runOf, settle, sound, startDirect, words, toPrepare, tvRun, type Play, type Run } from '../lib/tv.ts'
+import { called, nextAfter, outOf, together, upTo } from '../lib/upto.ts'
 import { num, text, type Jellyfin, type Json } from './apps.ts'
 
 const SECOND = 10_000_000   // Jellyfin counts time in these
@@ -83,16 +84,32 @@ export function tv(db: DB, jf: Jellyfin, write: Set<string>, log: (m: string) =>
     const e = await nextOf(u, title)
     run(db, 'UPDATE tv_runs SET next = ? WHERE title = ?', e ? `${label(e)}${mark(e).ticks ? `, from ${Math.max(1, Math.round(mark(e).ticks / SECOND / 60))} min` : ''}` : null, title)
   }
+  // What all of them have seen already, "Seen part of it": they begin after that. The number of episodes is in it because something of it may
+  // arrive later, and the place is then looked at again.
+  function begun(list: string, title: number) {
+    const to = together(db, list, title); return { to, start: to ? `${called(to)}/${one(db, 'SELECT episodes FROM titles WHERE id = ?', title)?.episodes ?? 0}` : '' }
+  }
+  async function pass(u: string, list: string, title: number) {
+    const { to, start } = begun(list, title)
+    if (to) await put(u, (await episodesOf(u, title)).filter(e => !mark(e).played && num(e.IndexNumber) !== null && upTo({ season: num(e.ParentIndexNumber) ?? Infinity, episode: num(e.IndexNumber)! }, to)).map(e => [String(e.Id), true, 0]))
+    run(db, 'UPDATE tv_runs SET start = ? WHERE title = ?', start, title)
+  }
   async function prepare(u: string, list: string, title: number) {
     const { run: r, from } = runOf(db, list, title)
     await clear(u, title); endDirect(db, title, isDirect(db, list, title) ? list : '')
-    if (from) {   // set by hand or from Browse, partway: what whoever did that has watched. All of it means from the beginning
+    if (from && !(begun(list, title).to && membersOf(db, list).length > 1)) {   // set by hand or from Browse, partway: what whoever did that has watched, unless all of them said how far they are. All of it means from the beginning
       const them = (await jf.users()).find(x => x.name.toLowerCase() === from)?.id
       const l = them ? await episodesOf(them, title) : []; const last = l.findLastIndex(e => mark(e).played)
       if (last < l.length - 1) await put(u, l.slice(0, last + 1).map(e => [String(e.Id), true, 0]))
     }
-    run(db, 'INSERT OR REPLACE INTO tv_runs VALUES (?, ?, ?, NULL, NULL, ?)', title, list, r, Date.now())
-    await writeNext(u, title); log(`tv: ready for ${nameOf(title)}, ${list}`)
+    run(db, 'INSERT OR REPLACE INTO tv_runs (title, list, run, at) VALUES (?, ?, ?, ?)', title, list, r, Date.now())
+    await pass(u, list, title); await writeNext(u, title); log(`tv: ready for ${nameOf(title)}, ${list}`)
+  }
+  // They said how far they are after it was made ready. Not begun here yet: made ready again; else only ever further on.
+  async function match(u: string, r: Run) {
+    if (begun(r.list, r.title).start === r.start) return
+    if (one(db, "SELECT 1 FROM plays WHERE title = ? AND list = ? AND state IN ('on', 'part', 'done') AND at > ?", r.title, r.list, r.at)) { await pass(u, r.list, r.title); await writeNext(u, r.title) }
+    else await prepare(u, r.list, r.title)
   }
   async function tidy(u: string) {
     const on = playing(db)
@@ -104,7 +121,7 @@ export function tv(db: DB, jf: Jellyfin, write: Set<string>, log: (m: string) =>
         run(db, 'UPDATE tv_runs SET saved = ?, next = NULL WHERE title = ?', JSON.stringify(had), r.title); log(`tv: ${nameOf(r.title)} is off the TV`)
       } else if (now && r.saved !== null && runOf(db, r.list, r.title).run === r.run) {   // that was taken back
         await put(u, JSON.parse(r.saved)); run(db, 'UPDATE tv_runs SET saved = NULL WHERE title = ?', r.title); await writeNext(u, r.title)
-      }
+      } else if (now && r.saved === null) await match(u, r)
     }
     for (const a of toPrepare(db)) if (a.title !== on?.title) await prepare(u, a.list, a.title)
     for (const p of all<Play>(db, "SELECT * FROM plays WHERE back = 1 AND state IN ('done', 'part')")) {
@@ -135,8 +152,9 @@ export function tv(db: DB, jf: Jellyfin, write: Set<string>, log: (m: string) =>
     let item: string; let name = ''; let had: ReturnType<typeof mark>; let resume = 0
     if (t.kind === 'series') {
       if (browse) startDirect(db, list, who, title)
-      if (!isReady(db, list, title)) await prepare(u, list, title)
-      const e = await nextOf(u, title); if (!e) throw new Refused(`That was all there is of ${t.name}.`)
+      if (!isReady(db, list, title)) await prepare(u, list, title); else await match(u, tvRun(db, title)!)
+      const e = await nextOf(u, title); const to = e ? null : together(db, list, title); const then = to && nextAfter(outOf(db, title), to)
+      if (!e) throw new Refused(then ? `${t.name} ${called(then)} is not here yet.` : `That was all there is of ${t.name}.`)
       item = String(e.Id); name = label(e); had = mark(e); resume = had.ticks
     } else {
       item = t.jellyfin.split(',')[0]!; had = mark(await jf.item(u, item))

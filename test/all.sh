@@ -1,11 +1,11 @@
 #!/bin/bash
-# Builds Up Next (type checks and unit tests are part of the build), then clicks through it in a browser: browser.mjs and
-# browser-tv.mjs at the same time, each with a made-up house of its own.
-# test/all.sh OUTDIR [STORY...]   STORY: browser.mjs or browser-tv.mjs, twice to see if one fails now and then; without: both once.
+# Builds Up Next (type checks and unit tests are part of the build), then clicks through it in a browser: browser.mjs,
+# browser-tv.mjs and browser-upto.mjs at the same time, each with a made-up house of its own.
+# test/all.sh OUTDIR [STORY...]   STORY: one of those three, twice to see if it fails now and then; without: each once.
 # (OUTDIR: logs and screenshots; the run before stays in OUTDIR.before). Exit 0: everything passed.
 set -uo pipefail
 cd "$(dirname "$0")/.."
-out=$(realpath "${1:?a folder for logs and screenshots}"); shift; [ $# -gt 0 ] || set -- browser.mjs browser-tv.mjs; pw=1.66.1
+out=$(realpath "${1:?a folder for logs and screenshots}"); shift; [ $# -gt 0 ] || set -- browser.mjs browser-tv.mjs browser-upto.mjs; pw=1.66.1
 node=$(sed -n 's/^FROM \(node:[^ ]*\) AS build$/\1/p' Dockerfile)   # the version Renovate keeps
 rm -rf "$out.before"; [ ! -e "$out" ] || mv "$out" "$out.before"; mkdir -p "$out/npm"
 
@@ -23,8 +23,8 @@ story() { # test file, DEMO ("", 2, 3...)
   {
     DEMO=$2 ORIGIN=http://localhost:8090 ADMIN_ORIGIN=http://localhost:8093 test/demo-up.sh "$data" &&
     { for _ in $(seq 60); do docker logs "$u-work" 2>&1 | grep -q "read:" && break; sleep 0.5; done; true; } &&
-    # The TV story starts with everybody's email there; browser.mjs fills them in itself, on the admin page.
-    { [ "$1" != browser-tv.mjs ] || docker exec "$u-adm" node -e "import('/app/lib/db.ts').then(({ open, run }) => run(open('/data'), \"UPDATE people SET email = id || '@example.com' WHERE email IS NULL\"))"; } &&
+    # The other stories start with everybody's email there; browser.mjs fills them in itself, on the admin page.
+    { [ "$1" = browser.mjs ] || docker exec "$u-adm" node -e "import('/app/lib/db.ts').then(({ open, run }) => run(open('/data'), \"UPDATE people SET email = id || '@example.com' WHERE email IS NULL\"))"; } &&
     docker run --rm --ipc host --user "$(id -u):$(id -g)" -e HOME=/tmp -e "PUSH_AT=http://172.31.$((100 - ${2:-1})).2:8092" --network "container:$u-demo" \
       -v "$out/npm/node_modules":/t/node_modules:ro -v "$PWD/test/$1":/t/$1:ro -v "$out/$name":/shots -w /t \
       "mcr.microsoft.com/playwright:v$pw-noble" node "$1" http://localhost:8090 /shots http://localhost:8093

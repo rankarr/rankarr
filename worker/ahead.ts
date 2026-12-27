@@ -32,7 +32,7 @@ export async function look(db: DB, sr: Seerr, w: Wish, now = Date.now()): Promis
   const t = one(db, 'SELECT * FROM titles WHERE id = ?', w.title)
   if (!t?.tmdb) return null
   const row = (state: State, seasons: number[] = []): Row => ({ ...w, name: t.name, year: t.year, kind: t.kind, tmdb: t.tmdb, state, seasons })
-  if (t.on_disk && (t.kind === 'film' || (!w.whole && !w.sequel))) return row('here')
+  if (t.on_disk && (t.kind === 'film' || (!w.whole && !w.sequel && !w.seen))) return row('here')
   const d = await sr.details(t.kind, t.tmdb); const m: Json = d.mediaInfo ?? {}
   const requests = list(m.requests).filter(r => r.is4k !== true); const open = requests.filter(r => r.status === 1 || r.status === 2)
   // Asked for once and no longer on the way: somebody declined it. Asked again only if it had been here.
@@ -49,10 +49,11 @@ export async function look(db: DB, sr: Seerr, w: Wish, now = Date.now()): Promis
   }
   const status = new Map(list(m.seasons).map(s => [num(s.seasonNumber), num(s.status)]))
   const onTheWay = new Set(open.flatMap(r => list(r.seasons).map(s => num(s.seasonNumber))))
-  const numbers = list(d.seasons).map(s => num(s.seasonNumber)).filter(n => n !== null && n > 0).sort((a, b) => a! - b!) as number[]
+  const over = (s: Json) => !!w.seen && (num(s.seasonNumber)! < w.seen.season || (num(s.seasonNumber) === w.seen.season && w.seen.episode >= (num(s.episodeCount) ?? Infinity)))   // all of them have seen it: no reason to fetch it
+  const numbers = list(d.seasons).filter(s => (num(s.seasonNumber) ?? 0) > 0 && !over(s)).map(s => num(s.seasonNumber)!).sort((a, b) => a - b)
   const free = (n: number) => !onTheWay.has(n) && [undefined, null, 1, 7].includes(status.get(n))
   const here = Math.max(0, ...numbers.filter(n => status.get(n) === 4 || status.get(n) === 5))
-  const want = w.whole ? numbers : t.on_disk ? numbers.filter(n => n > here).slice(0, 1) : numbers.slice(0, 1)   // a favourite: the first season, or the next one of what they had seen all of
+  const want = w.whole ? numbers : w.seen ? numbers.slice(0, 1) : t.on_disk ? numbers.filter(n => n > here).slice(0, 1) : numbers.slice(0, 1)   // a favourite: the first season, the one they are at, or the next one of what they had seen all of
   if (!want.length) return row(t.on_disk ? 'here' : 'later')
   if (failed && list(failed.seasons).some(s => want.includes(num(s.seasonNumber)!) && ![4, 5].includes(status.get(num(s.seasonNumber)) ?? 0))) return again()
   const ask: number[] = []; let later = false; let refused = false
@@ -70,7 +71,7 @@ export async function favourites(db: DB, sr: Seerr, may: string[], now = Date.no
     let n = 0
     for (const w of inTurns(db, who, kind)) {
       if (n === TOP) break
-      const key = `${w.title} ${w.sequel}`; if (!looked.has(key)) looked.set(key, await look(db, sr, w, now))
+      const key = `${w.title} ${w.sequel} ${w.seen?.season} ${w.seen?.episode}`; if (!looked.has(key)) looked.set(key, await look(db, sr, w, now))
       const r = looked.get(key); if (!r) continue
       rows.push({ ...r, ...w }); if (['here', 'ask', 'asked', 'part'].includes(r.state)) n++
     }

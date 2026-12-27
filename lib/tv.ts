@@ -23,7 +23,7 @@ export function runOf(db: DB, list: string, title: number): { run: string, from:
   if (h?.what === 'hate watch') return { run: 'hate', from: null }
   return { run: String(h?.id ?? 0), from: h?.what === 'current' ? JSON.parse(h.detail).by ?? null : null }
 }
-export interface Run { title: number, list: string, run: string, saved: string | null, next: string | null }
+export interface Run { title: number, list: string, run: string, saved: string | null, next: string | null, at: number, start: string }
 export const tvRun = (db: DB, title: number) => one<Run>(db, 'SELECT * FROM tv_runs WHERE title = ?', title)
 // May this list have the TV's marks for that series? Not while another group is on it; somebody's own list gives way to a group, and
 // what was only started from Browse gives way to everybody.

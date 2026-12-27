@@ -25,7 +25,7 @@ function end(how: 'finished' | 'dropped') {
           <figcaption><span class="muted small">{{ ['Watching now', 'Next', 'After that'][i] }}</span><strong v-if="c">{{ c.name }}</strong></figcaption>
         </figure>
       </div>
-      <PlayTv :title="q.queue[0].id" :tv="v.tv" :on-disk="q.queue[0].onDisk" :away="away(q.queue[0])" :busy="busy" @act="b => emit('act', b)" />
+      <PlayTv :title="q.queue[0].id" :tv="v.tv" :on-disk="q.queue[0].onDisk" :away="away(q.queue[0])" :seen-to="q.seenTo" :busy="busy" @act="b => emit('act', b)" />
       <div v-if="v.decides" class="row">
         <button :disabled="busy" @click="end('finished')">Finished it</button><button class="plain" :disabled="busy" @click="end('dropped')">Drop it</button>
       </div>

@@ -1,5 +1,6 @@
 // The rules of Up Next (README "Decisions"), on the database: decks, picks, film votes, the series queue.
 import { all, one, run, tx, LIVE, MAINS, PARTS, SEASONS, SEEN, STYLES, type DB, type Part, type Season, type Style } from './db.ts'
+import { called, nextAfter, outOf, setUpto, together, type At } from './upto.ts'
 import { fight, type Ballot } from './fight.ts'
 import { goingOf } from './going.ts'
 import { bridge, pairKey, rank, scores, type Fact, type Ranking } from './rank.ts'
@@ -56,7 +57,7 @@ export function decides(db: DB, list: string, who: string) {
 function mustDecide(db: DB, list: string, who: string) {
   if (!decides(db, list, who)) throw new Refused('Only the owner decides this for a group.', 403)
 }
-function title(db: DB, id: number, kind?: Kind) {
+export function title(db: DB, id: number, kind?: Kind) {
   const t = one(db, 'SELECT * FROM titles WHERE id = ?', id)
   if (!t || (kind && t.kind !== kind)) throw new Refused('Unknown title.', 404)
   return t
@@ -85,7 +86,7 @@ const fits = (style: string | null, takes: Style[]) => style === null || takes.i
 
 // ---------------------------------------------------------------- stars and seen
 const starred = (db: DB, who: string, id: number) => !!one(db, 'SELECT 1 FROM stars WHERE person = ? AND title = ?', who, id)
-function task(db: DB, kind: string, who: string, id: number, ref: number | null = null) {
+export function task(db: DB, kind: string, who: string, id: number, ref: number | null = null) {
   return Number(run(db, 'INSERT INTO tasks (kind, person, title, ref, at) VALUES (?, ?, ?, ?, ?)', kind, who, id, ref, Date.now()).lastInsertRowid)
 }
 function setStar(db: DB, who: string, id: number, on: boolean, ops?: Op[]) {
@@ -129,8 +130,8 @@ function markSeen(db: DB, who: string, id: number, ops?: Op[]) {
   const ref = task(db, 'seen', who, id)
   ops?.push({ t: 'seen', title: id, watched: was?.watched ?? null, total: was?.total ?? null, had, ref })
 }
-const hadOf = (db: DB, who: string, id: number) => (one(db, 'SELECT had FROM sequels WHERE person = ? AND title = ?', who, id)?.had ?? null) as number | null
-function setHad(db: DB, who: string, id: number, had: number | null, now = Date.now()) {
+export const hadOf = (db: DB, who: string, id: number) => (one(db, 'SELECT had FROM sequels WHERE person = ? AND title = ?', who, id)?.had ?? null) as number | null
+export function setHad(db: DB, who: string, id: number, had: number | null, now = Date.now()) {
   if (had === null) run(db, 'DELETE FROM sequels WHERE person = ? AND title = ?', who, id)
   else run(db, 'INSERT OR IGNORE INTO sequels VALUES (?, ?, ?, ?)', who, id, had, now)
 }
@@ -230,7 +231,7 @@ export function caughtUp(db: DB, who: string, id: number, watched: number, total
   if (had !== null && total > had && watched >= total) setHad(db, who, id, null)
 }
 const returnOf = (db: DB, who: string, id: number) => one<{ at: number, done: number }>(db, 'SELECT at, done FROM returns WHERE person = ? AND title = ?', who, id)
-function setReturn(db: DB, who: string, id: number, to: { at: number, done: number } | null, ops?: Op[]) {
+export function setReturn(db: DB, who: string, id: number, to: { at: number, done: number } | null, ops?: Op[]) {
   const was = returnOf(db, who, id) ?? null
   if (!was && !to) return
   if (to) run(db, 'INSERT OR REPLACE INTO returns VALUES (?, ?, ?, ?)', who, id, to.at, to.done)
@@ -754,6 +755,7 @@ export function library(db: DB, who: string, also: number[] = []) {
   const partway = mine<number>(`SELECT title, 1 v FROM seen s WHERE person = ? AND watched > 0 AND NOT (${SEEN})`)
   const last = mine<string>("SELECT title, kind v, MAX(id) FROM tasks WHERE person = ? AND kind IN ('seen', 'unseen') GROUP BY title")
   const sequels = mine<number>('SELECT title, had v FROM sequels WHERE person = ?')
+  const upto = new Map(all(db, 'SELECT title, season, episode FROM upto WHERE person = ?', who).map(r => [r.title as number, called(r as At)]))
   const back = new Set(all(db, 'SELECT title FROM returns WHERE person = ? AND done = 0', who).map(r => r.title as number)); const stops = mine<'now' | 'wait'>('SELECT k.title, k.answer v FROM stops k JOIN titles t ON t.id = k.title WHERE k.person = ? AND k.aired IS t.aired')
   const rests = mine<number>(`SELECT title, until v FROM rests WHERE person = ? AND until > ${Date.now()}`)
   const lets = mine<'go' | 'keep'>('SELECT title, answer v FROM lets WHERE person = ?'); const going = goingOf(db)
@@ -778,6 +780,7 @@ export function library(db: DB, who: string, also: number[] = []) {
       // anime that stopped with a date for more, and what this person said to that; back: a new season that waits for their "Carry on"
       more: t.kind === 'series' && t.style === 'anime' && t.airing === 0 ? t.air_next as string | null : null, stop: stops.get(t.id) ?? null, back: back.has(t.id) && t.airing !== 1,
       sequel: sequels.has(t.id) ? (t.on_disk && (t.episodes ?? 0) > sequels.get(t.id)! ? 'here' : 'out') as 'here' | 'out' : null,   // a new season: on disk or not yet
+      upto: upto.get(t.id) ?? null,             // "Seen part of it": S2 E12
       canUnsee: last.get(t.id) === 'seen',      // marked in Up Next, so it can be taken back here
       shelf: (c === 'rewatch' || c === 'done' ? c : null) as 'rewatch' | 'done' | null, rewatch: people(rewatch.get(t.id)), score: score.get(t.id) ?? null, rest: rests.get(t.id) ?? null,
       // done with it: null while neither of the main users is; mayGo: this person is asked whether it can go
@@ -800,7 +803,7 @@ export function fancy(db: DB, who: string, kind: Kind) {   // for each type apar
 }
 
 // ---------------------------------------------------------------- undo
-type Op =
+export type Op =
   | { t: 'star', title: number, on: boolean }
   | { t: 'style', title: number, style: Style | null }
   | { t: 'deck', title: number, choice: string | null }
@@ -822,9 +825,10 @@ type Op =
   | { t: 'not now', title: number, list: string, was: { until: number, times: number } | null }
   | { t: 'noes', title: number, count: number | null }
   | { t: 'review', title: number }
+  | { t: 'upto', title: number, at: At | null }
   | { t: 'let', title: number, was: Let | null }
 
-function saveUndo(db: DB, who: string, label: string, ops: Op[]) {
+export function saveUndo(db: DB, who: string, label: string, ops: Op[]) {
   run(db, 'DELETE FROM redo WHERE person = ?', who)   // something new was done
   run(db, 'INSERT INTO undo (person, label, ops, at) VALUES (?, ?, ?, ?)', who, label, JSON.stringify(ops), Date.now())
   run(db, 'DELETE FROM undo WHERE person = ? AND id NOT IN (SELECT id FROM undo WHERE person = ? ORDER BY id DESC LIMIT 50)', who, who)
@@ -853,6 +857,7 @@ function putBack(db: DB, who: string, ops: Op[]): Op[] {
       else run(db, 'INSERT OR REPLACE INTO shortlist VALUES (?, ?, ?, ?)', who, o.title, o.state, o.at)
     } else if (o.t === 'rest') setRest(db, who, o.title, o.was ?? null, back)
     else if (o.t === 'not now') setNotNow(db, who, o.list, o.title, o.was, back)
+    else if (o.t === 'upto') setUpto(db, who, o.title, o.at, back)
     else if (o.t === 'let') setLet(db, who, o.title, o.was, back)
     else if (o.t === 'want') setWant(db, who, o.title, o.at, back)
     else if (o.t === 'pass') setPass(db, who, o.title, o.at, back)
@@ -933,7 +938,7 @@ export function groupOrder(db: DB, list: string, kind: Kind, part?: Part, withLe
   return rows.sort((a, b) => b.first - a.first || b.s - a.s || b.fresh - a.fresh || (b.r.rating ?? 0) - (a.r.rating ?? 0) || a.r.name.localeCompare(b.r.name)).map(r => r.id)
 }
 export const airing = (db: DB, id: number) => one(db, 'SELECT airing FROM titles WHERE id = ?', id)?.airing === 1
-const seenBy = (db: DB, id: number): string[] => all(db, `SELECT person FROM seen s WHERE title = ? AND ${SEEN}`, id).map(r => r.person)
+export const seenBy = (db: DB, id: number): string[] => all(db, `SELECT person FROM seen s WHERE title = ? AND ${SEEN}`, id).map(r => r.person)
 
 // list: as that group sees it, with who said "Not now" there.
 export function card(db: DB, id: number, who?: string, list = '') {
@@ -1358,6 +1363,11 @@ export function takeBack(db: DB, list: string, who: string, id: number) {
   })
 }
 
+// What everybody in this list has seen of what it is on, and what comes after that.
+function seenTo(db: DB, list: string, id: number) {
+  const at = together(db, list, id); if (!at) return null
+  const next = nextAfter(outOf(db, id), at); return { at: called(at), next: next && called(next), many: membersOf(db, list).length }
+}
 // ---------------------------------------------------------------- everything the Vote page shows
 export function view(db: DB, list: string, who: string) {
   mustBeIn(db, list, who)
@@ -1406,6 +1416,7 @@ export function view(db: DB, list: string, who: string) {
         // Alone: your best five, to start one of (owner, 2026-12-24).
         top: membersOf(db, list).length === 1 ? candidates(db, list, who, style).slice(0, TOP).map(id => card(db, id, who, list)) : [],
         queue: [0, 1, 2].map(s => q.has(s) ? card(db, q.get(s)!, who, list) : null),
+        seenTo: q.has(0) ? seenTo(db, list, q.get(0)!) : null,
         round: r && {
           style, place: r.place, at: r.at, step: r.final === null ? 'propose' as const : 'final' as const, waiting: r.waiting.map(name),
           done: membersOf(db, list).filter(p => r.final === null ? r.entered.has(p) : r.ballots.has(p)).map(name),

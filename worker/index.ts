@@ -57,7 +57,7 @@ const subject = E.PUBLIC_ORIGIN ?? 'https://upnext.example.com'   // whom a push
 // Somebody is searching and waits for the answer. The web app touches a file, which wakes the worker at once without looking all the
 // time; the task loop asks too, should a touch get lost.
 const answering = new Set<number>()
-const answers = () => answer(db, dir, sr, al, log, answering).catch(e => log(`questions: ${e instanceof Error ? e.message : e}`))
+const answers = () => answer(db, dir, sr, al, log, answering, jf).catch(e => log(`questions: ${e instanceof Error ? e.message : e}`))
 const lounge = tv(db, jf, write, log, 1000, (who, m) => { for (const p of all<Phone>(db, 'SELECT endpoint, person, p256dh, auth FROM phones WHERE person = ?', who)) send(db, p, m, keys, subject).then(e => log(e ? `intro for ${who}: ${e}` : `notification for ${who}: intro`), () => {}) }); let lookNow = () => {}
 const plays = () => lounge.answer().then((some) => { if (some) lookNow() }).catch(e => log(`tv: ${e instanceof Error ? e.message : e}`))
 watch(join(dir, 'bell'), () => { answers(); plays() }).on('error', e => log(`bell: ${e.message}`))

@@ -1,0 +1,110 @@
+// "Seen part of it": how far somebody has seen a series, wherever that was (README).
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { mkdtempSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { all, one, open, run } from '../lib/db.ts'
+import * as L from '../lib/lists.ts'
+import * as T from '../lib/tv.ts'
+import * as U from '../lib/upto.ts'
+import { askDecided, favourites } from '../worker/ahead.ts'
+import { jellyfin, seerr } from '../worker/apps.ts'
+import { answer } from '../worker/find.ts'
+import { sync } from '../worker/sync.ts'
+import { doTasks } from '../worker/tasks.ts'
+import { tv } from '../worker/tv.ts'
+import { fakes, type Made } from './fakes.ts'
+
+const day = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10)
+const year = (from: number, n = 12) => Array.from({ length: n }, (_, i) => day(from + i))
+// Three seasons are out and one is announced; the first is here. The pretend Jellyfin puts twelve in a season.
+async function world(t: any) {
+  const show: Made = { type: 'Series', name: 'Show', tmdb: 3, year: 2024, rating: 8, genres: ['Animation'], episodes: 12, seasons: [year(-900), year(-500), year(-100), [null]] }
+  const f = fakes([show], [], ['casey', 'connie', 'alice', 'cooper', 'jude']); const base = await f.start(); t.after(() => f.server.close())
+  const dir = mkdtempSync(join(tmpdir(), 'upnext-upto-')); const db = open(dir); const jf = jellyfin(base, 'jk'); const sr = seerr(`${base}/api/v1`, 'sk'); const log: string[] = []
+  f.stars.set('casey', [show]); const read = () => sync(db, dir, jf, sr); await read(); const s = one(db, 'SELECT id FROM titles WHERE tmdb = 3')!.id as number
+  const w = new Set(['stars', 'seen', 'tv', 'ahead']); const lounge = tv(db, jf, w, m => log.push(m), 0)
+  const work = async () => { await doTasks(db, jf, sr, w, () => {}); await new Promise(r => setTimeout(r, 3)); await read() }
+  const seasons = async (...people: string[]) => { const n = run(db, "INSERT INTO asks (kind, q, at) VALUES ('seasons', ?, ?)", JSON.stringify({ title: s, people }), Date.now()).lastInsertRowid
+    await answer(db, dir, sr, {} as any, () => {}, new Set(), jf); return JSON.parse(one(db, 'SELECT answer FROM asks WHERE id = ?', n)!.answer) }
+  const say = async (who: string, season: number, episode: number) => { await seasons(who); U.sayUpto(db, who, s, { season, episode }); await work() }
+  const has = (who: string) => Array.from({ length: show.episodes! }, (_, n) => f.played.get(`u-${who}/i0e${n}`)?.Played ? 1 : 0).join('')
+  const mark = (who: string, n: number, on = true, ticks = 0) => f.played.set(`u-${who}/i0e${n}`, { Played: on, PlaybackPositionTicks: ticks })
+  const mine = (who: string) => { const x = L.library(db, who).find(x => x.id === s)!; return { star: x.star, seen: x.seen, partway: x.partway, upto: x.upto } }
+  const votedIn = () => { run(db, "INSERT INTO queue VALUES ('us', 'anime', 0, ?, ?)", s, Date.now()); run(db, "INSERT INTO history (list, title, what, detail, at) VALUES ('us', ?, 'voted in', '{}', ?)", s, Date.now()) }
+  const next = () => T.tvView(db, 'us', 'casey').next[s] ?? null
+  return { f, db, sr, s, show, log, read, work, seasons, say, has, mark, mine, votedIn, next, look: () => lounge.look(), to: () => L.view(db, 'us', 'casey').queues.find(q => q.style === 'anime')!.seenTo,
+    decided: () => askDecided(db, sr, w, m => log.push(m)), asked: () => f.requests.splice(0).map(r => `S${r.seasons}`) }
+}
+const ONE = '1'.repeat(12); const NONE = '0'.repeat(12)
+
+test('what there is: seasons that are out, here or not, and how far somebody is in Jellyfin', async (t) => {
+  const { seasons, mark, show, db, s } = await world(t); mark('casey', 0); mark('casey', 4)
+  assert.deepEqual(await seasons('casey', 'connie', 'nobody'), { seasons: [[1, 12], [2, 12], [3, 12]], at: { casey: { season: 1, episode: 5 } } })
+  show.seasons![3] = [day(-8), day(-1), day(6)]; assert.deepEqual((await seasons('casey')).seasons.at(-1), [4, 2])   // still coming out: what has been
+  for (const at of [{ season: 5, episode: 1 }, { season: 4, episode: 3 }, { season: 1, episode: 0 }, { season: 1, episode: 1.5 }, 'S1', {}]) assert.throws(() => U.sayUpto(db, 'casey', s, at), /Choose the last/)
+})
+test('two seasons seen elsewhere, one here: marked, still a favourite, and the second is marked when it arrives', async (t) => {
+  const { say, has, mine, show, work, db, s } = await world(t); await say('casey', 2, 12)
+  assert.equal(has('casey'), ONE); assert.equal(has('connie'), NONE); assert.deepEqual(mine('casey'), { star: true, seen: false, partway: true, upto: 'S2 E12' })
+  assert.deepEqual({ ...one(db, 'SELECT watched, total FROM seen WHERE title = ?', s)! }, { watched: 24, total: 24 })
+  show.episodes = 24; await work(); await work(); assert.equal(has('casey'), ONE + ONE); assert.equal(mine('casey').seen, false)
+  show.episodes = 36; await work(); await work(); assert.equal(has('casey'), ONE + ONE + NONE); assert.deepEqual(mine('casey'), { star: true, seen: false, partway: true, upto: 'S2 E12' })
+  assert.equal(all(db, "SELECT * FROM returns").length, 0)   // no "Carry on?": they have said where they are
+})
+test('a mark taken off in Jellyfin stays off', async (t) => {
+  const { say, has, mark, work } = await world(t); await say('casey', 1, 6); mark('casey', 2, false); await work(); await work(); assert.equal(has('casey'), '110111000000')
+})
+test('halfway: up to there and no further; less, taken back and undone put exactly that right', async (t) => {
+  const { say, has, mark, mine, work, db, s } = await world(t); mark('casey', 0); mark('casey', 3, false, 777); await work()
+  await say('casey', 1, 5); assert.equal(has('casey'), '111110000000'); assert.equal(mine('casey').upto, 'S1 E5')
+  await say('casey', 1, 2); assert.equal(has('casey'), '110000000000')
+  L.undo(db, 'casey'); await work(); assert.equal(has('casey'), '111110000000'); L.redo(db, 'casey'); await work(); assert.equal(mine('casey').upto, 'S1 E2')
+  U.sayUpto(db, 'casey', s, null); await work(); assert.equal(has('casey'), '100000000000'); assert.deepEqual(mine('casey'), { star: true, seen: false, partway: true, upto: null })   // the first was Jellyfin's own
+})
+test('all that is out is all of it; watching on moves the place along', async (t) => {
+  const { say, mine, mark, work, show } = await world(t); await say('connie', 3, 12); assert.equal(mine('connie').seen, true)
+  await say('casey', 1, 5); mark('casey', 5); mark('casey', 6); mark('casey', 9); await work(); assert.equal(mine('casey').upto, 'S1 E7')
+  for (let n = 7; n < 12; n++) mark('casey', n)
+  show.episodes = 24; mark('casey', 12); await work(); await work(); assert.equal(mine('casey').upto, 'S2 E1')
+})
+test('nothing of it here: still remembered, and gone again when taken back', async (t) => {
+  const { f, say, mine, work, s, db, has } = await world(t); const i = f.items.pop()!; const other = { ...i.m, tmdb: 99, name: 'Other', episodes: 1 }; f.known.push(other); f.items.push({ m: other, id: 'i9' }); await work()
+  await say('casey', 2, 3); assert.deepEqual(mine('casey'), { star: true, seen: false, partway: true, upto: 'S2 E3' })
+  f.items.push(i); await work(); await work(); assert.equal(has('casey'), ONE)
+  U.sayUpto(db, 'casey', s, null); await work(); assert.equal(has('casey'), NONE); assert.equal(one(db, 'SELECT 1 FROM seen WHERE title = ?', s), undefined)
+})
+test('voted in: the TV begins after what everybody has seen, also when they say so later; without it at the first episode', async (t) => {
+  const { say, votedIn, look, next, to, show, work, f, db } = await world(t); votedIn(); await look(); assert.equal(next(), 'S1 E1')
+  await say('casey', 2, 12); await look(); assert.equal(next(), 'S1 E1'); assert.equal(to(), null)   // Connie hasn't said anything
+  await say('connie', 1, 4); await look(); assert.equal(next(), 'S1 E5'); assert.deepEqual(to(), { at: 'S1 E4', next: 'S1 E5', many: 2 })
+  await say('connie', 2, 12); await look(); assert.equal(next(), null); assert.deepEqual(to(), { at: 'S2 E12', next: 'S3 E1', many: 2 })
+  show.episodes = 24; await work(); await look(); assert.equal(next(), null)
+  show.episodes = 36; await work(); await look(); assert.equal(next(), 'S3 E1')
+  const n = run(db, "INSERT INTO asks (kind, q, at) VALUES ('play', ?, ?)", JSON.stringify({ list: 'us', who: 'casey', title: one(db, 'SELECT id FROM titles')!.id }), Date.now()).lastInsertRowid
+  assert.ok(n); assert.equal(f.tv.item, null)
+})
+test('set by hand: where all of them are, not only whoever set it', async (t) => {
+  const { say, db, s, look, next } = await world(t); await say('casey', 1, 6); L.setCurrent(db, 'us', 'casey', s); await look(); assert.equal(next(), 'S1 E7')
+  await say('connie', 1, 3); await look(); assert.equal(next(), 'S1 E4')
+})
+test('said after the first minutes of episode 1: only ever further on, never back', async (t) => {
+  const { say, votedIn, look, next, db, s, work } = await world(t); votedIn(); await look()
+  run(db, "INSERT INTO plays (item, title, name, list, person, was, state, at) VALUES ('i0e0', ?, 'S1 E1', 'us', 'casey', '{}', 'part', ?)", s, Date.now() + 5)
+  await say('casey', 1, 3); await say('connie', 1, 3); await look(); assert.equal(next(), 'S1 E4')
+  U.sayUpto(db, 'connie', s, null); await work(); await look(); assert.equal(next(), 'S1 E4')
+})
+test('what all of them have seen isn\'t fetched; a season somebody is halfway through is', async (t) => {
+  const { say, votedIn, decided, asked, f, sr, db } = await world(t); f.media.set(3, { status: 4, seasons: { 1: 5 } }); votedIn()
+  await say('casey', 2, 12); await say('connie', 2, 12); await decided(); assert.deepEqual(asked(), ['S3'])
+  run(db, 'DELETE FROM coming'); await say('connie', 2, 11); await decided(); assert.deepEqual(asked(), ['S2,3'])
+  run(db, 'DELETE FROM queue'); run(db, 'DELETE FROM coming'); const r = (await favourites(db, sr, ['casey', 'connie'])).find(r => r.who === 'casey'); if (r) assert.deepEqual([r.state, r.seasons], ['ask', [3]])
+})
+test('the admin page: several at once, each their own, not in anybody\'s Undo', async (t) => {
+  const { seasons, work, has, mine, db, s } = await world(t); await seasons('casey', 'connie')
+  U.backfill(db, ['casey', 'connie'], s, { season: 2, episode: 12 }); await work()
+  assert.deepEqual(['casey', 'connie', 'jude'].map(has), [ONE, ONE, NONE]); assert.equal(mine('connie').upto, 'S2 E12'); assert.equal(all(db, 'SELECT * FROM undo').length, 0)
+  assert.throws(() => U.backfill(db, [], s, null), /Tick who/); assert.throws(() => U.backfill(db, ['casey', 'nobody'], s, null), /Unknown person/); assert.throws(() => U.backfill(db, 'casey', s, null), /Tick who/)
+  U.backfill(db, ['casey', 'connie'], s, null); await work(); assert.deepEqual(['casey', 'connie'].map(has), [NONE, NONE])
+})

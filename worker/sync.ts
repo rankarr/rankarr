@@ -3,6 +3,7 @@ import { existsSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { all, one, run, tx, LIVE, TV_USER, type DB } from '../lib/db.ts'
 import { caughtUp, finishedAiring, isSequel, newSeason } from '../lib/lists.ts'
+import { counted, type Ep } from '../lib/upto.ts'
 import { airingOf, isNewSeason, list, num, styleOf, text, tmdbPoster, type Jellyfin, type Json, type Seerr } from './apps.ts'
 
 // Where Sonarr and Radarr keep what is theirs. Anything else (the Anime archive, the media share) never goes through "Done with it".
@@ -96,6 +97,7 @@ export async function sync(db: DB, dir: string, jf: Jellyfin, sr: Seerr) {
     const user = users.get(who)
     if (!user) continue
     const count = new Map<number, [number, number]>()
+    const parts = new Map<number, Ep[]>(all(db, 'SELECT title FROM upto WHERE person = ?', who).map(r => [r.title as number, []]))   // "Seen part of it"
     const seasons = new Map<number, { all: number, begun: number }>()   // the newest there is, the newest they have watched something of
     const add = (id: number | undefined, played: unknown) => {
       if (id === undefined) return
@@ -107,19 +109,21 @@ export async function sync(db: DB, dir: string, jf: Jellyfin, sr: Seerr) {
       if (e.ParentIndexNumber !== 0 && e.LocationType !== 'Virtual') {   // no specials
         const id = byItem.get(String(e.SeriesId)); add(id, e.UserData?.Played)
         const n = num(e.ParentIndexNumber); if (id === undefined || n === null) continue
+        const at = num(e.IndexNumber); parts.get(id)?.push({ id: String(e.Id), season: n, episode: at ?? Infinity, end: num(e.IndexNumberEnd) ?? at ?? Infinity, played: e.UserData?.Played === true })
         const s = seasons.get(id) ?? { all: 0, begun: 0 }; seasons.set(id, { all: Math.max(s.all, n), begun: e.UserData?.Played === true ? Math.max(s.begun, n) : s.begun })
       }
     tx(db, () => {
       for (const [id, [w, n]] of count) {
         const kind = one(db, 'SELECT kind FROM titles WHERE id = ?', id)!.kind
-        const watched = kind === 'film' ? Math.min(w, 1) : w
-        const total = kind === 'film' ? 1 : n
+        let watched = kind === 'film' ? Math.min(w, 1) : w
+        let total = kind === 'film' ? 1 : n
         if (kind === 'series') run(db, 'UPDATE titles SET episodes = ? WHERE id = ? AND episodes IS NOT ?', total, id, total)
-        if (busy(db, who, id, ['seen', 'unseen'], began)) continue
+        if (busy(db, who, id, ['seen', 'unseen', 'part'], began)) continue
+        const own = parts.has(id) ? counted(db, who, id, parts.get(id)!) : null; const s = seasons.get(id)
+        if (own) { ({ watched, total } = own); if (s) s.begun = Math.max(s.begun, own.season) }
         const was = one(db, 'SELECT watched, total FROM seen WHERE person = ? AND title = ?', who, id)
         caughtUp(db, who, id, watched, total)
         if (was?.watched === watched && was?.total === total) continue
-        const s = seasons.get(id)
         if (s && s.begun && s.all > s.begun && was && was.total > 0 && was.watched >= was.total && !isSequel(db, who, id)) { more.push({ who, had: was.total, id }); run(db, 'UPDATE titles SET air_at = 0 WHERE id = ?', id) }
         if (watched) run(db, 'INSERT OR REPLACE INTO seen VALUES (?, ?, ?, ?, ?)', who, id, watched, total, Date.now())
         else if (was && was.watched >= was.total && !before.has(id) && !isSequel(db, who, id))   // back on disk: Jellyfin has forgotten, Up Next hasn't
