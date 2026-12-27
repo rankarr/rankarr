@@ -231,6 +231,7 @@ CREATE TABLE IF NOT EXISTS season_titles (  -- one anime season as AniList lists
   place INTEGER NOT NULL, label TEXT NOT NULL, sequel INTEGER NOT NULL,   -- by popularity; AniList's name for it ("... Season 3"); not its first season
   starts TEXT, episodes INTEGER, before TEXT NOT NULL DEFAULT '[]',          -- the titles it follows, where those are another title in Seerr
   late INTEGER,                                                              -- joined the list after it was first read: on top of the deck of who had begun by then
+  state TEXT, ends TEXT,                                                     -- AniList's word: FINISHED, RELEASING, NOT_YET_RELEASED..., and its last day
   PRIMARY KEY (year, season, title)
 );
 CREATE TABLE IF NOT EXISTS season_swipes (  -- who has begun on which season, and when
@@ -293,6 +294,7 @@ export function open(dir: string, ownerEmail?: string): DB {
     if (!db.prepare("SELECT 1 FROM pragma_table_info('titles') WHERE name = 'ours'").get()) db.exec('ALTER TABLE titles ADD COLUMN ours INTEGER')
     if (!db.prepare("SELECT 1 FROM pragma_table_info('titles') WHERE name = 'bytes'").get()) db.exec('ALTER TABLE titles ADD COLUMN bytes INTEGER')
     if (!db.prepare("SELECT 1 FROM pragma_table_info('titles') WHERE name = 'seasons'").get()) db.exec('ALTER TABLE titles ADD COLUMN seasons TEXT')
+    if (!db.prepare("SELECT 1 FROM pragma_table_info('season_titles') WHERE name = 'state'").get()) db.exec('ALTER TABLE season_titles ADD COLUMN state TEXT; ALTER TABLE season_titles ADD COLUMN ends TEXT; UPDATE season_reads SET at = 0')   // read again at once
     if (!db.prepare("SELECT 1 FROM pragma_table_info('tv_runs') WHERE name = 'start'").get()) db.exec("ALTER TABLE tv_runs ADD COLUMN start TEXT NOT NULL DEFAULT ''")
     if (!db.prepare("SELECT 1 FROM pragma_table_info('rests') WHERE name = 'times'").get()) db.exec('ALTER TABLE rests ADD COLUMN times INTEGER NOT NULL DEFAULT 1')
     if (!db.prepare("SELECT 1 FROM meta WHERE key = 'takes'").get()) {

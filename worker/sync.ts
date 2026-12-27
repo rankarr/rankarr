@@ -4,10 +4,14 @@ import { join } from 'node:path'
 import { all, one, run, tx, LIVE, TV_USER, type DB } from '../lib/db.ts'
 import { caughtUp, finishedAiring, isSequel, newSeason } from '../lib/lists.ts'
 import { counted, type Ep } from '../lib/upto.ts'
-import { airingOf, isNewSeason, list, num, styleOf, text, tmdbPoster, type Jellyfin, type Json, type Seerr } from './apps.ts'
+import { airingOf, isNewSeason, list, num, styleOf, text, tmdbPoster, withSaid, type Jellyfin, type Json, type Said, type Seerr } from './apps.ts'
 
 // Where Sonarr and Radarr keep what is theirs. Anything else (the Anime archive, the media share) never goes through "Done with it".
 export const isOurs = (path: unknown) => typeof path === 'string' && /^\/data\/media\/[^/]+\/[^/]/.test(path) && !path.split('/').includes('..')
+
+// What AniList says about the newest season of an anime that has begun, from the season lists (find.ts); null when it isn't in one that was read these days.
+export const saidOf = (db: DB, id: number, now = Date.now()) => one<Said>(db, `SELECT x.state, x.ends FROM season_titles x JOIN season_reads r ON r.year = x.year AND r.season = x.season
+  WHERE x.title = ? AND x.state <> 'NOT_YET_RELEASED' AND r.at > ? ORDER BY x.year DESC, INSTR('winter spring summer autumn', x.season) DESC LIMIT 1`, id, now - 3 * 86_400_000) ?? null
 
 interface Found { kind: 'film' | 'series', tmdb: number | null, tvdb: number | null, anidb: number | null, name: string,
   year: number | null, overview: string | null, genres: string[], rating: number | null, minutes: number | null, added: string | null }
@@ -168,7 +172,7 @@ export async function sync(db: DB, dir: string, jf: Jellyfin, sr: Seerr) {
   // airing to finished, is news.
   for (const t of all(db, `SELECT id, tmdb, style, airing, season, aired FROM titles t WHERE kind = 'series' AND style IS NOT NULL AND tmdb IS NOT NULL AND COALESCE(air_at, 0) < ? AND ${LIVE}`, began - 23 * 3_600_000)) {
     try {
-      const a = airingOf(await sr.details('series', t.tmdb))
+      const seerr = airingOf(await sr.details('series', t.tmdb)); const a = t.style === 'anime' ? withSaid(seerr, saidOf(db, t.id)) : seerr
       tx(db, () => {
         const anime = t.style === 'anime'
         run(db, 'UPDATE titles SET airing = ?, air_next = ?, air_at = ?, season = COALESCE(?, season), aired = COALESCE(?, aired) WHERE id = ?', anime ? Number(a.airing) : null, a.next, began, a.season, a.last, t.id)

@@ -4,7 +4,7 @@ import { createDecipheriv, createECDH, createPublicKey, hkdfSync, randomBytes, v
 
 export interface Made { type: 'Movie' | 'Series', name: string, tmdb: number, year: number, rating: number, genres: string[], episodes?: number, about?: string, lang?: string, path?: string, tvdb?: number | null, airs?: { season?: number, last?: string, next?: string, status?: string },
   seasons?: (string | null)[][], releases?: { type: number, release_date: string }[] }   // seasons: each one's dates, as TheTVDB has them; without: two seasons, both over
-export interface Aired { id: number, name: string, tmdb?: number, day?: string, after?: number[] }   // in AniList; with a tmdb: in the community list
+export interface Aired { id: number, name: string, tmdb?: number, day?: string, after?: number[], state?: string, ends?: string }   // in AniList; with a tmdb: in the community list
 export function fakes(made: Made[], notOnDisk: Made[], people: string[]) {
   const played = new Map<string, { Played: boolean, PlaybackPositionTicks: number }>()   // "user/item"
   const stars = new Map<string, Made[]>(people.map(p => [p, []]))
@@ -39,7 +39,7 @@ export function fakes(made: Made[], notOnDisk: Made[], people: string[]) {
     if (p === '/anilist') {
       const v = JSON.parse(raw).variables; const l = seasons.get(`${v.y} ${v.s}`) ?? []
       return send({ data: { Page: { pageInfo: { hasNextPage: v.p * 50 < l.length }, media: l.slice((v.p - 1) * 50, v.p * 50).map((a) => { const [year, month, day] = (a.day ?? '').split('-').map(Number)
-        return { id: a.id, episodes: 12, title: { english: a.name, romaji: null }, startDate: { year: year || null, month: month ?? null, day: day ?? null }, relations: { edges: (a.after ?? []).map(id => ({ relationType: 'PREQUEL', node: { id, type: 'ANIME' } })) } } }) } } })
+        return { id: a.id, episodes: 12, status: a.state, endDate: a.ends ? Object.fromEntries(a.ends.split('-').map((n, i) => [['year', 'month', 'day'][i], Number(n)])) : { year: null, month: null, day: null }, title: { english: a.name, romaji: null }, startDate: { year: year || null, month: month ?? null, day: day ?? null }, relations: { edges: (a.after ?? []).map(id => ({ relationType: 'PREQUEL', node: { id, type: 'ANIME' } })) } } }) } } })
     }
     if (p === '/animelist') return send([{ anilist_id: 1, themoviedb_id: { movie: 1 } }, ...[...seasons.values()].flat().filter(a => a.tmdb).map(a => ({ anilist_id: a.id, themoviedb_id: { tv: a.tmdb } }))])
     if (req.method !== 'GET') calls.push(`${req.method} ${p}`)

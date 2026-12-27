@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { open, all, one, run, type Season } from '../lib/db.ts'
 import * as L from '../lib/lists.ts'
-import { anilist, airingOf, isNewSeason, jellyfin, seerr, styleOf } from '../worker/apps.ts'
+import { anilist, airingOf, isNewSeason, jellyfin, seerr, styleOf, withSaid } from '../worker/apps.ts'
 import { answer, dueSeasons, readSeason, tidy } from '../worker/find.ts'
 import { starNews, sync } from '../worker/sync.ts'
 import { doTasks } from '../worker/tasks.ts'
@@ -94,6 +94,28 @@ test('still airing, a break between seasons, finished', () => {
   assert.equal(is('2026-12-18', '2027-04-02'), false)                // the season is out, the next one is months away
   assert.equal(is('2026-12-20', null), true); assert.equal(is('2026-12-10', null), false); assert.equal(is('2026-12-22', null, 'Ended'), false)
   assert.equal(is(null, '2027-01-10', 'Planned', '2027-01-10'), true); assert.equal(is(null, null, 'Returning Series', '2015-01-01'), false); assert.equal(is(null, null, 'Planned', ''), true)
+})
+test('AniList says whether a season is over; Seerr wins with a later episode, and an earlier part says nothing', () => {
+  const now = Date.parse('2026-12-27T18:00:00Z'); const seerr = (last: string | null, next: string | null = null, airing = true) => ({ airing, last, next, season: 1 })
+  const is = (a: ReturnType<typeof seerr>, state: string, ends: string | null = null) => withSaid(a, { state, ends }, now)
+  assert.deepEqual(is(seerr('2026-12-19'), 'FINISHED', '2026-12-12'), seerr('2026-12-19', null, false))                    // A Wild Last Boss Appeared!: no ten days
+  assert.deepEqual(is(seerr('2026-12-20', '2026-12-27'), 'FINISHED', '2026-12-27'), seerr('2026-12-27', null, false))      // today was the last one: no date for more
+  assert.equal(is(seerr('2026-12-20', '2026-12-28'), 'FINISHED', '2026-12-20').airing, true)                               // Seerr has one more
+  assert.equal(is(seerr('2026-12-20'), 'FINISHED', '2026-06-28').airing, true); assert.equal(is(seerr('2026-12-20'), 'FINISHED').airing, true)
+  assert.equal(is(seerr('2026-12-12', null, false), 'RELEASING').airing, true)                                             // a break of more than ten days
+  assert.deepEqual(is(seerr('2026-12-12', '2027-04-02', false), 'RELEASING'), seerr('2026-12-12', '2027-04-02', false))    // a split season is still asked about
+  assert.equal(is(seerr('2026-10-01', null, false), 'RELEASING').airing, false); assert.deepEqual(withSaid(seerr('2026-12-20'), null, now), seerr('2026-12-20'))
+})
+test('over by AniList\'s word: looked up again at the next read, asked about once, and no question about waiting for more', async (t) => {
+  const { f, db, id, read, season } = await world(t); const day = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10)
+  const a = show('Weekly', 20, { airs: { last: day(-7), next: day(0), status: 'Returning Series' } }); const b = show('Longer', 21, { airs: { last: day(-7), next: day(1), status: 'Returning Series' } })
+  const one2 = { id: 900, name: 'Weekly', tmdb: 20, day: '2026-10-04', state: 'RELEASING', ends: undefined as string | undefined }; f.seasons.set('2026 FALL', [one2, { id: 901, name: 'Longer', tmdb: 21, day: '2026-10-04', state: 'FINISHED', ends: day(0) }])
+  f.known.push(a, b); f.stars.set('casey', [a, b]); await read(); const airing = () => [20, 21].map(n => one(db, 'SELECT airing FROM titles WHERE tmdb = ?', n)!.airing)
+  assert.equal((await season()).over, 0); await read(); assert.deepEqual(airing(), [1, 1])
+  Object.assign(one2, { state: 'FINISHED', ends: day(0) }); assert.equal((await season()).over, 1); await read(); assert.deepEqual(airing(), [0, 1])
+  assert.deepEqual([L.justFinished(db, 'casey'), L.questions(db, 'casey')], [[id(20)], []]); assert.equal(one(db, 'SELECT air_next FROM titles WHERE tmdb = 20')!.air_next, null)
+  assert.equal((await season()).over, 0); run(db, 'UPDATE titles SET air_at = 0'); await read(); assert.deepEqual(airing(), [0, 1])
+  run(db, 'UPDATE season_reads SET at = 1'); run(db, 'UPDATE titles SET air_at = 0'); await read(); assert.deepEqual(airing(), [1, 1])   // AniList not read for days: as Seerr has it
 })
 test('an anime that finishes airing is asked about once, and Seerr once a day', async (t) => {
   const { f, db, id, read } = await world(t); const m: Made = { ...film('Weekly', 20), type: 'Series', genres: ['Animation'] }; const day = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10)
@@ -187,13 +209,19 @@ test('a season: what Seerr only knows later comes on top, for who had begun on i
   assert.deepEqual(names(db, 'casey'), ['Late D! (It\'s *new*)', 'New C', 'Old B', 'Old E']); assert.deepEqual(L.lateOnes(db, 'casey').map(x => x.name), ['Late D! (It\'s *new*)']); assert.equal(names(db, 'connie').at(0), 'New A'); assert.deepEqual(L.lateOnes(db, 'connie'), [])
   await season(); assert.equal(L.lateOnes(db, 'casey').length, 1); L.swipeSeason(db, 'casey', id(33), 2026, 'autumn', 'left'); assert.deepEqual(L.lateOnes(db, 'casey'), [])
 })
+test('what joins a season that is over is no news', async (t) => {
+  const { db, dir, sr, al, f, id } = await autumn(t); L.swipeSeason(db, 'casey', id(30), 2026, 'autumn', 'left'); await new Promise(r => setTimeout(r, 5))
+  f.seasons.get('2026 FALL')!.push({ id: 504, name: 'Late D! (It\'s *new*)', day: '2026-10-09' }); await readSeason(db, dir, sr, al, 2026, 'autumn', true)
+  assert.ok(names(db, 'casey').includes('Late D! (It\'s *new*)')); assert.deepEqual(L.lateOnes(db, 'casey'), [])
+})
 test('seasons to choose from: not the empty ones, and those to come only once something is known', async (t) => {
   const { db, f, season } = await autumn(t); const now = new Date(2026, 11, 24)
   const of = (y: number) => L.seasonsOf(db, now).find(x => x.year === y)?.seasons
   assert.equal(of(2027), undefined); assert.deepEqual(of(2026), ['winter', 'spring', 'summer', 'autumn']); assert.equal(of(1989), undefined); assert.ok(of(1990))
   await season(2026, 'spring'); assert.deepEqual(of(2026), ['winter', 'summer', 'autumn'])
   f.seasons.set('2027 WINTER', [{ id: 700, name: 'New C', tmdb: 32 }]); await season(2027, 'winter'); await season(2027, 'spring'); assert.deepEqual(of(2027), ['winter'])
-  assert.deepEqual(dueSeasons(db, now).map(s => `${s.year} ${s.season}`), ['2027 summer', '2027 autumn'])
+  assert.deepEqual(dueSeasons(db, now).map(s => `${s.year} ${s.season}`), ['2026 summer', '2027 summer', '2027 autumn'])   // two back, spring was read just now
+  assert.deepEqual(dueSeasons(db, new Date(2027, 0, 1)).slice(0, 1), [{ year: 2026, season: 'summer', past: true }])
 })
 test('a search: films and series, no people; found is not yet in Up Next, wanted is; odd questions get no answer', async (t) => {
   const { db, dir, f, sr, al, id, read, work } = await world(t); await read(); f.known.push(show('Else B', 40))

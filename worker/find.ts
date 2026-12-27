@@ -4,8 +4,8 @@ import { existsSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { all, one, run, tx, LIVE, SEASONS, type DB, type Season } from '../lib/db.ts'
 import { FIRST_YEAR, seasonRead } from '../lib/lists.ts'
-import { airingOf, HttpError, list, num, styleOf, text, tmdbPoster, type AniList, type Jellyfin, type Json, type Listed, type Seerr } from './apps.ts'
-import { fromSeerr, saveTitle } from './sync.ts'
+import { airingOf, HttpError, list, num, OVER, styleOf, text, tmdbPoster, withSaid, type AniList, type Jellyfin, type Json, type Listed, type Seerr } from './apps.ts'
+import { fromSeerr, saidOf, saveTitle } from './sync.ts'
 import type { At, Seasons } from '../lib/upto.ts'
 
 const DAY = 86_400_000
@@ -35,7 +35,7 @@ export async function learn(db: DB, sr: Seerr, id: number, d?: Json) {
   const t = one(db, 'SELECT kind, tmdb, style FROM titles WHERE id = ?', id)
   if (!t?.tmdb) return
   d ??= await sr.details(t.kind, t.tmdb)
-  const style = t.style ?? styleOf(d); const a = airingOf(d)
+  const style = t.style ?? styleOf(d); const a = style === 'anime' ? withSaid(airingOf(d), saidOf(db, id)) : airingOf(d)
   tx(db, () => {
     saveTitle(db, fromSeerr(t.kind, t.tmdb, d))
     run(db, 'UPDATE titles SET style = COALESCE(style, ?) WHERE id = ?', style, id)
@@ -107,7 +107,9 @@ async function byName(sr: Seerr, m: Listed): Promise<number | null> {
   }
   return null
 }
-export async function readSeason(db: DB, dir: string, sr: Seerr, al: AniList, year: number, season: Season) {
+// It also says which shows are over: those are looked up in Seerr again at the next read (over: how many), instead of once a day.
+// past: a season that is over is only read for that, so what joins it now is no news to anybody.
+export async function readSeason(db: DB, dir: string, sr: Seerr, al: AniList, year: number, season: Season, past = false) {
   const listed = await al.season(year, season); const ids = await al.ids(); const now = Date.now()
   const linked = await each(listed, 4, async (m) => {
     const before = m.before.map(i => ids.get(i)).filter(i => i !== undefined)
@@ -128,18 +130,20 @@ export async function readSeason(db: DB, dir: string, sr: Seerr, al: AniList, ye
   })
   const found = titles.filter(x => x !== null)
   if (rows.size && !found.length) throw new Error('Seerr knows none of them')
-  tx(db, () => {
+  const over = tx(db, () => {
     const was = new Map(all(db, 'SELECT title, late FROM season_titles WHERE year = ? AND season = ?', year, season).map(r => [r.title as number, r.late as number | null]))
     const again = seasonRead(db, year, season) !== null
     run(db, 'DELETE FROM season_titles WHERE year = ? AND season = ?', year, season)
     found.forEach((x, i) => {
       const before = x.before.filter(t => t !== x.tmdb).map(t => known(db, 'series', t)).filter(t => t !== undefined)
-      run(db, 'INSERT OR IGNORE INTO season_titles VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', year, season, x.id, i, x.m.english ?? x.m.romaji ?? '', Number(x.m.before.length > 0 || (one(db, 'SELECT year FROM titles WHERE id = ?', x.id)!.year ?? year) < year), x.m.starts, x.m.episodes,
-        JSON.stringify(before), was.has(x.id) ? was.get(x.id)! : again ? now : null)
+      run(db, 'INSERT OR IGNORE INTO season_titles (year, season, title, place, label, sequel, starts, episodes, before, late, state, ends) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', year, season, x.id, i, x.m.english ?? x.m.romaji ?? '', Number(x.m.before.length > 0 || (one(db, 'SELECT year FROM titles WHERE id = ?', x.id)!.year ?? year) < year), x.m.starts, x.m.episodes,
+        JSON.stringify(before), was.has(x.id) ? was.get(x.id)! : again && !past ? now : null, x.m.state, x.m.ends)
     })
     run(db, 'INSERT OR REPLACE INTO season_reads VALUES (?, ?, ?)', year, season, now)
+    return Number(run(db, `UPDATE titles AS t SET air_at = 0 WHERE airing = 1 AND ${LIVE} AND (air_next IS NULL OR air_next <= ?) AND id IN (SELECT title FROM season_titles WHERE year = ? AND season = ? AND state IN (${OVER.map(() => '?').join()}))`,
+      new Date(now).toISOString().slice(0, 10), year, season, ...OVER).changes)
   })
-  return { listed: listed.length, found: found.length }
+  return { listed: listed.length, found: found.length, over }
 }
 
 // ---------------------------------------------------------------- what the web app asks
@@ -160,11 +164,13 @@ export async function answer(db: DB, dir: string, sr: Seerr, al: AniList, log: (
     run(db, 'UPDATE asks SET answer = ? WHERE id = ?', JSON.stringify(said), a.id); busy.delete(a.id)
   }))
 }
-// This season and everything after it, once a day: new shows are announced and linked all the time.
-export function dueSeasons(db: DB, now = new Date()): { year: number, season: Season }[] {
-  const y = now.getFullYear(); const q = Math.floor(now.getMonth() / 3); const h = now.getHours()
-  return [y, y + 1].flatMap(year => SEASONS.map(season => ({ year, season }))).filter((s, i) => {
+// This season and everything after it, once a day: new shows are announced and linked all the time. And two before it, for which shows are
+// over (owner, 2026-12-27): one of 26 episodes that began in July ends around New Year.
+const BACK = 2
+export function dueSeasons(db: DB, now = new Date()): { year: number, season: Season, past: boolean }[] {
+  const y = now.getFullYear(); const q = y * 4 + Math.floor(now.getMonth() / 3); const h = now.getHours()
+  return Array.from({ length: y * 4 + 8 - (q - BACK) }, (_, i) => q - BACK + i).map(n => ({ year: Math.floor(n / 4), season: SEASONS[n % 4]!, past: n < q })).filter((s) => {
     const at = seasonRead(db, s.year, s.season); const age = at === null ? Infinity : now.getTime() - at
-    return i >= q && (age > 2 * DAY || (age > DAY / 2 && h >= 3 && h < 6))
+    return age > 2 * DAY || (age > DAY / 2 && h >= 3 && h < 6)
   })
 }

@@ -137,7 +137,8 @@ export function styleOf(d: Json): 'anime' | 'asian' | 'western' {
 // break between seasons: what is out can be watched. Nothing announced right after an episode may only mean that nobody has
 // filled it in yet, so wait a little (checked on the house's own series, 2026-12-24).
 export const GAP = 45; const QUIET = 10; const DAY = 86_400_000
-export function airingOf(d: Json, now = Date.now()): { airing: boolean, next: string | null, season: number | null, last: string | null } {
+export interface Airs { airing: boolean, next: string | null, season: number | null, last: string | null }
+export function airingOf(d: Json, now = Date.now()): Airs {
   const day = (v: unknown) => { const t = Date.parse(text(v) ?? ''); return Number.isNaN(t) ? null : t }
   const last = day(d.lastEpisodeToAir?.airDate); const next = day(d.nextEpisodeToAir?.airDate); const first = day(d.firstAirDate)
   const when = next === null ? null : new Date(next).toISOString().slice(0, 10)
@@ -145,6 +146,21 @@ export function airingOf(d: Json, now = Date.now()): { airing: boolean, next: st
   if (last === null) return { airing: first === null || first > now, next: when, ...out }
   if (next !== null) return { airing: next - last <= GAP * DAY, next: when, ...out }
   return { airing: !['Ended', 'Canceled'].includes(d.status) && now - last < QUIET * DAY, next: null, ...out }
+}
+// AniList says outright whether a season is over (owner, 2026-12-27: the ten days above were too long), so it goes first; without its word
+// it stays as Seerr had it. Seerr wins when it has a later episode dated. Its date for today's last episode is no "more to come".
+// An earlier part that ended says nothing about what airs now: what has been on since then can only be a little later (the two differ
+// by up to a week, one counts the first showing), so LAG.
+export interface Said { state: string, ends: string | null }
+export const OVER = ['FINISHED', 'CANCELLED']; const LAG = 14
+export function withSaid(a: Airs, said: Said | null, now = Date.now()): Airs {
+  if (!said) return a
+  if (OVER.includes(said.state)) {
+    if (!a.airing || !said.ends || (a.next !== null && a.next > new Date(now).toISOString().slice(0, 10))) return a
+    if (a.last !== null && Date.parse(a.last) - Date.parse(said.ends) > LAG * DAY) return a
+    return { ...a, airing: false, next: null, last: a.next ?? a.last }
+  }
+  return said.state === 'RELEASING' && !a.airing && a.next === null && a.last !== null && now - Date.parse(a.last) <= GAP * DAY ? { ...a, airing: true } : a
 }
 // Has a new season begun since the last look? A higher number, or for anime episodes again after a break: TMDB often counts an
 // anime's seasons as one (Oshi no Ko: season 1, 35 episodes), while other series also stop for weeks in the middle of a season.
@@ -158,21 +174,22 @@ export async function tmdbPoster(path: string) {
 }
 // What is in an anime season, and each show's number at TMDB, which is Seerr's: AniList (no key needed) and the community list that
 // anime-guard uses too. Nothing about anybody goes there.
-export interface Listed { id: number, english: string | null, romaji: string | null, starts: string | null, year: number, episodes: number | null, before: number[] }
+export interface Listed { id: number, english: string | null, romaji: string | null, starts: string | null, year: number, episodes: number | null, before: number[], state: string | null, ends: string | null }
 export function anilist(api: string, listUrl: string) {
   let ids: Map<number, number> | undefined; let at = 0
   return {
     async season(year: number, season: string): Promise<Listed[]> {
       const query = `query ($p: Int, $s: MediaSeason, $y: Int) { Page(page: $p, perPage: 50) { pageInfo { hasNextPage } media(season: $s, seasonYear: $y, type: ANIME, isAdult: false, countryOfOrigin: JP,
-        format_in: [TV, TV_SHORT, ONA], sort: POPULARITY_DESC) { id episodes title { english romaji } startDate { year month day } relations { edges { relationType node { id type } } } } } }`
+        format_in: [TV, TV_SHORT, ONA], sort: POPULARITY_DESC) { id episodes status title { english romaji } startDate { year month day } endDate { year month day } relations { edges { relationType node { id type } } } } } }`
       const out: Listed[] = []
       for (let p = 1, more = true; more && p <= 10; p++) {
         const r = await json(await call('AniList season', api, { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, body: JSON.stringify({ query, variables: { p, s: season === 'autumn' ? 'FALL' : season.toUpperCase(), y: year } }) }))
         if (!Array.isArray(r?.data?.Page?.media)) throw new Error('AniList season: odd answer')
         more = r.data.Page.pageInfo?.hasNextPage === true
         for (const m of list(r.data.Page.media)) {
-          const id = num(m.id); const d = m.startDate; const two = (n: unknown) => String(n).padStart(2, '0')
-          if (id) out.push({ id, english: text(m.title?.english), romaji: text(m.title?.romaji), year, episodes: num(m.episodes), starts: num(d?.year) && num(d?.month) && num(d?.day) ? `${d.year}-${two(d.month)}-${two(d.day)}` : null,
+          const id = num(m.id); const two = (n: unknown) => String(n).padStart(2, '0')
+          const date = (d: Json) => num(d?.year) && num(d?.month) && num(d?.day) ? `${d.year}-${two(d.month)}-${two(d.day)}` : null
+          if (id) out.push({ id, english: text(m.title?.english), romaji: text(m.title?.romaji), year, episodes: num(m.episodes), starts: date(m.startDate), state: text(m.status), ends: date(m.endDate),
             before: list(m.relations?.edges).filter(e => e.relationType === 'PREQUEL' && e.node?.type === 'ANIME').map(e => num(e.node.id)).filter(n => n !== null) })
         }
       }
