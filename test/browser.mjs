@@ -161,8 +161,8 @@ step('notifications: turned on, encrypted, sent, shown, and a tap opens the grou
   const m = (await reached('connie'))[0]; assert.equal(m.title, 'Notifications are on')
   const cdp = await p.context().newCDPSession(p); let reg
   cdp.on('ServiceWorker.workerRegistrationUpdated', e => { reg = e.registrations.at(-1)?.registrationId ?? reg }); await cdp.send('ServiceWorker.enable'); await p.waitForTimeout(500)
-  await cdp.send('ServiceWorker.deliverPushMessage', { origin: base, registrationId: reg, data: JSON.stringify({ ...m, url: '/pick?kind=series&part=anime' }) }); await p.waitForTimeout(800)
-  const sw = p.context().serviceWorkers()[0]
+  await cdp.send('ServiceWorker.deliverPushMessage', { origin: base, registrationId: reg, data: JSON.stringify({ ...m, url: '/pick?kind=series&part=anime' }) })
+  const sw = p.context().serviceWorkers()[0]; for (let i = 0; i < 60 && !await sw.evaluate(async () => (await registration.getNotifications()).length); i++) await p.waitForTimeout(200)   // slow when the machine is busy
   assert.deepEqual(await sw.evaluate(async () => (await registration.getNotifications()).map(n => [n.title, n.data.url])), [['Notifications are on', '/pick?kind=series&part=anime']])
   await sw.evaluate(async () => { const [n] = await registration.getNotifications(); dispatchEvent(new NotificationEvent('notificationclick', { notification: n })) })
   await p.getByText('Your order: anime').waitFor(); assert.equal(await sw.evaluate(async () => (await registration.getNotifications()).length), 0)

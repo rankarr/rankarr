@@ -189,7 +189,7 @@ summary { cursor: pointer; padding: .5rem 0; } details li { flex-wrap: nowrap; p
 .about { display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; } .two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem; }
 /* One line, whatever the names are: the people give way first, a very long group name after that. */
 .with { margin-top: -.5rem; display: flex; align-items: baseline; gap: .6rem; } .with h1, .with p { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.with h1 { flex: none; max-width: 65%; margin: 0; font-size: 1rem; line-height: 1.4; } .with p { flex: 1; } .with :deep(.bell) { align-self: center; }
+.with h1 { flex: none; max-width: 65%; margin-right: -.15em; padding-right: .15em; font-size: 1rem; letter-spacing: 0; line-height: 1.4; }   /* the padding: or the last letter's edge is cut off */ .with p { flex: 1; } .with :deep(.bell) { align-self: center; }
 .top { display: flex; align-items: center; gap: .5rem; } .top > :first-child { flex: 1; }
 .devil { position: relative; flex: none; width: 44px; padding: 0; display: grid; place-items: center; background: none; color: var(--muted); } .devil svg { width: 25px; height: 25px; } .devil[aria-pressed="true"] { background: #e5484d; border-color: #e5484d; color: #fff; }
 @media (max-width: 389px) { .top { gap: .25rem; } .devil { width: 40px; } }
