@@ -16,25 +16,28 @@ if (!me.value!.lists.some(l => l.id === chosen.value)) chosen.value = (me.value!
 const v = ref<ListView | null>(null)
 const busy = ref(false)
 
-// Everyone's votes show up by themselves: ask again every few seconds while the page is on screen.
+// Everyone's votes show up by themselves: ask again every few seconds while the page is on screen. An answer that was asked for before what is on
+// screen now is old: it would put back what somebody just changed, until the next one.
+let asked = 0; let shown = 0
 async function load() {
   const id = chosen.value
   if (!id || busy.value) return
-  const got = await api<ListView>(`list/${id}`)
-  if (id === chosen.value && !busy.value) v.value = got
+  const n = ++asked; const got = await api<ListView>(`list/${id}`)
+  if (id === chosen.value && !busy.value && n > shown) { shown = n; v.value = got }
 }
 const offeredName = (id: unknown) => v.value!.queues.flatMap(q => q.round ? [...q.round.next, ...q.round.mine] : []).find(c => c.id === id)?.name ?? 'It'
 async function act(body: Record<string, unknown>) {
   const next = [v.value!.hateNext.film, v.value!.hateNext.series].find(c => c?.id === body.title)?.name
-  const gone: Record<string, string> = { hate: `${next} is a hate watch`, 'hate-no': `${next} won't be suggested to you again`, done: 'Out of the votes', wake: 'It can come up for you here again', now: 'It can come up in the votes now', shelf: 'Back in the votes', here: 'You can put it forward here again', 'not-here': `${offeredName(body.title)} won't come up for you in ${v.value!.name} again. Its place in your ranking stays.` }
+  const gone: Record<string, string> = { hate: `${next} is a hate watch`, 'hate-no': `${next} won't be suggested to you again`, wake: 'It can come up for you here again', now: 'It can come up in the votes now', shelf: 'It can come up for you again', here: 'You can put it forward here again', 'not-here': `${offeredName(body.title)} won't come up for you in ${v.value!.name} again. Its place in your ranking stays.` }
   const offered = () => [...v.value!.queues.flatMap(q => q.round ? [...q.round.next, ...q.round.mine, ...q.round.field] : []), ...v.value!.films.flatMap(f => f.top)].find(c => c.id === body.title)
   const bad = v.value!.hate.find(c => c.id === body.title)
   const it = offered() ?? v.value!.queues.flatMap(q => q.top).find(c => c.id === body.title)
   if (body.do === 'seen' && it?.kind === 'series' && !confirm(`Mark every episode of ${it.name} as watched for you?`)) return
   busy.value = true
   try {
-    const got = await api<ListView & { until: number | null }>(`list/${chosen.value}`, body); v.value = got
+    const got = await api<ListView & { until: number | null }>(`list/${chosen.value}`, body); shown = ++asked; v.value = got
     if (body.do === 'rest' && it && got.until) say(`${it.name}: not before ${until(got.until)} ${group.value ? `in ${v.value.name}` : 'on your own list'}.${offered() ? ` Still in the vote: ${stands(offered()!)}.` : ''}`, mine)
+    if (body.do === 'done' && it) say(`Done with ${it.name}: it won't come up for you again.${offered() ? ` Still in the vote: ${stands(offered()!)}.` : ''}`, mine)
     if (body.do === 'choose-hate' && bad) say(bad.onDisk ? `Tonight: ${bad.name}. You asked for it.` : `Asked for ${bad.name}${bad.kind === 'series' ? ', the first season' : ''}`)
     if (gone[String(body.do)]) say(gone[String(body.do)]!, mine)
     if (body.do === 'seen' && it) say(!group.value ? `${it.name}: watched` : v.value!.members.some(m => m !== me.value!.name && !it.seenBy.some(s => s === m || s.startsWith(`${m} (`))) ? `${it.name}: watched. It stays until everybody has seen it.` : `Everybody has seen ${it.name}. It's under Watched now, in Swipe and Browse.`, mine)
@@ -99,7 +102,7 @@ const reason = (o: Out) => ({
   'not found': 'was asked for, but not found yet. It comes back by itself when it is here',
   'not now': `You said "Not now" here, until ${until(o.until ?? 0)}`, 'not now anywhere': `You said "Not now" for everywhere, until ${until(o.until ?? 0)}`,
   'stopped': o.mine ? `More to come on ${until(o.until ?? 0)}` : `has more to come on ${until(o.until ?? 0)}. Nobody here has said "Watch now" yet`,
-  'seen': o.mine ? 'You have seen it. Done with it' : `${o.who} has seen it, and is done with it`,
+  'done': 'You have seen it. Done with it',
 }[o.why])
 </script>
 
@@ -135,7 +138,7 @@ const reason = (o: Out) => ({
           <h2>Not yet</h2>
           <ul class="stack"><li v-for="c in hates.later" :key="c.id" class="panel again later"><PosterImg :c="c" open />
             <div class="stack"><div><h3>{{ c.name }}</h3><p class="muted small">{{ facts(c) }}</p><p v-if="group && c.by.length" class="muted small">Hate watch of {{ and(c.by) }}</p></div>
-              <p class="small">{{ c.later.why === 'airing' ? 'Still airing. You can vote on it after the last episode.' : `${c.later.who} has seen it and is done with it.` }}</p></div></li></ul>
+              <p class="small">Still airing. You can vote on it after the last episode.</p></div></li></ul>
         </template>
         </HateSearch>
       </section>

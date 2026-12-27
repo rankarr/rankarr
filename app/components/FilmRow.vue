@@ -30,7 +30,7 @@ const vote = (yes: boolean) => emit('act', { do: 'vote-film', title: props.c.id,
         <button :disabled="busy" @click="emit('act', { do: 'skip', title: c.id })">Skip</button>
       </template>
       <button v-if="c.own" :disabled="busy" @click="emit('act', { do: 'rest', title: c.id })">Not now</button>
-      <button v-if="c.seen" class="plain" :disabled="busy" @click="emit('act', { do: 'done', title: c.id })">Done with it</button>
+      <button v-if="c.seen && !c.done" class="plain" :disabled="busy" @click="emit('act', { do: 'done', title: c.id })">Done with it</button>
     </div>
   </li>
 </template>

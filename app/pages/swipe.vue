@@ -42,8 +42,9 @@ const togo = computed(() => Math.min(left.value, ROUND - done.value))
 const near = computed(() => togo.value <= 2 ? 'last' : togo.value <= 5 ? 'near' : '')   // the closer to zero, the brighter
 // After an undo or a redo: a card that is back is one more to go.
 async function reload() { done.value += await load() }
-// Tapped right after a swipe: that has to be saved first, or there is nothing to undo yet, or something older.
-async function back() { await last.catch(() => {}); did.value = null; await turnBack('undo', reload) }
+// Tapped right after a swipe: that has to be saved first, or there is nothing to undo yet, or something older. And what is left has to be known, or the
+// answer to that already has the undo in it, and the card that is back isn't counted.
+async function back() { await flying; did.value = null; await turnBack('undo', reload) }
 const goTo = (m: Cards['more'][number]) => { deck.value = m.deck; kind.value = m.kind; parts.value = { ...parts.value, [m.kind]: '' } }
 const rating = ref(false)
 // Which way did it go? (owner, 2026-12-25) The card takes on the colour of where it is going, the edge it left by glows for a moment with its button, and a line says what
@@ -80,7 +81,9 @@ async function load(): Promise<number> {   // how many fewer are left than befor
   if (at !== swipes) return old()
   const was = left.value; cards.value = [...got.asks, ...got.cards]; left.value = got.left; more.value = got.more; return was - got.left
 }
-async function go(way: Way, score?: number) {
+let flying: Promise<unknown> = Promise.resolve()   // every swipe so far, saved and counted
+function go(way: Way, score?: number) { const p = fly(way, score); flying = Promise.allSettled([flying, p]); return p }
+async function fly(way: Way, score?: number) {
   const c = top.value
   if (!c || drag.out) return
   if (way === 'down' && !c.ask && left.value < 2) { Object.assign(drag, { x: 0, y: 0 }); return say('This is the last one here.') }

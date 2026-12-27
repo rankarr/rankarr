@@ -346,9 +346,13 @@ await step('seen by everybody: it leaves the vote', async () => {
   await back.click(); await its.waitFor({ state: 'detached' }); await ask.getByText(what).waitFor(); await casey.locator('.toast').getByRole('button', { name: 'Undo' }).click(); await its.waitFor(); await change(what)
   await back.click(); await ask.getByText(what).waitFor(); await ask.getByRole('button', { name: 'Not now' }).click(); await casey.getByText(`${what}: not before`).waitFor(); await change(what)
   await casey.locator('.toast').getByRole('button', { name: 'Undo' }).click(); await casey.getByText(`Undone: ${what}`).waitFor(); await ask.getByText(what).waitFor()   // Undo's own message comes last, and would replace the next one
+  // the page's own look, asked for just before the tap and answered after it, doesn't put the old card back
+  let late; const old = new Promise((r) => { late = r }); let held; const holding = new Promise((r) => { held = r })
+  await casey.route('**/api/list/us', async (r) => { if (r.request().method() !== 'GET' || !held) return r.continue(); const h = held; held = null; const got = await r.fetch(); h(); await old; await r.fulfill({ response: got }) }); await holding
   await ask.getByRole('button', { name: 'Seen it' }).click(); await casey.getByText(`${what}: watched. It stays`).waitFor()
+  const came = casey.waitForResponse(r => r.url().endsWith('/api/list/us') && r.request().method() === 'GET'); late(); await came; await casey.waitForTimeout(100); assert.ok(await now.innerText() !== what || await ask.getByRole('button', { name: 'Done with it' }).count()); await casey.unrouteAll({ behavior: 'wait' })
   for (let n = 0; await now.innerText() !== what; n++) { const t = await now.innerText(); await ask.getByRole('button', { name: 'Recommend' }).click(); await change(t); assert.ok(n < 5) }
-  await ask.scrollIntoViewIfNeeded(); await shot(casey, 'propose-seen'); await ask.getByRole('button', { name: 'Done with it' }).click()
+  await ask.scrollIntoViewIfNeeded(); await shot(casey, 'propose-seen'); await ask.getByRole('button', { name: 'Done with it' }).click(); await casey.getByText(`Done with ${what}: it won't come up for you again`).waitFor()
   await its.getByText('You have seen it. Done with it').waitFor(); await casey.getByText('Also left out for now, and why: 2').click(); await casey.getByText('is still airing').waitFor(); await shot(casey, 'left-out'); await back.click(); await ask.getByText(what).waitFor()
   // not for this group: the next one comes up, only you see it among what is left out, and you can take it back
   await casey.getByText('is still airing').waitFor(); await ask.getByRole('button', { name: 'Not for this group' }).click(); await casey.getByText(`${what} won't come up for you in Us again`).waitFor(); await its.getByText('You said "Not for this group"').waitFor(); await ask.scrollIntoViewIfNeeded(); await shot(casey, 'not-here')
@@ -370,9 +374,11 @@ await step('watched deck: rate, then done', async () => {
   // ten at a time, however many there are; an undo brings the last one back, and ten more are there for who wants them
   const count = connie.locator('.count'); const leave = connie.getByRole('button', { name: 'Leave' }); assert.equal(await count.innerText(), '10 left')
   for (let n = 9; n > 0; n--) { await leave.click(); await connie.locator('.count', { hasText: new RegExp(`^${n} left$`) }).waitFor() }
+  // what is left is asked for after the tenth; an undo before that has been answered still brings the card back
+  let free; const hold = new Promise((r) => { free = r }); await connie.route('**/api/deck?*', async (r) => { await hold; await r.continue() })
   await leave.click(); await connie.getByRole('heading', { name: '10 done!' }).waitFor(); await connie.waitForTimeout(300); await shot(connie, 'ten-done')
-  await connie.locator('.lower').getByRole('button', { name: 'Undo' }).click(); await connie.locator('.count.last', { hasText: '1 left' }).waitFor(); await leave.click()
-  await connie.getByRole('button', { name: '10 more' }).click(); await connie.locator('.count', { hasText: '10 left' }).waitFor()
+  await connie.locator('.lower').getByRole('button', { name: 'Undo' }).click(); await connie.waitForTimeout(300); free(); await connie.locator('.count.last', { hasText: '1 left' }).waitFor(); await leave.click()
+  await connie.getByRole('button', { name: '10 more' }).click(); await connie.locator('.count', { hasText: '10 left' }).waitFor(); await connie.unrouteAll({ behavior: 'wait' })
 })
 await step('on your own: pick one of your best five and watch it', async () => {
   await nav(casey, 'Vote'); await casey.getByRole('tablist', { name: 'Lists' }).getByRole('tab', { name: 'Casey' }).click(); await see(casey, 'Anime'); const s = casey.locator('[data-style=anime]'); await s.getByRole('heading', { name: 'Pick one to watch' }).waitFor()
