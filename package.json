@@ -1,6 +1,7 @@
 {
   "name": "rankarr",
   "private": true,
+  "license": "AGPL-3.0-only",
   "type": "module",
   "engines": {
     "node": ">=26"
@@ -8,9 +9,9 @@
   "scripts": {
     "dev": "nuxt dev",
     "build": "nuxt build",
-    "test": "node --test test/*.test.ts",
+    "test": "TZ=Europe/London MEDIA_DIRS=/data/media node --test test/*.test.ts",
     "demo": "node test/demo.ts",
-    "check": "nuxt typecheck && tsc -p tsconfig.worker.json && node --test test/*.test.ts"
+    "check": "nuxt typecheck && tsc -p tsconfig.worker.json && npm test"
   },
   "dependencies": {
     "jose": "6.3.1",

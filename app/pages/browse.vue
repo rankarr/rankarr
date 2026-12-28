@@ -52,9 +52,9 @@ async function look(page = 1) {
 }
 watch(find, () => { clearTimeout(typing); far.value = undefined; trouble.value = ''; busy.value = wanted().length > 1; if (busy.value) typing = setTimeout(look, 450) }, { immediate: true })
 onUnmounted(() => clearTimeout(typing))
-// A favourite is one of ours at once, and moves up to them (owner, 2026-12-24).
+// A favourite is one of ours at once, and moves up to them.
 const others = computed(() => (far.value?.titles ?? []).map(t => all.value?.find(x => x.id === t.id) ?? t).filter(t => !t.known))
-// The same filters and order as for our own (owner, 2026-12-24); "By name" keeps Seerr's order, the best match first.
+// The same filters and order as for our own; "By name" keeps Seerr's order, the best match first.
 const fits = (t: Title) => t.kind === f.value.kind && (!f.value.part || t.part === f.value.part) && (SHOW[f.value.show] ?? SHOW.all!)[1](t)
 const shown = computed(() => { const l = others.value.filter(fits); return f.value.sort === 'name' ? l : l.sort((SORT[f.value.sort] ?? SORT.name!)[1]) })
 const otherKind = computed(() => others.value.filter(t => t.kind !== f.value.kind).length)
@@ -72,7 +72,7 @@ async function heart(t: Title) {
   try { await api('title', { title: t.id, do: on ? 'star' : 'unstar' }); say(on ? `${t.name} is a favourite` : `${t.name}: no longer a favourite`); refreshMe().catch(() => {}); loadLibrary().catch(() => {}) }
   catch (e) { put(!on); say((e as Error).message) } finally { adding.value = 0 }
 }
-// Watched elsewhere, for what isn't here (owner, 2026-12-27): a film at once, a series asks how much.
+// Watched elsewhere, for what isn't here: a film at once, a series asks how much.
 const how = ref<Title | null>(null)
 async function tick(t: Title) {
   if (t.kind === 'series') { how.value = t; return }
@@ -153,6 +153,7 @@ const mark = (t: Title) => [t.star && 'favourite', t.hate && 'hate watch', t.pla
       </section>
       <WatchedSheet v-if="how" :t="how" @close="how = null" />
     </template>
+    <AboutIt />
   </main>
 </template>
 
