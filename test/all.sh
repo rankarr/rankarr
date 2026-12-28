@@ -6,7 +6,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.."
 out=$(realpath "${1:?a folder for logs and screenshots}"); shift; [ $# -gt 0 ] || set -- browser.mjs browser-tv.mjs browser-upto.mjs browser-fit.mjs browser-first.mjs; pw=1.66.1
-node=$(sed -n 's/^FROM \(node:[^ ]*\) AS build$/\1/p' Dockerfile)   # the version Renovate keeps
+node=$(sed -n 's/^FROM .*\(node:[^ ]*\) AS build$/\1/p' Dockerfile)   # the version Renovate keeps
 rm -rf "$out.before"; [ ! -e "$out" ] || mv "$out" "$out.before"; mkdir -p "$out/npm"
 
 docker build --pull --progress plain -t rankarr:test . > "$out/build.log" 2>&1 || { tail -40 "$out/build.log"; echo "FAILED: the build (type checks and unit tests are in it)"; exit 1; }

@@ -25,11 +25,11 @@ It is a website that installs as an app on a phone, with notifications.
 
 ## Installing it
 
-1. Copy [`compose.example.yml`](compose.example.yml) to `compose.yml` and [`.env.example`](.env.example) to `.env`, next to this repository's files.
+1. In a new folder, save [`compose.example.yml`](compose.example.yml) as `compose.yml` and [`.env.example`](.env.example) as `.env`. Nothing else of this repository is needed.
 2. **Cloudflare:** make a tunnel, with a public hostname such as `rankarr.example.com` that goes to `http://rankarr:8080`. Make an Access application for the same hostname, with a policy that lists the email addresses of your people.
 3. **Keys:** in Jellyfin, Dashboard, API Keys, make one for Rankarr. Seerr's is under Settings, General.
 4. Fill in `.env`. Every setting is explained below.
-5. `docker compose up -d --build`. The tests are part of the build, so the first time takes a few minutes.
+5. `docker compose up -d`. The image is made for ordinary PCs and servers (amd64) and for ARM machines (arm64).
 6. Let your computer trust the admin page's certificate: `docker compose cp caddy:/data/caddy/pki/authorities/local/root.crt rankarr.crt`, then add that file to your browser's or computer's trusted authorities. Don't get used to clicking the warning away: it is what tells you when somebody else answers.
 7. Open the admin page (`https://` and your `ADMIN_HOST`), and add your people and groups. A person is a Jellyfin user name and the email address they sign in with.
 8. Want some things kept apart, such as anime, documentaries or what is for the children? Make categories for them, also on the admin page. Without any, everything is together.
@@ -50,11 +50,10 @@ It starts by **only reading**: `WRITE` is empty, and `docker compose logs rankar
 | `ADMIN`, `ADMIN_USERNAME`, `ADMIN_PASSWORD` | admin | `ADMIN=1` makes a container the admin page and nothing else; the login is for that page |
 | `JELLYFIN_URL`, `JELLYFIN_KEY` | worker | Default address: `http://jellyfin:8096` |
 | `SEERR_URL`, `SEERR_KEY` | worker | Default address: `http://seerr:5055/api/v1`; the `/api/v1` is needed |
-| `WRITE` | worker | What it may change, with commas. `stars`: favourites in Seerr's watchlists. `seen`: watched marks in Jellyfin. `requests`: "Get it now". `ahead`: requests ahead of time. `tv`: Play on TV. Empty: nothing |
+| `WRITE` | worker | What it may change, with commas. `stars`: favourites in Seerr's watchlists. `seen`: watched marks in Jellyfin. `requests`: "Get it now". `ahead`: requests ahead of time. `tv`: Play on TV; without it there is nothing about a TV on the pages. `languages`: the sound and subtitles that people choose in Settings, in their own Jellyfin account. Empty: nothing |
 | `TV_USER` | worker | The TV's own Jellyfin user. Default: `tv` |
 | `TV_APP` | worker | The Jellyfin app on the TV, as Jellyfin's dashboard calls it. Default: `Jellium Desktop`, the only one tried so far |
 | `TV_FULLSCREEN` | worker | `1`: when something starts, switch the app to full screen. It is a switch, so an app that is full screen already would leave it. Default: `1` for Jellium Desktop, `0` for any other |
-| `SUBTITLES` | worker | The language you read, in two letters. What is spoken in another gets its full subtitles in this one. `off`: leave them as Jellyfin has them. Default: `en` |
 | `HIDE_USERS` | worker | Jellyfin users the admin page shouldn't offer, such as an account only used for managing |
 | `MEDIA_DIRS` | worker | Sonarr's and Radarr's folders **as Jellyfin sees them**, such as `/data/movies,/data/tv`. What is elsewhere never gets on the list of what can go. Empty: all of it may |
 | `STOP_UNDER_TB`, `LOW_UNDER_TB` | worker, web | Under this much free, in TB, nothing is asked for ahead of time (default 2), and the owner is asked to clean up (default 3). `0.5` works, and `0` switches it off |
@@ -70,7 +69,7 @@ It starts by **only reading**: `WRITE` is empty, and `docker compose logs rankar
 
 - The container people reach from the internet has no keys of your other apps and calls no other app. It writes down what somebody wants; the worker, which nobody can reach, checks that and does it.
 - The admin page is a container of its own, for at home. Don't put it on the internet.
-- All three run without root, without capabilities and with a read-only disk.
+- All three run without root and without capabilities, and can't change their own program files. The only place they can write is `/data`, the volume with the database and the posters. Your films and series aren't mounted in any of them.
 - Everybody in the house sees everybody's favourites and votes. That is on purpose.
 
 Found a hole? [`SECURITY.md`](SECURITY.md).
@@ -82,7 +81,9 @@ Found a hole? [`SECURITY.md`](SECURITY.md).
 
 ## Updating and backing up
 
-`git pull`, then `docker compose up -d --build`. If its tests fail, the image isn't built and the old one keeps running.
+`docker compose pull`, then `docker compose up -d`. What changed is under [Releases](https://github.com/rankarr/rankarr/releases).
+
+A version is only published once all its tests have passed. Rather build it yourself? Clone this repository, put `build: .` in place of the `image:` line in `compose.yml`, and use `docker compose up -d --build`.
 
 Everything is in one folder, `/data`: a database, `rankarr.db`, and posters. Stop the containers before you copy it.
 

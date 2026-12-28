@@ -1,8 +1,7 @@
 # Rankarr with its own Cloudflare tunnel, and a small Caddy for the admin page at home. README, "Installing it".
 # Already have a tunnel or a reverse proxy? Leave those two out, and set TRUSTED_PROXY to the address yours has.
 x-rankarr: &rankarr
-  build: .
-  image: rankarr:local
+  image: ghcr.io/rankarr/rankarr:latest   # or a version of its own, such as :0.1.0
   restart: unless-stopped
   read_only: true
   cap_drop: [ALL]
