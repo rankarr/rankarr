@@ -60,7 +60,11 @@ function removeGroup(g: Group) {
 // Categories. What the rules would do is asked while they are being changed; nothing happens before Save.
 const none = (): Rules => ({ languages: [], countries: [], genres: [], keywords: [], without: [] })
 const category = ref({ name: '', rules: none() })
-const EXAMPLES: { name: string, rules: Partial<Rules> }[] = [{ name: 'Kids', rules: { genres: ['kids', 'family'] } }, { name: 'Documentaries', rules: { genres: ['documentary'] } }]
+const EXAMPLES: { name: string, rules: Partial<Rules> }[] = [
+  { name: 'Documentaries', rules: { genres: ['documentary'] } }, { name: 'K-drama', rules: { languages: ['ko'], genres: ['drama'] } },
+  { name: 'J-drama', rules: { languages: ['ja'], genres: ['drama'], without: ['animation'] } },
+]
+const examples = computed(() => EXAMPLES.filter(x => !d.value?.categories.some(c => c.name === x.name)))
 const some = (n: { film: number, series: number }) => `${n.film} ${n.film === 1 ? 'film' : 'films'} and ${n.series} series`
 const own = computed(() => d.value.categories.filter(c => c.id !== 'anime' && c.id !== 'other')); const rest = computed(() => d.value.categories.find(c => c.id === 'other')); const isAnime = computed(() => d.value.categories.find(c => c.id === 'anime'))
 const saveCategory = (c: Category) => run(async () => show(await call<All>('save', { do: 'category', id: c.id, name: c.name, rules: c.rules }), `c ${c.id}`), `${c.name} saved`)
@@ -168,7 +172,7 @@ const flip = <T,>(l: T[], x: T) => l.includes(x) ? l.splice(l.indexOf(x), 1) : l
         <p class="muted small">Everything that fits in none of the others.</p></div>
       <div class="panel cat new-cat" data-category="new">
         <div class="head"><input v-model="category.name" maxlength="30" placeholder="New category" aria-label="New category name"><button :disabled="busy || !category.name.trim()" @click="addCategory">Add</button>
-          <span class="muted small">Or start from</span><button v-for="x in EXAMPLES.filter(x => !d.categories.some(c => c.name === x.name))" :key="x.name" class="plain" :disabled="busy" @click="category = { name: x.name, rules: { ...none(), ...x.rules } }">{{ x.name }}</button></div>
+          <span v-if="examples.length" class="muted small">Or start from</span><button v-for="x in examples" :key="x.name" class="plain" :disabled="busy" @click="category = { name: x.name, rules: { ...none(), ...x.rules } }">{{ x.name }}</button></div>
         <CategoryRules v-model="category.rules" :genres="d.genres" :look="r => tryOut(null, r)" />
       </div>
     </section>
