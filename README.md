@@ -1,0 +1,85 @@
+# Rankarr
+
+Swipe on films, series and anime, rank your favourites, and settle what to watch together. Works with [Jellyfin](https://jellyfin.org) and [Seerr](https://github.com/seerr-team/seerr).
+
+- **Swipe** through what is on your server, what the others want to see, and every new anime season.
+- **Pick** the best of three, a few times. Rankarr works out your own top 5 from that, and keeps it right when you add something.
+- **Vote** with each group you watch with: everybody puts their five forward, the best meet in a final, and the winner is next.
+- **Get it now**, or ahead of time: what is wanted is asked for in Seerr.
+- **Play on TV** from a phone. It goes on where that group was, and marks the episode as watched for everybody who was there.
+- **Hate watches** have a page of their own.
+
+Rankarr doesn't download anything itself: it asks Seerr. It can't delete anything from your server either.
+
+It is a website that installs as an app on a phone, with notifications.
+
+> **How finished is it?** One household uses it every week. It is new to everybody else, so expect rough edges, and please say what you run into.
+> It was made with a lot of help from an AI (Claude), tested by people.
+
+## What you need
+
+- Docker with Compose.
+- Jellyfin (built against 12.4), and Seerr signed in to it, so that each person has the same user in both.
+- A domain on Cloudflare, with a [tunnel](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/) and [Access](https://developers.cloudflare.com/cloudflare-one/policies/access/). **For now this is the only way to sign in**, at home too: Rankarr has no passwords for people, and trusts nothing but Cloudflare's signed answer about who somebody is.
+- For Play on TV: a TV or computer with a Jellyfin app that can be controlled from outside, signed in as a Jellyfin user of its own. Skip intro also needs Jellyfin's Intro Skipper plugin.
+
+## Installing it
+
+1. Copy [`compose.example.yml`](compose.example.yml) to `compose.yml` and [`.env.example`](.env.example) to `.env`, next to this repository's files.
+2. **Cloudflare:** make a tunnel, with a public hostname such as `rankarr.example.com` that goes to `http://rankarr:8080`. Make an Access application for the same hostname, with a policy that lists the email addresses of your people.
+3. **Keys:** in Jellyfin, Dashboard, API Keys, make one for Rankarr. Seerr's is under Settings, General.
+4. Fill in `.env`. Every setting is explained below.
+5. `docker compose up -d --build`. The tests are part of the build, so the first time takes a few minutes.
+6. Open the admin page (`https://` and your `ADMIN_HOST`), and add your people and groups. A person is a Jellyfin user name and the email address they sign in with.
+7. Open Rankarr's own address, sign in, and swipe.
+
+It starts by **only reading**: `WRITE` is empty, and `docker compose logs rankarr-worker` says what it would have changed. Happy with that? Switch things on one at a time.
+
+## Settings
+
+| Setting | For | What it is |
+| --- | --- | --- |
+| `OWNER` | all | Your Jellyfin user name. Needed for the first start only: you are the first person, and the owner of the house |
+| `OWNER_EMAIL` | all | The address you sign in with, so that you can get in |
+| `PUBLIC_ORIGIN` | all | The address people type, such as `https://rankarr.example.com`. The admin page has its own |
+| `TRUSTED_PROXY` | web, admin | The address of `cloudflared`, and for the admin page of its reverse proxy. Several with commas. Everything else is refused |
+| `ACCESS_ISSUER` | web | `https://<your team>.cloudflareaccess.com` |
+| `ACCESS_AUD` | web | The Access application's "Application Audience (AUD) Tag" |
+| `ADMIN`, `ADMIN_USERNAME`, `ADMIN_PASSWORD` | admin | `ADMIN=1` makes a container the admin page and nothing else; the login is for that page |
+| `JELLYFIN_URL`, `JELLYFIN_KEY` | worker | Default address: `http://jellyfin:8096` |
+| `SEERR_URL`, `SEERR_KEY` | worker | Default address: `http://seerr:5055/api/v1`; the `/api/v1` is needed |
+| `WRITE` | worker | What it may change, with commas. `stars`: favourites in Seerr's watchlists. `seen`: watched marks in Jellyfin. `requests`: "Get it now". `ahead`: requests ahead of time. `tv`: Play on TV. Empty: nothing |
+| `TV_USER` | worker | The TV's own Jellyfin user. Default: `tv` |
+| `HIDE_USERS` | worker | Jellyfin users the admin page shouldn't offer, such as an account only used for managing |
+| `MEDIA_DIRS` | worker | Sonarr's and Radarr's folders **as Jellyfin sees them**, such as `/data/movies,/data/tv`. What is elsewhere never gets on the list of what can go. Empty: all of it may |
+| `STOP_UNDER_TB`, `LOW_UNDER_TB` | worker, web | Under this much free nothing is asked for ahead of time (default 2), and the owner is asked to clean up (default 3) |
+| `TZ` | all | Your time zone: notifications come between 09:00 and 22:00 |
+| `APP_NAME` | all | Call it something else at home |
+| `SOURCE_URL` | web | Where the source is of the version you run. Change it if you changed Rankarr |
+
+## Safety
+
+- The container people reach from the internet has no keys of your other apps and calls no other app. It writes down what somebody wants; the worker, which nobody can reach, checks that and does it.
+- The admin page is a container of its own, for at home. Don't put it on the internet.
+- All three run without root, without capabilities and with a read-only disk.
+- Everybody in the house sees everybody's favourites and votes. That is on purpose.
+
+Found a hole? [`SECURITY.md`](SECURITY.md).
+
+## More
+
+- [How it works](docs/how-it-works.md): the ranking, the votes, the TV, and why something isn't in a vote.
+- [Contributing](CONTRIBUTING.md): trying it with a made-up house, and running the tests.
+
+## Updating and backing up
+
+`git pull`, then `docker compose up -d --build`. If its tests fail, the image isn't built and the old one keeps running.
+
+Everything is in one folder, `/data`: a database, `rankarr.db`, and posters. Stop the containers before you copy it.
+
+## Licence and thanks
+
+[AGPL-3.0](LICENSE). You may use, change and share it. If you let other people use a changed version, also over a network, they have to be able to get your source.
+
+Posters and details come from TMDB, partly through Seerr. This product uses the TMDB API but is not endorsed or certified by TMDB. What is in an anime season comes from [AniList](https://anilist.co), matched with [Fribb's anime-lists](https://github.com/Fribb/anime-lists).
+Rankarr isn't part of Jellyfin, Seerr, Sonarr or Radarr.

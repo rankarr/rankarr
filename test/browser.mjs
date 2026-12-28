@@ -6,7 +6,7 @@ import assert from 'node:assert/strict'
 import { chromium, devices } from 'playwright'
 const [base, shots, adminAt] = process.argv.slice(2)
 const browser = await chromium.launch({ channel: 'chromium' })   // the full one: the cut-down default refuses notifications
-const pushAt = process.env.PUSH_AT ?? 'http://172.31.99.2:8092'   // as the worker sees it (PUSH_DEMO in demo-up.sh)
+const pushAt = process.env.PUSH_AT ?? 'http://172.31.199.2:8092'   // as the worker sees it (PUSH_DEMO in demo-up.sh)
 const phone = await (await fetch(`${pushAt}/phone`)).json()
 const reached = async who => (await (await fetch(`${pushAt}/sent`)).json()).filter(s => s.to === who).map(s => s.message)
 const problems = []

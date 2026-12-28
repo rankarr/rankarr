@@ -1,0 +1,105 @@
+# Rankarr with its own Cloudflare tunnel, and a small Caddy for the admin page at home. README, "Installing it".
+# Already have a tunnel or a reverse proxy? Leave those two out, and set TRUSTED_PROXY to the address yours has.
+x-rankarr: &rankarr
+  build: .
+  image: rankarr:local
+  restart: unless-stopped
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  volumes: ["data:/data"]   # one database for all three: on a local disk, not a network share
+
+services:
+  # What people open. Holds no keys.
+  rankarr:
+    <<: *rankarr
+    environment:
+      TZ: ${TZ}
+      OWNER: ${OWNER}
+      OWNER_EMAIL: ${OWNER_EMAIL}
+      PUBLIC_ORIGIN: https://${PUBLIC_HOST}
+      TRUSTED_PROXY: 172.29.80.2   # cloudflared, below
+      ACCESS_ISSUER: ${ACCESS_ISSUER}
+      ACCESS_AUD: ${ACCESS_AUD}
+    networks: [rankarr]
+    healthcheck: &health
+      test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1:8080/health"]
+      interval: 60s
+      start_period: 30s
+
+  # Talks to Jellyfin and Seerr. Nobody can reach it.
+  rankarr-worker:
+    <<: *rankarr
+    command: ["node", "worker/index.ts"]
+    environment:
+      TZ: ${TZ}
+      OWNER: ${OWNER}
+      OWNER_EMAIL: ${OWNER_EMAIL}
+      PUBLIC_ORIGIN: https://${PUBLIC_HOST}
+      JELLYFIN_URL: ${JELLYFIN_URL}
+      JELLYFIN_KEY: ${JELLYFIN_KEY}
+      SEERR_URL: ${SEERR_URL}
+      SEERR_KEY: ${SEERR_KEY}
+      WRITE: ${WRITE}
+      MEDIA_DIRS: ${MEDIA_DIRS}
+    networks: [rankarr]
+    healthcheck: *health
+
+  # The admin page: people, their email addresses, groups. For at home, never through the tunnel.
+  rankarr-admin:
+    <<: *rankarr
+    environment:
+      TZ: ${TZ}
+      OWNER: ${OWNER}
+      OWNER_EMAIL: ${OWNER_EMAIL}
+      ADMIN: "1"
+      ADMIN_USERNAME: ${ADMIN_USERNAME}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD}
+      PUBLIC_ORIGIN: https://${ADMIN_HOST}
+      TRUSTED_PROXY: 172.29.80.3   # caddy, below
+    networks: [rankarr]
+    healthcheck: *health
+
+  cloudflared:
+    image: cloudflare/cloudflared:2026.12.2
+    restart: unless-stopped
+    command: ["tunnel", "--no-autoupdate", "run"]
+    environment:
+      TUNNEL_TOKEN: ${TUNNEL_TOKEN}
+    networks:
+      rankarr:
+        ipv4_address: 172.29.80.2
+
+  # https for the admin page, with a certificate of its own: your browser warns about it once. ADMIN_HOST has to lead to this machine.
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports: ["443:443"]
+    environment:
+      ADMIN_HOST: ${ADMIN_HOST}
+    configs:
+      - source: caddyfile
+        target: /etc/caddy/Caddyfile
+    volumes: ["caddy:/data"]
+    networks:
+      rankarr:
+        ipv4_address: 172.29.80.3
+
+configs:
+  caddyfile:
+    content: |
+      https://{$$ADMIN_HOST} {
+        tls internal
+        reverse_proxy rankarr-admin:8080
+      }
+
+volumes:
+  data:
+  caddy:
+
+networks:
+  rankarr:
+    ipam:
+      config:
+        - subnet: 172.29.80.0/24
+          ip_range: 172.29.80.128/25   # the others get an address from here, so the two above stay free

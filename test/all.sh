@@ -26,7 +26,7 @@ story() { # test file, DEMO ("", 2, 3...)
     { for _ in $(seq 60); do docker logs "$u-work" 2>&1 | grep -q "read:" && break; sleep 0.5; done; true; } &&
     # The other stories start with everybody's email there; browser.mjs fills them in itself, on the admin page.
     { [ "$1" = browser.mjs ] || [ -n "$empty" ] || docker exec "$u-adm" node -e "import('/app/lib/db.ts').then(({ open, run }) => run(open('/data'), \"UPDATE people SET email = id || '@example.com' WHERE email IS NULL\"))"; } &&
-    docker run --rm --ipc host --user "$(id -u):$(id -g)" -e HOME=/tmp -e "PUSH_AT=http://172.31.$((100 - ${2:-1})).2:8092" --network "container:$u-demo" \
+    docker run --rm --ipc host --user "$(id -u):$(id -g)" -e HOME=/tmp -e "PUSH_AT=http://172.31.$((200 - ${2:-1})).2:8092" --network "container:$u-demo" \
       -v "$out/npm/node_modules":/t/node_modules:ro -v "$PWD/test/$1":/t/$1:ro -v "$out/$name":/shots -w /t \
       "mcr.microsoft.com/playwright:v$pw-noble" node "$1" http://localhost:8090 /shots http://localhost:8093
   } > "$out/$name.log" 2>&1

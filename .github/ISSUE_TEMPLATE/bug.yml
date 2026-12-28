@@ -1,0 +1,39 @@
+name: Something is wrong
+description: Rankarr does something it shouldn't, or doesn't do what it should
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: A security problem? Please don't report it here, but with "Report a vulnerability" on the Security tab.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: how
+    attributes:
+      label: How can somebody else see it happen?
+      placeholder: |
+        1. Open Vote
+        2. ...
+    validations:
+      required: true
+  - type: input
+    id: versions
+    attributes:
+      label: Versions
+      description: Rankarr's commit, Jellyfin and Seerr
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: Phone or computer, and browser
+  - type: textarea
+    id: log
+    attributes:
+      label: What the log says
+      description: "`docker compose logs --tail 50 rankarr rankarr-worker`. Look through it first: take out names, addresses and email addresses."
+      render: text

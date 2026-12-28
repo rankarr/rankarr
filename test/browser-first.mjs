@@ -10,7 +10,7 @@ const api = (p, path) => p.evaluate(async path => { const r = await fetch(`/api/
 
 // The owner is in, with a list of their own; nobody else is.
 const casey = await phone('casey'); await casey.goto(`${base}/as/casey`); await casey.locator('main').first().waitFor(); await casey.waitForTimeout(500); await shot(casey, 'first-vote')
-const me = (await api(casey, 'me')).body; assert.equal(me.boss, 'casey'); assert.deepEqual(me.mains, ['casey'])
+const me = (await api(casey, 'me')).body; assert.equal(me.boss, 'Casey'); assert.deepEqual(me.mains.map(p => p.id), ['casey'])
 for (const page of ['swipe', 'pick', 'browse']) { await casey.goto(`${base}/${page}`); await casey.locator('main').first().waitFor(); await casey.waitForTimeout(500); await shot(casey, `first-${page}`) }
 await casey.getByText('not endorsed or certified by TMDB').scrollIntoViewIfNeeded(); assert.ok(await casey.getByAltText(/TMDB/).evaluate(i => i.complete && i.naturalWidth > 0)); await shot(casey, 'first-about')
 const connie = await phone('connie'); await connie.goto(`${base}/as/connie`); assert.equal((await api(connie, 'me')).status, 403)
@@ -27,7 +27,7 @@ await row.getByRole('button', { name: 'Add', exact: true }).click(); await adm.l
 
 // Both have it now, and there is something to swipe.
 await connie.goto(`${base}/as/connie`); await connie.locator('main').first().waitFor(); assert.equal((await api(connie, 'me')).status, 200); await connie.waitForTimeout(500); await shot(connie, 'first-connie')
-await connie.goto(`${base}/swipe`); await connie.getByRole('button', { name: /^Favourite/ }).click(); await connie.getByText(/^Added: /).waitFor(); await shot(connie, 'first-swiped')
-await casey.goto(`${base}/`); await casey.getByRole('button', { name: /Us/ }).first().click(); await casey.waitForTimeout(500); await shot(casey, 'first-group')
+await connie.goto(`${base}/swipe`); await connie.getByRole('button', { name: 'Add', exact: true }).click(); await connie.getByText(/^Added: /).waitFor(); await shot(connie, 'first-swiped')
+await casey.goto(`${base}/`); await casey.getByRole('tab', { name: 'Us', exact: true }).click(); await casey.waitForTimeout(500); await shot(casey, 'first-group')
 
 await browser.close(); assert.deepEqual(problems, []); console.log('a first start: fine')

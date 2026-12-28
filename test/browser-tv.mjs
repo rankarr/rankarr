@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict'
 import { chromium, devices } from 'playwright'
 const [base, shots, adminAt] = process.argv.slice(2)
-const pushAt = process.env.PUSH_AT ?? 'http://172.31.99.2:8092'; const browser = await chromium.launch({ channel: 'chromium' }); const problems = []
+const pushAt = process.env.PUSH_AT ?? 'http://172.31.199.2:8092'; const browser = await chromium.launch({ channel: 'chromium' }); const problems = []
 async function as(who) {
   const p = await (await browser.newContext({ ...devices['Pixel 7'], permissions: ['notifications'] })).newPage(); p.setDefaultTimeout(15_000)
   p.on('pageerror', e => problems.push(`${who}: ${e.message}`)); p.on('console', m => { if (m.type() === 'error' && !/40[39]/.test(m.text())) problems.push(`${who}: ${m.text()}`) }); p.on('dialog', d => d.accept())

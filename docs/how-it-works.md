@@ -1,0 +1,129 @@
+# How Rankarr works
+
+What it does and why, for who wants to know, or wants to change it. The code points here by the name of a section.
+
+## Decisions
+
+**People and lists**
+
+- A person is a Jellyfin user with an email address. Seerr knows the same user, so a favourite here is a title on that person's watchlist there.
+- A **group** is the people who watch together. It has an owner, who decides for the group: what is on, what is locked in, what is skipped. That can be undone for 30 days.
+- Somebody can also have a list of their own, for watching alone: no vote, just their best five and "Watch this".
+- Everybody sees everybody's favourites and votes.
+- Everything comes in three types: **anime, Asian and English**. "English" is all the rest. A group chooses which types it watches, and has a queue for each. Seerr's language and keywords say which is which; "Wrong type?" in a title's window puts it right for everybody.
+
+**Films**
+
+- The group's top 5 comes from everybody's own order. Each person says yes or no, on their own phone. The group's owner sees the result and chooses; a skipped film stays away for three days.
+- The third time you say no to your own favourite, it drops below your top 5, and Pick asks whether you still want to see it.
+
+**Series**
+
+- A queue of three: what is on now, and two after it. When one ends, the rest move up. While a place is free there is a **round** for it:
+  1. **Your five.** Your favourites come up one at a time, best first. You put forward up to five.
+  2. **The final** begins when everybody has handed in, or when the group's owner says so. In it are everybody's number one and the strongest of the rest: four more titles than there are people. Everybody puts them in order. Every title then meets every other one, and what wins the most meetings wins. So what everybody has second can beat three different firsts.
+- One final fills one place. The owner locks a title in, or skips to the next.
+- Two groups are never on the same series at the same time: the TV keeps one place in it.
+- What everybody in the group has seen leaves the vote. What only you have seen counts as your recommendation, unless you rated it 4 or less.
+
+**Not in a vote yet**
+
+- **An anime that is still airing** waits for its last episode. It can be a favourite and be ranked. AniList says when it is over, or else Seerr.
+- **An anime that stopped halfway**, with a date for more, asks "Watch now", "Wait for the rest" or "Not for me".
+- **A new season** of something you had seen all of asks "Carry on", "Not now" or "Done with it".
+- Vote says what is left out and why, under each type.
+
+**Saying no, from mild to final**
+
+| Button | What it does |
+| --- | --- |
+| Skip | Nothing. It goes to the back of the deck |
+| Not now, on Vote | You don't put it forward in that group for 1 month, then 3, 6 and 12 |
+| Not now, in Pick or Swipe | The same, in every group |
+| Not for this group | You don't put it forward there again. Your other groups notice nothing |
+| Done with it | For something you have seen: it doesn't come up for you again |
+
+None of these keeps a title from the others: they can still put it forward.
+
+**Hate watch:** so bad you want to see it. It isn't a favourite, isn't ranked and has a vote of its own, on a red page behind the devil.
+
+**Seen part of it:** say which episode was the last one you saw, wherever that was. The group begins after what everybody in it has seen.
+
+## Ranking
+
+Nobody's order is stored. It is worked out from their picks every time.
+
+- A pick shows three titles and saves two facts: the chosen one beats each of the others, for that person.
+- A title is unbeaten if nothing beats it, directly or through others. When one unbeaten title is left, that is number 1. Take it out, and number 2 is found the same way. Only unbeaten titles are ever shown.
+- It stops when your top 5 is settled; "Rank the next 5" goes on.
+- A new favourite starts in the middle of a settled top 5, so it takes two or three picks to place.
+- "Can't decide" puts that question off for a day.
+
+How many picks that takes, simulated with somebody whose taste is steady:
+
+| Favourites | To number 1 | To the top 5 | To rank all |
+| --- | --- | --- | --- |
+| 20 | 10 | 20 | 45 |
+| 40 | 20 | 33 | 114 |
+| 80 | 40 | 55 | 279 |
+
+**More than 20 favourites of a type?** Then 20 are ranked, the shortlist, and the rest waits in the backlog. Once a week the lowest three change places with the first three of the backlog, but never the top 5.
+
+**A group's order** is the average of everybody's scores: from 1 for their top title down to 0, and 0.5 for a favourite they haven't placed yet. What nobody has seen goes before what somebody has.
+
+## Notifications
+
+Web push, encrypted for each browser. On an iPhone they only work in the app on the home screen.
+
+- A new round, and its final, ten minutes after it begins, to those it waits for.
+- A favourite has finished airing, or a new season asks for an answer.
+- New anime in a season you have swiped in, at most every three days.
+- At most once a week: what is waiting to be ranked.
+- "Skip the intro?", to the group's owner while something plays. This is the only one that comes at any hour. The others come between 09:00 and 22:00, in the time zone of `TZ`, once each.
+
+Only the push services of Google, Mozilla, Apple and Microsoft are ever called, whatever address a browser sends.
+
+## Who is watching
+
+The TV is signed in to Jellyfin as a user of its own, `TV_USER`. Rankarr knows which list pressed Play, and marks for its people.
+
+- **Play on TV** goes on in a half-watched episode, a little before where it was, or plays the next one. It refuses when the TV isn't there or plays something else. A press that couldn't be done within 20 seconds is dropped, so nothing starts by itself later.
+- Watched to the end, an episode is marked for everybody in the group on their own Jellyfin user. Was somebody not there? Untick them under "Watching", also afterwards.
+- Everybody in the group can pause, resume and stop. Only the group's owner gets "Skip intro".
+- **Sound and subtitles:** the original language, and full English subtitles when that isn't English, not the track with only signs and songs.
+- **Started with the TV's own remote?** Then it marks nobody, and asks the owner who watched.
+
+## Requests
+
+Rankarr asks Seerr, and Seerr decides.
+
+- **Get it now** is a request in the name of whoever presses it, with their rights in Seerr: at most 20 a day each, and for a series the first season.
+- **Ahead of time** (`ahead` in `WRITE`), at 03:45, at most four titles a night: for each person who watches alone too and may request in Seerr, their five best films and the first season of their five best series. Only places that their own picks have settled count.
+- A series that a group has voted in is asked for whole, and a film chosen for tonight too, at once.
+- Requests ahead of time are made as the user Seerr's key belongs to. What was declined in Seerr isn't asked for again.
+- Nothing is asked for ahead of time with less than `STOP_UNDER_TB` free.
+
+## Done with it
+
+What could go from the disk. **Rankarr only makes the list; it can't remove a file.**
+
+- On the admin page you tick who "has to be done with it", the main users. A title is on the list when each of them is, nobody else still wants to see it, and it isn't in a queue, a final, on the TV or still airing.
+- Has one of them never seen it? Then Pick asks that person: "I want to watch it", "Not for me, it can go" or "Keep it here".
+- Anybody can press "Keep it here", for as long as they like.
+- The owner of the house picks from the list on the page Clean up. That is written down and nothing more: removing it is up to you.
+- Titles outside `MEDIA_DIRS` are never on it.
+
+## How it is built
+
+- Vue and Nuxt for the pages and the web server, Node.js for the worker, TypeScript, and SQLite through Node's own module.
+- One image, three containers: the web app, the admin page and the worker. They share one database file.
+- **The web app calls no other app.** It writes down a task, and the worker does it within seconds, after checking it against limits of its own. The reason: a Seerr or Jellyfin key is an administrator's, and the web app is what the internet can reach.
+- The worker reads Jellyfin and Seerr every 15 minutes (`SYNC_SECONDS`), and looks for new favourites every 15 seconds (`STARS_SECONDS`) while somebody has Rankarr open.
+
+| Folder | What |
+| --- | --- |
+| `lib/` | The rules: `rank.ts` the ranking, `lists.ts` votes and queues, `tv.ts` the TV, `ahead.ts` requests, `going.ts` what can go, `people.ts` people and groups, `db.ts` the tables |
+| `worker/` | Everything that talks to Jellyfin, Seerr and AniList, and the notifications |
+| `server/` | The web server: `utils/ctx.ts` signs people in, `utils/admin.ts` is for the admin page |
+| `app/` | The pages |
+| `test/` | Unit tests, and the made-up house with its browser tests |

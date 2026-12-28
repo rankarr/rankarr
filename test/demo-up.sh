@@ -1,12 +1,12 @@
 #!/bin/bash
 # Starts Rankarr with a made-up house: http://localhost:8190 (CONTRIBUTING.md "Trying it out").
 # test/demo-up.sh DATADIR   (an empty folder; stop with: docker rm -f rankarr-demo rankarr-web rankarr-work rankarr-adm)
-# DEMO=2 (3, ...) starts another beside it: containers rankarr2-*, network 172.31.98.0/24 (97, ...), no ports on the machine.
+# DEMO=2 (3, ...) starts another beside it: containers rankarr2-*, network 172.31.198.0/24 (197, ...), no ports on the machine.
 # The admin page: http://localhost:8193, demo-admin / demo
 set -euo pipefail
 cd "$(dirname "$0")/.."
 data=${1:?an empty folder for the database}
-u=rankarr${DEMO:-}; net=172.31.$((100 - ${DEMO:-1}))
+u=rankarr${DEMO:-}; net=172.31.$((200 - ${DEMO:-1}))
 ports=(-p 127.0.0.1:8190:8090 -p 127.0.0.1:8193:8093); [ -z "${DEMO:-}" ] || ports=()
 docker build -q --target build -t rankarr:demo . >/dev/null   # the pretend house runs in the build stage, which has the npm packages
 [ -n "${EMPTY:-}" ] || docker run --rm --network none --user 1000:1000 -v "$data":/data rankarr:demo node test/seed.ts /data   # EMPTY=1: as a new installation begins

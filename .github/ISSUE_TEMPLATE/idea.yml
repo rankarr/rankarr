@@ -1,0 +1,15 @@
+name: An idea
+description: Something Rankarr could do, or do better
+labels: [enhancement]
+body:
+  - type: textarea
+    id: why
+    attributes:
+      label: What are you trying to do?
+      description: What happens in your house, and where Rankarr doesn't help yet
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: Your idea
