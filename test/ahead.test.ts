@@ -11,6 +11,8 @@ import { askDecided, askNightly, favourites, follow } from '../worker/ahead.ts'
 import { jellyfin, seerr } from '../worker/apps.ts'
 import { sync } from '../worker/sync.ts'
 import { doTasks } from '../worker/tasks.ts'
+import { savePerson } from '../lib/people.ts'
+import { A_DAY } from '../worker/apps.ts'
 import { fakes, type Made } from './fakes.ts'
 
 const DAY = 86_400_000; const day = (n: number) => new Date(Date.now() + n * DAY).toISOString().slice(0, 10)
@@ -116,4 +118,12 @@ test('a film chosen for tonight, and a series somebody started alone', async (t)
 test('a season Seerr could not pass on: retried a day later, with the seasons it was for', async (t) => {
   const w = await world(t, [anime('S', 21)]); w.star('casey', 21); await w.read(); await w.night(); const r = w.f.requests[0]!; r.status = 4; w.f.media.set(21, { status: 3, seasons: { 1: 3 } })
   await w.night(); assert.equal(r.status, 4); await w.night(true, Date.now() + DAY); assert.equal(r.status, undefined); assert.equal(w.f.requests.length, 1); assert.deepEqual(L.card(w.db, w.id(21)).coming, { state: 'searching', seasons: [1] })
+})
+test('a list of your own is no way past Seerr: who may not request there gets nothing by starting something, and a day has an end', async (t) => {
+  const w = await world(t, [film('A', 11), anime('S', 21), anime('T', 22)]); w.star('jude', 11); w.star('connie', 21, 22); await w.read()
+  savePerson(w.db, { id: 'alice', name: 'Alice', solo: true }); L.setCurrent(w.db, 'alice', 'alice', w.id(21)); L.choose(w.db, 'alice', 'alice', w.id(11))
+  run(w.db, "INSERT INTO queue (list, style, slot, title, at) VALUES ('made-up', 'anime', 0, ?, 1)", w.id(22))
+  await w.decided(); assert.deepEqual(w.asked(), []); assert.equal(w.log.filter(l => /does not let (alice|nobody) request/.test(l)).length, 3)
+  for (let i = 0; i < A_DAY; i++) await w.sr.request(null, 'film', 11, [])
+  await assert.rejects(w.sr.request(null, 'film', 11, []), /enough/)
 })

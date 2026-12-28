@@ -1,4 +1,5 @@
-// Runs before everything, pages and files included. Only /health is open (Docker's health check).
+// Runs before every page and every answer. Open to anybody are /health (Docker's health check) and the app's own files (scripts, icons), which
+// Nitro sends before this: they are the same for everybody and in the public source.
 import type { H3Event } from 'h3'
 import { APP } from '../../lib/name.ts'
 import { escaped } from '../plugins/name'
@@ -11,6 +12,7 @@ export default defineEventHandler(async (event) => {
     'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'same-origin',
   })
   if (event.path === '/health') return
+  if (Number(getHeader(event, 'content-length') ?? 0) > 100_000) throw createError({ statusCode: 413, statusMessage: 'Too large' })   // the longest real one is a few hundred bytes
   if (ADMIN) return admin(event)
   if (/^\/(api\/)?admin/.test(event.path)) throw createError({ statusCode: 404, statusMessage: 'Not found' })
   try { event.context.who = await signedIn(event) }

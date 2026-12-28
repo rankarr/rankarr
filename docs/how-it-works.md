@@ -99,8 +99,8 @@ Rankarr asks Seerr, and Seerr decides.
 
 - **Get it now** is a request in the name of whoever presses it, with their rights in Seerr: at most 20 a day each, and for a series the first season.
 - **Ahead of time** (`ahead` in `WRITE`), at 03:45, at most four titles a night: for each person who watches alone too and may request in Seerr, their five best films and the first season of their five best series. Only places that their own picks have settled count.
-- A series that a group has voted in is asked for whole, and a film chosen for tonight too, at once.
-- Requests ahead of time are made as the user Seerr's key belongs to. What was declined in Seerr isn't asked for again.
+- A series that a group has voted in is asked for whole, and a film chosen for tonight too, at once. That needs a group whose owner may request in Seerr; for somebody who watches alone, they have to be allowed to themselves.
+- Requests ahead of time are made as the user Seerr's key belongs to. What was declined in Seerr isn't asked for again. Whatever happens, no more than 60 requests a day.
 - Nothing is asked for ahead of time with less than `STOP_UNDER_TB` free.
 
 ## Done with it

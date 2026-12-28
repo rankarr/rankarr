@@ -42,7 +42,7 @@ const see = async (p, section, kind) => {
   const sorts = p.getByRole('tablist', { name: 'Films or series' }); const type = !['Films', 'Rewatch'].includes(section) ? section : kind
   await sorts.getByRole('tab', { name: type === section ? 'Series' : section }).click(); if (type) await p.getByRole('tablist', { name: 'Which kind' }).getByRole('tab', { name: type }).click()
 }
-const step = async (n, f) => { const t = Date.now(); try { await f() } catch (e) { console.log('FAILED', n, e.message.slice(0, 400)); throw e }; console.log('ok  ', n, `(${((Date.now() - t) / 1000).toFixed(1)} s)`) }
+const step = async (n, f) => { const t = Date.now(); try { await f() } catch (e) { console.log('FAILED', n, e.message.slice(0, 400)); let i = 0; for (const c of browser.contexts()) for (const p of c.pages()) await p.screenshot({ path: `${shots}/failed-${++i}.png` }).catch(() => {}); throw e }; console.log('ok  ', n, `(${((Date.now() - t) / 1000).toFixed(1)} s)`) }
 
 const casey = await as('casey')
 await step('an unknown email is told so', async () => { const p = await as('connie'); await p.getByText('does not know this email address').waitFor() })

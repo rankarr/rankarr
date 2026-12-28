@@ -10,14 +10,15 @@ export const ADMIN = process.env.ADMIN === '1'
 const COOKIE = 'rankarr-admin'; const HOURS = 12
 const sessions = new Map<string, number>()   // in memory: a restart signs everybody out
 const same = (a: string, b: string) => timingSafeEqual(createHash('sha256').update(a).digest(), createHash('sha256').update(b).digest())
-let wrong: number[] = []
+let tries: { from: string, at: number }[] = []   // wrong ones, for each computer apart: else anybody at home could keep the owner out
 export function signIn(event: H3Event, name: unknown, password: unknown) {
-  const now = Date.now(); wrong = wrong.filter(t => now - t < 5 * 60_000)
+  const now = Date.now(); tries = tries.filter(t => now - t.at < 5 * 60_000).slice(-1000)
+  const from = (getHeader(event, 'x-forwarded-for') ?? '').split(',').at(-1)!.trim()   // as the reverse proxy saw it
   if (!NAME || !PASSWORD) throw new Refused('No login is set for this page.', 503)
-  if (wrong.length >= 5) throw new Refused('Too many wrong tries. Wait five minutes.', 429)
+  if (tries.filter(t => t.from === from).length >= 5) throw new Refused('Too many wrong tries. Wait five minutes.', 429)
   const ok = [same(String(name ?? ''), NAME), same(String(password ?? ''), PASSWORD)].every(Boolean)
-  if (!ok) { wrong.push(now); console.log('admin: wrong sign-in'); throw new Refused('Wrong user name or password.', 401) }
-  wrong = []; const id = randomBytes(32).toString('base64url'); sessions.set(id, now + HOURS * 3_600_000)
+  if (!ok) { tries.push({ from, at: now }); console.log('admin: wrong sign-in'); throw new Refused('Wrong user name or password.', 401) }
+  tries = tries.filter(t => t.from !== from); const id = randomBytes(32).toString('base64url'); sessions.set(id, now + HOURS * 3_600_000)
   setCookie(event, COOKIE, id, { httpOnly: true, secure: true, sameSite: 'strict', path: '/', maxAge: HOURS * 3600 })
 }
 export function signOut(event: H3Event) { sessions.delete(getCookie(event, COOKIE) ?? ''); deleteCookie(event, COOKIE, { path: '/', secure: true }) }

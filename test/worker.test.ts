@@ -3,6 +3,8 @@ import assert from 'node:assert/strict'
 import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { createServer } from 'node:http'
+import type { AddressInfo } from 'node:net'
 import { all, one, run, type Season } from '../lib/db.ts'
 import { open } from './house.ts'
 import * as L from '../lib/lists.ts'
@@ -244,4 +246,21 @@ test('get it now: as that person, the first season, once; who may not is told, a
   for (let i = 0; i < 20; i++) run(db, "INSERT INTO tasks (kind, person, title, state, at, finished) VALUES ('request', 'casey', 1, 'done', ?, ?)", Date.now(), Date.now())
   f.setMay(['casey']); L.getIt(db, 'casey', id(30)); await work(); assert.match(at(30)!.why!, /20 today/); assert.equal(f.requests.length, 1); run(db, 'DELETE FROM tasks WHERE title = 1')
   L.getIt(db, 'casey', id(30)); await work('stars'); assert.equal(at(30)!.state, 'dry'); assert.equal(f.requests.length, 1)
+})
+test('an id from the database never leads a call with a key somewhere else, and no redirect takes the key along', async (t) => {
+  const asked: string[] = []
+  const s = createServer((req, res) => {
+    asked.push(`${req.method} ${req.url} ${req.headers['x-api-key'] ? 'key' : ''}`)
+    if (req.url === '/away/user?take=200') return void res.writeHead(302, { Location: '/taken' }).end()
+    res.writeHead(200, { 'Content-Type': 'application/json' }).end('{}')
+  })
+  await new Promise<void>((r) => { s.listen(0, '127.0.0.1', r) }); t.after(() => s.close())
+  const base = `http://127.0.0.1:${(s.address() as AddressInfo).port}`; const jf = jellyfin(base, 'k'); const sr = seerr(`${base}/away`, 'k')
+  for (const bad of ['../Items/1', '..%2FItems%2F1', '1?x=', '1#', '', 'a/b', '..']) {
+    await assert.rejects(jf.setPlayed('u', bad, false), /odd id/); await assert.rejects(jf.setPosition('u', bad, 1), /odd id/); await assert.rejects(jf.item('u', bad), /odd id/)
+    await assert.rejects(sr.star(1, 'film', bad as unknown as number, 'x', false), /odd id/); await assert.rejects(sr.retry(bad as unknown as number), /odd id/)
+  }
+  assert.deepEqual(asked, [])
+  await assert.rejects(sr.users(), /HTTP 302/); assert.deepEqual(asked, ['GET /away/user?take=200 key'])
+  await jf.setPlayed('u-casey', '0123abcdef', false); assert.equal(asked[1], 'DELETE /UserPlayedItems/0123abcdef?userId=u-casey ')
 })

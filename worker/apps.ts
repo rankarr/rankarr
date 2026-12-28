@@ -10,9 +10,18 @@ export class HttpError extends Error { status: number; constructor(what: string,
 
 async function call(what: string, url: string, init: RequestInit = {}) {
   // `what` goes into messages, never the address or headers: those can hold a key.
-  const r = await fetch(url, { ...init, signal: AbortSignal.timeout(60_000) })
+  // With a key in the headers no redirect is followed: fetch would take Seerr's key along to wherever it points.
+  const r = await fetch(url, { ...init, redirect: init.headers ? 'manual' : 'follow', signal: AbortSignal.timeout(60_000) })
   if (!r.ok) { await r.body?.cancel(); throw new HttpError(what, r.status) }
   return r
+}
+// Goes into an address that is called with an administrator's key. The database is shared with the web app, which the internet can reach: an id
+// like "../Items/1" there would turn taking off a watched mark into deleting the file.
+export function safe(v: unknown) { const s = String(v); if (!/^[\w-]{1,64}$/.test(s)) throw new Error('odd id'); return s }
+// Posters are kept where the web app can read them, so nothing but a picture ever goes there: JPEG, PNG or WebP.
+function picture(b: ArrayBuffer) {
+  const p = Buffer.from(b); if (!/^(ffd8ff|89504e47|52494646.{8}57454250)/.test(p.subarray(0, 12).toString('hex'))) throw new Error('not a picture')
+  return p
 }
 const json = async (r: Response) => { const t = await r.text(); return t ? JSON.parse(t) : null }
 
@@ -26,57 +35,59 @@ export function jellyfin(base: string, key: string) {
     },
     // How big one film or series is, all its files together; null: Jellyfin doesn't say.
     async size(id: string, film: boolean): Promise<number | null> {
-      const l = list((await get(film ? `/Items?Ids=${id}&Fields=MediaSources` : `/Items?ParentId=${id}&Recursive=true&IncludeItemTypes=Episode&IsMissing=false&Fields=MediaSources&EnableUserData=false&EnableImages=false`))?.Items)
+      const l = list((await get(film ? `/Items?Ids=${safe(id)}&Fields=MediaSources` : `/Items?ParentId=${safe(id)}&Recursive=true&IncludeItemTypes=Episode&IsMissing=false&Fields=MediaSources&EnableUserData=false&EnableImages=false`))?.Items)
       return l.flatMap(i => list(i.MediaSources)).reduce((n, m) => n + (num(m.Size) ?? 0), 0) || null
     },
     async watched(user: string, type: 'Movie' | 'Episode') {
-      return list((await get(`/Items?userId=${user}&Recursive=true&IncludeItemTypes=${type}&IsMissing=false&EnableUserData=true&EnableImages=false`))?.Items)
+      return list((await get(`/Items?userId=${safe(user)}&Recursive=true&IncludeItemTypes=${type}&IsMissing=false&EnableUserData=true&EnableImages=false`))?.Items)
     },
     async episodes(user: string, series: string) {
-      return list((await get(`/Items?userId=${user}&ParentId=${series}&Recursive=true&IncludeItemTypes=Episode&IsMissing=false&EnableUserData=true&EnableImages=false`))?.Items)
+      return list((await get(`/Items?userId=${safe(user)}&ParentId=${safe(series)}&Recursive=true&IncludeItemTypes=Episode&IsMissing=false&EnableUserData=true&EnableImages=false`))?.Items)
     },
-    async item(user: string, id: string) { return list((await get(`/Items?userId=${user}&Ids=${id}&EnableUserData=true`))?.Items)[0] },
+    async item(user: string, id: string) { return list((await get(`/Items?userId=${safe(user)}&Ids=${safe(id)}&EnableUserData=true`))?.Items)[0] },
     // The sound tracks, the language it was made in (an episode's is its series'), and the track Jellyfin would take for this user.
     async sounds(user: string, id: string) {
-      const i = list((await get(`/Items?userId=${user}&Ids=${id}&Fields=MediaSources,OriginalLanguage`))?.Items)[0]
-      const made = text(i?.OriginalLanguage) ?? (text(i?.SeriesId) ? text(list((await get(`/Items?userId=${user}&Ids=${i!.SeriesId}&Fields=OriginalLanguage`))?.Items)[0]?.OriginalLanguage) : null)
+      const i = list((await get(`/Items?userId=${safe(user)}&Ids=${safe(id)}&Fields=MediaSources,OriginalLanguage`))?.Items)[0]
+      const made = text(i?.OriginalLanguage) ?? (text(i?.SeriesId) ? text(list((await get(`/Items?userId=${safe(user)}&Ids=${safe(i!.SeriesId)}&Fields=OriginalLanguage`))?.Items)[0]?.OriginalLanguage) : null)
       const m = list(i?.MediaSources)[0]
       return { made, chosen: num(m?.DefaultAudioStreamIndex), subbed: num(m?.DefaultSubtitleStreamIndex),
         subs: list(m?.MediaStreams).filter(s => s.Type === 'Subtitle' && num(s.Index) !== null).map(s => ({ index: num(s.Index)!, language: text(s.Language) ?? '', title: text(s.Title) ?? '', forced: s.IsForced === true })),
         tracks: list(m?.MediaStreams).filter(s => s.Type === 'Audio' && num(s.Index) !== null).map(s => ({ index: num(s.Index)!, language: text(s.Language) ?? '', title: text(s.Title) ?? '', channels: num(s.Channels) ?? 0 })) }
     },
     async setPlayed(user: string, item: string, on: boolean) {
-      await call('Jellyfin watched mark', `${base}/UserPlayedItems/${item}?userId=${user}`, { method: on ? 'POST' : 'DELETE', headers })
+      await call('Jellyfin watched mark', `${base}/UserPlayedItems/${safe(item)}?userId=${safe(user)}`, { method: on ? 'POST' : 'DELETE', headers })
     },
     async setPosition(user: string, item: string, ticks: number) {
-      await call('Jellyfin position', `${base}/UserItems/${item}/UserData?userId=${user}`, { method: 'POST', headers, body: JSON.stringify({ PlaybackPositionTicks: ticks }) })
+      await call('Jellyfin position', `${base}/UserItems/${safe(item)}/UserData?userId=${safe(user)}`, { method: 'POST', headers, body: JSON.stringify({ PlaybackPositionTicks: ticks }) })
     },
     // --- the TV. Jellium Desktop begins at the start position or up to about 20 s before it, never after (tested 2026-12-25).
     async sessions() { return list(await get('/Sessions')) },
     // Says for the TV what it says itself when it starts: Jellyfin forgets that in its own restart, every night, though the TV stays connected.
-    async listens(session: string) { await call('Jellyfin capabilities', `${base}/Sessions/Capabilities?id=${session}&playableMediaTypes=Audio,Video&supportsMediaControl=true`, { method: 'POST', headers }) },
-    async playNow(session: string, item: string, sound: number | null, ticks = 0, words: number | null = null) { await call('Jellyfin play', `${base}/Sessions/${session}/Playing?playCommand=PlayNow&itemIds=${item}${sound === null ? '' : `&audioStreamIndex=${sound}`}${words === null ? '' : `&subtitleStreamIndex=${words}`}${ticks ? `&startPositionTicks=${ticks}` : ''}`, { method: 'POST', headers }) },
-    async seek(session: string, ticks: number) { await call('Jellyfin jump', `${base}/Sessions/${session}/Playing/Seek?seekPositionTicks=${ticks}`, { method: 'POST', headers }) },
-    async stop(session: string) { await call('Jellyfin stop', `${base}/Sessions/${session}/Playing/Stop`, { method: 'POST', headers }) },
-    async pause(session: string, on: boolean) { await call('Jellyfin pause', `${base}/Sessions/${session}/Playing/${on ? 'Pause' : 'Unpause'}`, { method: 'POST', headers }) },
+    async listens(session: string) { await call('Jellyfin capabilities', `${base}/Sessions/Capabilities?id=${safe(session)}&playableMediaTypes=Audio,Video&supportsMediaControl=true`, { method: 'POST', headers }) },
+    async playNow(session: string, item: string, sound: number | null, ticks = 0, words: number | null = null) { await call('Jellyfin play', `${base}/Sessions/${safe(session)}/Playing?playCommand=PlayNow&itemIds=${safe(item)}${sound === null ? '' : `&audioStreamIndex=${sound}`}${words === null ? '' : `&subtitleStreamIndex=${words}`}${ticks ? `&startPositionTicks=${ticks}` : ''}`, { method: 'POST', headers }) },
+    async seek(session: string, ticks: number) { await call('Jellyfin jump', `${base}/Sessions/${safe(session)}/Playing/Seek?seekPositionTicks=${ticks}`, { method: 'POST', headers }) },
+    async stop(session: string) { await call('Jellyfin stop', `${base}/Sessions/${safe(session)}/Playing/Stop`, { method: 'POST', headers }) },
+    async pause(session: string, on: boolean) { await call('Jellyfin pause', `${base}/Sessions/${safe(session)}/Playing/${on ? 'Pause' : 'Unpause'}`, { method: 'POST', headers }) },
     // Where the intro is, in ticks: from the Intro Skipper plugin, for most episodes.
     async intro(item: string): Promise<{ from: number, to: number } | null> {
-      const s = list((await get(`/MediaSegments/${item}?includeSegmentTypes=Intro`))?.Items).find(x => x.Type === 'Intro'); const from = num(s?.StartTicks); const to = num(s?.EndTicks)
+      const s = list((await get(`/MediaSegments/${safe(item)}?includeSegmentTypes=Intro`))?.Items).find(x => x.Type === 'Intro'); const from = num(s?.StartTicks); const to = num(s?.EndTicks)
       return from !== null && to !== null && to > from ? { from, to } : null
     },
-    async setSound(session: string, index: number) { await call('Jellyfin sound', `${base}/Sessions/${session}/Command`, { method: 'POST', headers, body: JSON.stringify({ Name: 'SetAudioStreamIndex', Arguments: { Index: String(index) } }) }) },
-    async setWords(session: string, index: number) { await call('Jellyfin subtitles', `${base}/Sessions/${session}/Command`, { method: 'POST', headers, body: JSON.stringify({ Name: 'SetSubtitleStreamIndex', Arguments: { Index: String(index) } }) }) },
-    async fullScreen(session: string) { await call('Jellyfin full screen', `${base}/Sessions/${session}/Command/ToggleFullscreen`, { method: 'POST', headers }) },
+    async setSound(session: string, index: number) { await call('Jellyfin sound', `${base}/Sessions/${safe(session)}/Command`, { method: 'POST', headers, body: JSON.stringify({ Name: 'SetAudioStreamIndex', Arguments: { Index: String(index) } }) }) },
+    async setWords(session: string, index: number) { await call('Jellyfin subtitles', `${base}/Sessions/${safe(session)}/Command`, { method: 'POST', headers, body: JSON.stringify({ Name: 'SetSubtitleStreamIndex', Arguments: { Index: String(index) } }) }) },
+    async fullScreen(session: string) { await call('Jellyfin full screen', `${base}/Sessions/${safe(session)}/Command/ToggleFullscreen`, { method: 'POST', headers }) },
     async poster(item: string) {
-      return Buffer.from(await (await call('Jellyfin poster', `${base}/Items/${item}/Images/Primary?maxWidth=500&format=Jpg`, { headers })).arrayBuffer())
+      return picture(await (await call('Jellyfin poster', `${base}/Items/${safe(item)}/Images/Primary?maxWidth=500&format=Jpg`, { headers })).arrayBuffer())
     },
   }
 }
 
+export const A_DAY = 60
 export function seerr(base: string, key: string) {
   const headers = { 'X-API-Key': key, 'Content-Type': 'application/json' }
   const get = async (path: string) => json(await call(`Seerr ${path.split('?')[0]}`, base + path, { headers }))
   const media = (kind: string) => kind === 'film' ? 'movie' : 'tv'
+  let asked: number[] = []   // requests in the last day, counted here: every other count is in the database, which the web app can change
   return {
     async users() {
       return list((await get('/user?take=200'))?.results).map(u => ({ id: num(u.id), name: text(u.jellyfinUsername), mayRequest: ((num(u.permissions) ?? 0) & (2 | 16 | 32)) > 0 }))   // admin, manages requests, may request
@@ -85,19 +96,19 @@ export function seerr(base: string, key: string) {
     async stars(user: number) {
       const out: { kind: 'film' | 'series', tmdb: number }[] = []
       for (let page = 1, pages = 1; page <= pages && page <= 100; page++) {
-        const w = await get(`/user/${user}/watchlist?page=${page}`)
+        const w = await get(`/user/${safe(user)}/watchlist?page=${page}`)
         pages = num(w?.totalPages) ?? 1
         for (const i of list(w?.results)) { const tmdb = num(i.tmdbId); if (tmdb) out.push({ kind: i.mediaType === 'movie' ? 'film' : 'series', tmdb }) }
       }
       return out
     },
-    details: (kind: string, tmdb: number): Promise<Json> => get(`/${media(kind)}/${tmdb}`),
+    details: (kind: string, tmdb: number): Promise<Json> => get(`/${media(kind)}/${safe(tmdb)}`),
     async search(q: string, page: number) {   // people are left out
       const words = encodeURIComponent(q).replace(/[!'()*]/g, c => `%${c.charCodeAt(0).toString(16).toUpperCase()}`)   // Seerr answers 400 to a bare "!"
       const s = await get(`/search?query=${words}&page=${page}`)
       return { pages: num(s?.totalPages) ?? 1, results: list(s?.results).filter(r => ['movie', 'tv'].includes(r.mediaType) && num(r.id)).map(r => ({ kind: r.mediaType === 'movie' ? 'film' as const : 'series' as const, tmdb: num(r.id)!, d: r })) }
     },
-    async season(tmdb: number, season: number) { return list((await get(`/tv/${tmdb}/season/${season}`))?.episodes) },
+    async season(tmdb: number, season: number) { return list((await get(`/tv/${safe(tmdb)}/season/${safe(season)}`))?.episodes) },
     // The least room there is in the folders Radarr and Sonarr put things in; null: they don't say.
     async free() {
       const rooms: (number | null)[] = []
@@ -107,19 +118,21 @@ export function seerr(base: string, key: string) {
     // A request by that person, with their own rights, or without one by the key's own user. true: it is new, false: it
     // had been asked for or is here already. No tags: Seerr would then leave out its own for anime.
     async request(user: number | null, kind: string, tmdb: number, seasons: number[]) {
+      asked = asked.filter(t => t > Date.now() - 86_400_000); if (asked.length >= A_DAY) throw new Error(`${A_DAY} requests in one day is enough`)
+      asked.push(Date.now())
       try {
-        const r = await call('Seerr request', `${base}/request`, { method: 'POST', headers: { ...headers, ...user !== null && { 'X-API-User': String(user) } },
+        const r = await call('Seerr request', `${base}/request`, { method: 'POST', headers: { ...headers, ...user !== null && { 'X-API-User': safe(user) } },
           body: JSON.stringify({ mediaType: media(kind), mediaId: tmdb, is4k: false, ...kind === 'series' && { seasons } }) })
         await r.body?.cancel(); return r.status === 201
       } catch (e) { if (e instanceof HttpError && e.status === 409) return false; throw e }
     },
-    async retry(id: number) { await (await call('Seerr retry', `${base}/request/${id}/retry`, { method: 'POST', headers })).body?.cancel(); return true },
+    async retry(id: number) { await (await call('Seerr retry', `${base}/request/${safe(id)}/retry`, { method: 'POST', headers })).body?.cancel(); return true },
     // Seerr acts as the person in X-API-User, so the star is theirs.
     async star(user: number, kind: string, tmdb: number, title: string, on: boolean) {
-      const h = { ...headers, 'X-API-User': String(user) }
+      const h = { ...headers, 'X-API-User': safe(user) }
       try {
         if (on) await call('Seerr star', `${base}/watchlist`, { method: 'POST', headers: h, body: JSON.stringify({ tmdbId: tmdb, mediaType: media(kind), title }) })
-        else await call('Seerr unstar', `${base}/watchlist/${tmdb}?mediaType=${media(kind)}`, { method: 'DELETE', headers: h })
+        else await call('Seerr unstar', `${base}/watchlist/${safe(tmdb)}?mediaType=${media(kind)}`, { method: 'DELETE', headers: h })
       } catch (e) {
         if (!(e instanceof HttpError) || e.status !== (on ? 409 : 404)) throw e   // already so: fine
       }
@@ -170,7 +183,7 @@ export function isNewSeason(style: string, was: { season: number | null, aired: 
 }
 export async function tmdbPoster(path: string) {
   if (!/^\/[\w-]+\.(jpg|png)$/.test(path)) throw new Error('odd poster path')
-  return Buffer.from(await (await call('TMDB poster', `https://image.tmdb.org/t/p/w500${path}`)).arrayBuffer())
+  return picture(await (await call('TMDB poster', `https://image.tmdb.org/t/p/w500${path}`)).arrayBuffer())
 }
 // What is in an anime season, and each show's number at TMDB, which is Seerr's: AniList (no key needed) and the community list that
 // anime-guard uses too. Nothing about anybody goes there.

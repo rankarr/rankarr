@@ -2,7 +2,7 @@
 // looked at first, every time; the table `coming` only holds what Rankarr asked for itself.
 import { all, one, run, tx, type DB } from '../lib/db.ts'
 import { askers, decided, inTurns, TOP, type Wish } from '../lib/ahead.ts'
-import { comingOf } from '../lib/lists.ts'
+import { comingOf, membersOf } from '../lib/lists.ts'
 import { airingOf, list, num, text, type Json, type Seerr } from './apps.ts'
 
 export const A_NIGHT = 4               // favourites, titles in one night
@@ -98,10 +98,16 @@ async function send(db: DB, sr: Seerr, rows: Row[], write: Set<string>, log: (m:
     wrote(db, r.title, r.kind === 'film' ? [0] : r.seasons, r.why, r.who, now); log(`${r.retry !== undefined ? 'asked for again, Seerr could not pass it on:' : fresh ? 'asked for' : 'Seerr had this already:'} ${saying(db, r)}`)
   }
 }
-// What was decided: straight away, however many.
+// What was decided: straight away, however many. As the key's own user, so first whether Seerr lets the one who decided it request at all:
+// the group's owner, or whoever watches alone. Else a list of one's own would be a way past Seerr's rights.
 export async function askDecided(db: DB, sr: Seerr, write: Set<string>, log: (m: string) => void, now = Date.now()) {
-  const rows: Row[] = []
-  for (const w of decided(db, now)) { const r = await look(db, sr, w, now); if (r?.state === 'ask') rows.push(r); else if (r?.state === 'part') once(log, `ahead: ${saying(db, r)} is only partly here, and Seerr takes no request for that`) }
+  const rows: Row[] = []; const wishes = decided(db, now); if (!wishes.length) return
+  const may = new Set((await sr.users()).filter(u => u.mayRequest).map(u => u.name.toLowerCase()))
+  for (const w of wishes) {
+    const owner = one(db, 'SELECT owner FROM lists WHERE id = ?', w.who)?.owner as string | undefined
+    if (!owner || !membersOf(db, w.who).includes(owner) || !may.has(owner)) { once(log, `ahead: ${one(db, 'SELECT name FROM titles WHERE id = ?', w.title)?.name ?? w.title} is not asked for: Seerr does not let ${owner ?? 'nobody'} request`); continue }
+    const r = await look(db, sr, w, now); if (r?.state === 'ask') rows.push(r); else if (r?.state === 'part') once(log, `ahead: ${saying(db, r)} is only partly here, and Seerr takes no request for that`)
+  }
   await send(db, sr, rows, write, log, now)
 }
 // The favourites: once a night, a few.

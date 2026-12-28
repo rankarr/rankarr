@@ -66,7 +66,11 @@ export function savePerson(db: DB, b: { id?: unknown, name?: unknown, email?: un
       if (!USER.test(id)) throw new Refused('The Jellyfin user name is needed.')
       if (one(db, 'SELECT 1 FROM people WHERE id = ?', id) || one(db, 'SELECT 1 FROM lists WHERE id = ?', id)) throw new Refused('That name is taken already.')
       run(db, 'INSERT INTO people (id, name, email, admin, sort) SELECT ?, ?, ?, 0, COALESCE(MAX(sort), 0) + 1 FROM people', id, name, email)
-    } else { known(db, id); run(db, 'UPDATE people SET name = ?, email = ? WHERE id = ?', name, email, id) }
+    } else {
+      known(db, id)
+      if (one(db, 'SELECT email FROM people WHERE id = ?', id)!.email !== email) run(db, 'DELETE FROM phones WHERE person = ?', id)   // who can't sign in any more hears nothing any more; a phone that still can is back at its next visit
+      run(db, 'UPDATE people SET name = ?, email = ? WHERE id = ?', name, email, id)
+    }
     if (typeof b.direct === 'boolean') run(db, 'UPDATE people SET direct = ? WHERE id = ?', Number(b.direct), id)
     if (typeof b.main === 'boolean') run(db, 'UPDATE people SET main = ? WHERE id = ?', Number(b.main), id)
     if (!mains(db).length) throw new Refused('Somebody has to say when a title can go: leave at least one.')
