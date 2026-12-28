@@ -130,7 +130,12 @@ step('a backlog: twenty at a time, and one can be ranked at once', async () => {
     assert.ok(new Set(await three.evaluateAll(l => l.map(e => getComputedStyle(e).borderColor))).size <= 1, 'one looks chosen')
   } }
   await settle(); await jude.getByText(/^Your top \d+ is settled$/).waitFor(); await jude.evaluate(() => scrollTo(0, 0)); await shot(jude, 'carry-on'); console.log('      ', n, 'picks to a top 5 of 20')
-  await jude.getByRole('button', { name: 'Rank the next 5' }).click(); await three.first().waitFor(); await jude.getByRole('button', { name: 'Stop here' }).click(); await three.first().waitFor({ state: 'detached' })
+  await jude.getByRole('button', { name: 'Rank the next 5' }).click(); await three.first().waitFor(); const stop = jude.getByRole('button', { name: 'Stop here' }); await stop.waitFor()
+  // somebody puts one of the twenty in another category: a new one takes its place and nothing is settled for now, but stopping still works
+  const move = (to) => jude.evaluate(async (to) => { const p = (await (await fetch('/api/pick?kind=series')).json()).find(x => x.total === 20); window.moved ??= p.order.find(x => /^Pocket Planet \d$/.test(x.name)).id
+    return (await fetch('/api/type', { method: 'POST', body: JSON.stringify({ title: window.moved, part: to }), headers: { 'Content-Type': 'application/json' } })).status }, to)
+  assert.equal(await move('korean'), 200); await jude.getByRole('button', { name: "Can't decide" }).click(); await jude.getByText(/^[0-4] of \d+$/).waitFor(); await stop.waitFor(); await shot(jude, 'carry-on-moved')
+  assert.equal(await move('anime'), 200); await stop.click(); await jude.getByText(/^Your top \d+ is settled$/).waitFor(); await three.first().waitFor({ state: 'detached' })
   await jude.getByRole('button', { name: /from your backlog$/ }).click(); await jude.getByText(/from your backlog:|placing Pocket Planet/).waitFor();   /* which of the two depends on how the picks above fell */ await three.first().waitFor(); await jude.context().close()
 }),
 step('browse: search, filters, favourite, seen it and back, rate, rewatch, rank it now', async () => {
@@ -152,8 +157,8 @@ step('browse: search, filters, favourite, seen it and back, rate, rewatch, rank 
   await p.locator('.three').getByRole('button', { name: 'About Pocket Planet 22' }).click(); await sheet.getByRole('heading', { name: 'Pocket Planet 22' }).waitFor(); await sheet.getByRole('button', { name: 'Close' }).click(); await sheet.waitFor({ state: 'detached' }); assert.equal(new URL(p.url()).pathname, '/pick')
   await nav(p, 'Browse'); await p.getByLabel('Show').selectOption({ label: 'Never looked at' })
   // wrong category: put right for everybody, and undone
-  await tile('Pocket Planet 23').click(); await sheet.getByRole('button', { name: 'Anime: wrong category?' }).click(); await sheet.getByRole('button', { name: 'Korean', exact: true }).scrollIntoViewIfNeeded(); await shot(p, 'wrong-type'); await sheet.getByRole('button', { name: 'Korean', exact: true }).click()
-  await p.getByText('Pocket Planet 23 is in Korean now, for everybody').waitFor(); await sheet.getByRole('button', { name: 'Korean: wrong category?' }).waitFor(); await p.locator('.toast').getByRole('button', { name: 'Undo' }).click(); await sheet.getByRole('button', { name: 'Anime: wrong category?' }).waitFor(); await sheet.getByRole('button', { name: 'Close' }).click(); await sheet.waitFor({ state: 'detached' })
+  await tile('Halfway Harbour').click(); await sheet.getByRole('button', { name: 'Anime: wrong category?' }).click(); await sheet.getByRole('button', { name: 'Korean', exact: true }).scrollIntoViewIfNeeded(); await shot(p, 'wrong-type'); await sheet.getByRole('button', { name: 'Korean', exact: true }).click()
+  await p.getByText('Halfway Harbour is in Korean now, for everybody').waitFor(); await sheet.getByRole('button', { name: 'Korean: wrong category?' }).waitFor(); await p.locator('.toast').getByRole('button', { name: 'Undo' }).click(); await sheet.getByRole('button', { name: 'Anime: wrong category?' }).waitFor(); await sheet.getByRole('button', { name: 'Close' }).click(); await sheet.waitFor({ state: 'detached' })
   await tile('Pocket Planet 23').click(); await sheet.getByRole('button', { name: 'Rank it now' }).click(); await p.locator('.three .choice', { hasText: 'Pocket Planet 23' }).waitFor(); await p.context().close()
 }),
 step('notifications: turned on, encrypted, sent, shown, and a tap opens the group', async () => {
@@ -162,9 +167,10 @@ step('notifications: turned on, encrypted, sent, shown, and a tap opens the grou
   for (let i = 0; !(await reached('connie')).length; i++) { assert.ok(i < 40, 'nothing arrived'); await p.waitForTimeout(500) }
   const m = (await reached('connie'))[0]; assert.equal(m.title, 'Notifications are on')
   const cdp = await p.context().newCDPSession(p); let reg
-  cdp.on('ServiceWorker.workerRegistrationUpdated', e => { reg = e.registrations.at(-1)?.registrationId ?? reg }); await cdp.send('ServiceWorker.enable'); await p.waitForTimeout(500)
-  await cdp.send('ServiceWorker.deliverPushMessage', { origin: base, registrationId: reg, data: JSON.stringify({ ...m, url: '/pick?kind=series&part=anime' }) })
-  const sw = p.context().serviceWorkers()[0]; for (let i = 0; i < 60 && !await sw.evaluate(async () => (await registration.getNotifications()).length); i++) await p.waitForTimeout(200)   // slow when the machine is busy
+  cdp.on('ServiceWorker.workerRegistrationUpdated', e => { reg = e.registrations.at(-1)?.registrationId ?? reg }); await cdp.send('ServiceWorker.enable'); for (let i = 0; !reg; i++) { assert.ok(i < 40, 'no service worker'); await p.waitForTimeout(250) }
+  // The browser's own test message is sometimes lost on a busy machine: again every 3 s. With a tag, so that two of them are one notification.
+  const deliver = () => cdp.send('ServiceWorker.deliverPushMessage', { origin: base, registrationId: reg, data: JSON.stringify({ ...m, tag: 'story', url: '/pick?kind=series&part=anime' }) })
+  const sw = p.context().serviceWorkers()[0]; for (let i = 0; i < 75 && !await sw.evaluate(async () => (await registration.getNotifications()).length); i++) { if (i % 15 === 0) await deliver(); await p.waitForTimeout(200) }
   assert.deepEqual(await sw.evaluate(async () => (await registration.getNotifications()).map(n => [n.title, n.data.url])), [['Notifications are on', '/pick?kind=series&part=anime']])
   await sw.evaluate(async () => { const [n] = await registration.getNotifications(); dispatchEvent(new NotificationEvent('notificationclick', { notification: n })) })
   await p.getByText('Your order: anime').waitFor(); assert.equal(await sw.evaluate(async () => (await registration.getNotifications()).length), 0)

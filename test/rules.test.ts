@@ -428,6 +428,13 @@ test('from the backlog by hand: it gets its place, the lowest makes room, undo p
   L.rankAgain(db, 'casey', before.r.order[0]!); now = anime(db)        // one that is on it already: nobody leaves
   assert.deepEqual([...now.r.order].sort(), [...before.r.order].sort()); assert.ok(now.r.ask!.includes(before.r.order[0]!))
 })
+test('one of the twenty leaves while they carry on past the top five: they can still stop', () => {
+  const db = many(30); rankAll(db, 'casey', 'series'); const before = anime(db); assert.ok(before.r.settled >= 5)
+  L.carryOn(db, 'casey', 'series', 'anime', 'next'); L.setType(db, 'casey', before.r.order[2]!, 'other')
+  let f = anime(db); assert.ok(f.r.ask && f.r.settled < 5 && f.want > 5, JSON.stringify([f.r.settled, f.want]))   // a new one took its place
+  L.carryOn(db, 'casey', 'series', 'anime', 'stop'); f = anime(db); assert.equal(f.want, 5); assert.equal(f.r.order.length, 20)
+  L.setType(db, 'casey', before.r.order[2]!, 'anime'); f = anime(db); assert.ok(f.r.settled >= 5 && !f.r.ask)   // back: as it was
+})
 test('once a week three change places, only with a settled top five; everything gets its turn', () => {
   const db = many(50); const day = 86_400_000; let now = Date.now(); const seen = new Set(anime(db).r.order)
   L.moveOn(db, now); L.moveOn(db, now += 30 * day); assert.equal(L.cameUp(db, 'casey', anime(db).r.order).length, 0)   // not settled: no more questions

@@ -90,7 +90,7 @@ watch(kind, () => { all.value = null; rewatch.value = []; part.value = ''; load(
         </div>
         <div class="row under">
           <button v-if="p.ask" :disabled="busy" @click="send('pick-later', { titles: p.ask.map(c => c.id) })">Can't decide</button>
-          <button v-if="p.ask && p.want > 5 && p.settled >= 5" :disabled="busy" @click="carryOn('stop')">Stop here</button>
+          <button v-if="p.ask && p.want > 5" :disabled="busy" @click="carryOn('stop')">Stop here</button>
           <button class="plain" :disabled="busy" @click="turnBack('undo', reload)">Undo</button>
           <button v-if="me!.redo" class="plain" :disabled="busy" @click="turnBack('redo', reload)">Redo</button>
         </div>
