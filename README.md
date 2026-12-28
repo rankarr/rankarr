@@ -1,7 +1,7 @@
 # Rankarr
 
 > **Vibe coded, and brand new.** Nearly all of this was written by an AI (Claude), with one person saying what it should do and trying it out. It began in December 2026, and so far one household uses it.
-> It has a lot of automatic tests, and the part that faces the internet holds no keys to your other apps, but no person has checked every line. It starts by only reading, so have a look at what it would do before you let it change anything.
+> It has a lot of automatic tests, and the part that faces the internet holds no keys to your other apps, but **no person has reviewed the code**. It starts by only reading, so have a look at what it would do before you let it change anything.
 
 Swipe on films, series and anime, rank your favourites, and settle what to watch together. Works with [Jellyfin](https://jellyfin.org) and [Seerr](https://github.com/seerr-team/seerr).
 
