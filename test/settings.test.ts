@@ -62,8 +62,8 @@ const given = (f: string) => { const out: Record<string, Set<string>> = {}; let 
 test('one container or three: the same settings, and the same ones for each part', () => {
   const three = given('compose.hardened.yml'); const one = given('compose.example.yml').rankarr!; assert.deepEqual(Object.keys(three).sort(), ['rankarr', 'rankarr-admin', 'rankarr-worker'])
   assert.deepEqual([...one].sort(), [...new Set(Object.values(three).flatMap(s => [...s]))].filter(k => k !== 'ADMIN').sort())
-  const got = parts(Object.fromEntries([...one].map(k => [k, k.toLowerCase()]))); const part = (n: string) => Object.keys(got.find(p => p.name === n)!.env).filter(k => k !== 'PORT').sort()
+  const how = (SIGN_IN: string) => parts({ ...Object.fromEntries([...one].map(k => [k, k.toLowerCase()])), SIGN_IN }); const got = how('jellyfin'); const part = (n: string) => Object.keys(got.find(p => p.name === n)!.env).filter(k => k !== 'PORT').sort()
   for (const [name, service] of [['web', 'rankarr'], ['admin', 'rankarr-admin'], ['worker', 'rankarr-worker']] as const) assert.deepEqual(part(name), [...three[service]!].sort(), name)
-  for (const name of ['web', 'admin']) assert.ok(!part(name).some(k => /JELLYFIN|SEERR/.test(k)))
+  for (const name of ['web', 'admin']) assert.ok(!part(name).some(k => /_KEY$|SEERR/.test(k))); assert.equal(how('cloudflare')[0]!.env.JELLYFIN_URL, undefined); for (const [env, says] of [[{ ACCESS_ISSUER: 'https://x' }, 'cloudflare'], [{}, 'jellyfin'], [{ SIGN_IN: 'typo' }, 'typo']] as const) assert.deepEqual(parts(env).slice(0, 2).map(p => p.env.SIGN_IN), [says, says])   // Jellyfin's address only to have a password looked at
   assert.equal(parts({ SOMETHING: 'x', PATH: '/bin' })[0]!.env.SOMETHING, undefined)   // only what is on its list
 })

@@ -1,10 +1,10 @@
 // Runs before every page and every answer. Open to anybody are /health (Docker's health check) and the app's own files (scripts, icons), which
 // Nitro sends before this: they are the same for everybody and in the public source.
 import type { H3Event } from 'h3'
-import { appName } from '../../lib/house.ts'
-import { escaped } from '../plugins/name'
+import { SIGN_IN } from '../../lib/signin.ts'
 import { ADMIN, isAdmin } from '../utils/admin'
-import { fromProxy, ORIGIN, signedIn, useDb } from '../utils/ctx'
+import { byCloudflare, fromProxy, ORIGINS } from '../utils/ctx'
+import { bare, byJellyfin, escaped } from '../utils/signin'
 
 export default defineEventHandler(async (event) => {
   setHeaders(event, {
@@ -12,22 +12,37 @@ export default defineEventHandler(async (event) => {
     'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'same-origin',
   })
   if (event.path === '/health') return
-  if (Number(getHeader(event, 'content-length') ?? 0) > 100_000) throw createError({ statusCode: 413, statusMessage: 'Too large' })   // the longest real one is a few hundred bytes
+  await small(event)
   if (ADMIN) return admin(event)
   if (/^\/(api\/)?admin/.test(event.path)) throw createError({ statusCode: 404, statusMessage: 'Not found' })
-  try { event.context.who = await signedIn(event) }
+  if (!SIGN_IN) throw createError({ statusCode: 403, statusMessage: 'Forbidden' })
+  fromProxy(event)
+  if (SIGN_IN === 'jellyfin') { const got = await byJellyfin(event); if ('page' in got) return got.page; event.context.who = got.who }
+  else try { event.context.who = await byCloudflare(event) }
   catch (e: any) {
     // Signed in with Cloudflare but not known here: say so on a page of its own, the app itself isn't served to strangers.
     if (e.statusMessage !== 'Not on the list' || event.path.startsWith('/api/')) throw e
-    setResponseStatus(event, 403); setHeader(event, 'Content-Type', 'text/html; charset=utf-8')
-    return `<!doctype html><html lang="en-GB"><meta name="viewport" content="width=device-width"><title>${escaped(appName(useDb()))}</title><style>body{background:#15121b;color:#f3eefb;font:18px/1.5 system-ui;max-width:32rem;margin:20vh auto;padding:0 1.5rem}a{color:#ffb62e}</style><h1>${escaped(appName(useDb()))}</h1><p>${escaped(e.message)}<p><a href="/cdn-cgi/access/logout">Sign in with another address</a>`
+    return bare(event, 403, `<p>${escaped(e.message)}<p><a href="/cdn-cgi/access/logout">Sign in with another address</a>`)
   }
   if (event.path.startsWith('/api/')) setHeader(event, 'Cache-Control', 'private, no-store')
   ownPage(event)
 })
+// The longest real one is a few hundred bytes. A reverse proxy may send it on in pieces, without saying how long it is: then it is counted here,
+// before anything else reads it, or a stranger could fill the memory.
+const MOST = 100_000
+async function small(event: H3Event) {
+  const no = () => createError({ statusCode: 413, statusMessage: 'Too large' }); const req = event.node.req as typeof event.node.req & { rawBody?: Buffer }
+  if (Number(getHeader(event, 'content-length') ?? 0) > MOST) throw no()
+  if (!getHeader(event, 'transfer-encoding') || ['GET', 'HEAD'].includes(event.method)) return
+  const got: Buffer[] = []; let n = 0
+  await new Promise<void>((done, stop) => {
+    req.on('data', (c: Buffer) => { n += c.length; if (n <= MOST) got.push(c); else { req.pause(); setHeader(event, 'Connection', 'close'); stop(no()) } }); req.on('end', () => done()); req.on('error', stop); req.on('close', () => stop(no()))
+  })
+  req.rawBody = Buffer.concat(got)
+}
 // A change must come from Rankarr's own page, not from another website open in the same browser.
 function ownPage(event: H3Event) {
-  if (!['GET', 'HEAD'].includes(event.method) && getHeader(event, 'origin') !== ORIGIN) throw createError({ statusCode: 403, statusMessage: 'Forbidden' })
+  if (!['GET', 'HEAD'].includes(event.method) && !ORIGINS.includes(getHeader(event, 'origin') ?? '')) throw createError({ statusCode: 403, statusMessage: 'Forbidden' })
 }
 // With ADMIN=1: the page itself is open to the house, what it shows only after its sign-in, and nothing else is here.
 function admin(event: H3Event) {

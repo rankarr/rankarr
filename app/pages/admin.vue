@@ -1,14 +1,14 @@
 <script setup lang="ts">
 // The admin page, for a computer: at home only, with a login of its own (server/utils/admin.ts).
 import type { Rules } from '~/components/CategoryRules.vue'
-interface Person { id: string, account: string, name: string, email: string | null, solo: boolean, direct: boolean, main: boolean, jellyfin: boolean, phones: number, trouble: string | null }
+interface Person { id: string, account: string, name: string, email: string | null, may: boolean, solo: boolean, direct: boolean, main: boolean, jellyfin: boolean, phones: number, trouble: string | null }
 interface Group { id: string, name: string, icon: string, owner: string, members: string[], series: PartName[], film: PartName[] }
 interface Category { id: string, name: string, rules: Rules, film: number, series: number }
 interface Hours { from: number, to: number }
 interface House { name: string, notify: Hours, weekly: Hours, aheadAt: string, aNight: number, stopUnder: number, lowUnder: number, tvApp: string, fullScreen: boolean, hidden: string[] }
-interface All { people: Person[], groups: Group[], categories: Category[], genres: { id: string, name: string }[], unknown: string[], tv: boolean, ahead: boolean, house: House, language: string | null, languages: string[] }
+interface All { people: Person[], groups: Group[], categories: Category[], genres: { id: string, name: string }[], unknown: string[], signIn: 'jellyfin' | 'cloudflare' | null, tv: boolean, ahead: boolean, house: House, language: string | null, languages: string[] }
 const state = ref<'loading' | 'out' | 'in'>('loading')
-const nothing = (): All => ({ people: [], groups: [], categories: [], genres: [], unknown: [], tv: false, ahead: false, house: { name: '', notify: { from: 0, to: 0 }, weekly: { from: 0, to: 0 }, aheadAt: '', aNight: 0, stopUnder: 0, lowUnder: 0, tvApp: '', fullScreen: false, hidden: [] }, language: null, languages: [] })
+const nothing = (): All => ({ people: [], groups: [], categories: [], genres: [], unknown: [], signIn: null, tv: false, ahead: false, house: { name: '', notify: { from: 0, to: 0 }, weekly: { from: 0, to: 0 }, aheadAt: '', aNight: 0, stopUnder: 0, lowUnder: 0, tvApp: '', fullScreen: false, hidden: [] }, language: null, languages: [] })
 const d = ref(nothing())
 const was = ref<Record<string, string>>({})   // as saved, to see what has been changed since
 const note = ref(''); const bad = ref(false); const busy = ref(false)
@@ -34,7 +34,7 @@ async function call<T>(path: string, body?: object): Promise<T> {
 // What is typed in other rows and not saved yet stays.
 function show(got: All, saved?: string) {
   const keep = <T extends { id: string }>(kind: string, now: T[], old: T[]) => now.map((x) => { const o = old.find(y => y.id === x.id); return o && `${kind} ${x.id}` !== saved && changed(kind, o) ? o : x })
-  const next = { people: keep('p', got.people, d.value.people), groups: keep('g', got.groups, d.value.groups), genres: got.genres, unknown: got.unknown, tv: got.tv, ahead: got.ahead, house: got.house, language: got.language, languages: got.languages,
+  const next = { people: keep('p', got.people, d.value.people), groups: keep('g', got.groups, d.value.groups), genres: got.genres, unknown: got.unknown, signIn: got.signIn, tv: got.tv, ahead: got.ahead, house: got.house, language: got.language, languages: got.languages,
     categories: keep('c', got.categories, d.value.categories).map(c => ({ ...c, ...((({ film, series }) => ({ film, series }))(got.categories.find(x => x.id === c.id)!)) })) }
   was.value = Object.fromEntries([...got.people.map(p => [`p ${p.id}`, JSON.stringify(p)]), ...got.groups.map(g => [`g ${g.id}`, key(g)]), ...got.categories.map(c => [`c ${c.id}`, ruled(c)])])
   const all = d.value.categories.map(c => c.id).join() !== got.categories.map(c => c.id).join()
@@ -59,8 +59,9 @@ const load = async () => { show(await call<All>('all')); state.value = 'in' }
 load().catch((e) => { if (state.value !== 'out') note.value = e.message; state.value = 'out'; if (note.value === 'Sign in again.') note.value = '' })
 const signIn = () => run(async () => { await call('login', { ...login }); login.password = ''; await load() })
 const signOut = () => run(async () => { await call('logout', {}); state.value = 'out'; d.value = nothing(); form.value = null })
-const savePerson = (p: Person) => run(async () => show(await call<All>('save', { do: 'person', id: p.id, name: p.name, email: p.email, solo: p.solo, direct: p.direct, main: p.main }), `p ${p.id}`), `${p.name} saved`)
-const addPerson = () => run(async () => { show(await call<All>('save', { do: 'new-person', ...person })); Object.assign(person, { id: '', name: '', email: '', solo: false, direct: false, main: false }) }, `${person.name} added. Their address also has to be in the policy of your Cloudflare Access application.`)
+const byEmail = computed(() => d.value.signIn !== 'jellyfin')   // Cloudflare Access knows people by that
+const savePerson = (p: Person) => run(async () => show(await call<All>('save', { do: 'person', id: p.id, name: p.name, email: p.email, may: p.may, solo: p.solo, direct: p.direct, main: p.main }), `p ${p.id}`), `${p.name} saved`)
+const addPerson = () => run(async () => { show(await call<All>('save', { do: 'new-person', ...person })); Object.assign(person, { id: '', name: '', email: '', solo: false, direct: false, main: false }) }, `${person.name} added. ${byEmail.value ? 'Their address also has to be in the policy of your Cloudflare Access application.' : 'They can sign in with their Jellyfin password.'}`)
 const saveGroup = (g: Group) => run(async () => show(await call<All>('save', { do: 'group', ...g }), `g ${g.id}`), `${g.name} saved`)
 const addGroup = () => run(async () => { show(await call<All>('save', { do: 'new-group', ...group.value })); group.value = fresh() }, `${group.value.name} made`)
 const moveGroup = (g: Group, way: 'up' | 'down') => run(async () => show(await call<All>('save', { do: 'move-group', id: g.id, way })), `${g.name} moved ${way}`)
@@ -119,16 +120,19 @@ const flip = <T,>(l: T[], x: T) => l.includes(x) ? l.splice(l.indexOf(x), 1) : l
     <header><h1>{{ APP }} admin</h1><p role="status" :class="bad ? 'names no' : 'names'">{{ tab === 'settings' ? '' : note }}</p><button class="plain" :disabled="busy" @click="signOut">Sign out</button></header>
     <div class="tabs" role="tablist" aria-label="Which part"><button v-for="t in TABS" :key="t.id" role="tab" :aria-selected="t.id === tab" @click="open(t.id)">{{ t.name }}<i v-if="unsaved(t.id)" aria-label="something here isn't saved yet" /></button></div>
     <section v-show="tab === 'people'" aria-label="People">
-      <p class="muted small">The email address is the one they sign in with. It also has to be in the policy of your Cloudflare Access application.
+      <p class="muted small"><template v-if="byEmail">The email address is the one they sign in with. It also has to be in the policy of your Cloudflare Access application.</template>
+        <template v-else>Everybody here signs in with their own Jellyfin user name and password. </template>
+        May sign in: untick it, and they are signed out everywhere and can't come back.<template v-if="!byEmail"> It unticks itself when their user in Jellyfin was removed and made again: only tick it if that is the same person.</template>{{ ' ' }}
         <template v-if="d.tv">Plays from Browse: may start anything that is downloaded on the TV, for themselves (needs "Watches alone too"). Everybody in a group can already start what that group is on.</template>
         Has to be done with it: a title can only go from the disks once everybody ticked here has said "Done with it".</p>
       <table>
-        <thead><tr><th>Jellyfin user</th><th>Name</th><th>Email</th><th>Watches alone too</th><th v-if="d.tv">Plays from Browse</th><th>Has to be done with it</th><th>Notifications</th><th /></tr></thead>
+        <thead><tr><th>Jellyfin user</th><th>Name</th><th v-if="byEmail">Email</th><th>May sign in</th><th>Watches alone too</th><th v-if="d.tv">Plays from Browse</th><th>Has to be done with it</th><th>Notifications</th><th /></tr></thead>
         <tbody>
           <tr v-for="p in d.people" :key="p.id" :data-person="p.id" :class="{ changed: changed('p', p) }">
             <td>{{ p.account }}<span v-if="!p.jellyfin" class="tag">not in Jellyfin</span></td>
             <td><input v-model="p.name" maxlength="30" :aria-label="`Name of ${p.id}`"></td>
-            <td><input v-model="p.email" type="email" autocomplete="off" placeholder="not known yet" :aria-label="`Email of ${p.id}`"></td>
+            <td v-if="byEmail"><input v-model="p.email" type="email" autocomplete="off" placeholder="not known yet" :aria-label="`Email of ${p.id}`"></td>
+            <td class="mid"><input v-model="p.may" type="checkbox" :aria-label="`${p.id} may sign in`"></td>
             <td class="mid"><input v-model="p.solo" type="checkbox" :aria-label="`${p.id} watches alone too`"></td>
             <td v-if="d.tv" class="mid"><input v-model="p.direct" type="checkbox" :aria-label="`${p.id} plays from Browse`"></td>
             <td class="mid"><input v-model="p.main" type="checkbox" :aria-label="`${p.id} has to be done with it`"></td>
@@ -138,7 +142,8 @@ const flip = <T,>(l: T[], x: T) => l.includes(x) ? l.splice(l.indexOf(x), 1) : l
           <tr class="new">
             <td><input v-model="person.id" list="jellyfin" placeholder="Jellyfin user" autocapitalize="none" aria-label="New Jellyfin user"><datalist id="jellyfin"><option v-for="u in d.unknown" :key="u" :value="u" /></datalist></td>
             <td><input v-model="person.name" maxlength="30" placeholder="Name" aria-label="New name"></td>
-            <td><input v-model="person.email" type="email" autocomplete="off" placeholder="Email" aria-label="New email"></td>
+            <td v-if="byEmail"><input v-model="person.email" type="email" autocomplete="off" placeholder="Email" aria-label="New email"></td>
+            <td />
             <td class="mid"><input v-model="person.solo" type="checkbox" aria-label="New person watches alone too"></td>
             <td v-if="d.tv" class="mid"><input v-model="person.direct" type="checkbox" aria-label="New person plays from Browse"></td>
             <td class="mid"><input v-model="person.main" type="checkbox" aria-label="New person has to be done with it"></td><td />

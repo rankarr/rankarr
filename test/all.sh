@@ -23,14 +23,17 @@ story() { # test file, DEMO ("", 2, 3...)
   local all=("$u-demo" "$u-web"); [ -z "$split" ] || all+=("$u-work" "$u-adm")
   docker rm -f "$u-demo" "$u-web" "$u-work" "$u-adm" >/dev/null 2>&1
   mkdir -p "$out/$name"
+  # The first start is the most ordinary one: Jellyfin passwords, plain http, nothing in front. The others go through what plays Cloudflare Access.
+  local how="" at=http://localhost:8090 adm=http://localhost:8093
+  if [ -n "$empty" ]; then how=jellyfin at=http://172.31.$((200 - ${2:-1})).3:8080 adm=http://172.31.$((200 - ${2:-1})).3:8081; fi
   {
-    SPLIT=$split EMPTY=$empty DEMO=$2 ORIGIN=http://localhost:8090 ADMIN_ORIGIN=http://localhost:8093 test/demo-up.sh "$data" &&
+    SPLIT=$split EMPTY=$empty DEMO=$2 SIGN_IN=$how ORIGIN=$at ADMIN_ORIGIN=$adm test/demo-up.sh "$data" &&
     { for _ in $(seq 60); do docker logs "$work" 2>&1 | grep -q "read:" && break; sleep 0.5; done; true; } &&
     # The other stories start with everybody's email there; browser.mjs fills them in itself, on the admin page.
     { [ "$1" = browser.mjs ] || [ -n "$empty" ] || docker exec "$work" node -e "import('/app/lib/db.ts').then(({ open, run }) => run(open('/data'), \"UPDATE people SET email = id || '@example.com' WHERE email IS NULL\"))"; } &&
     docker run --rm --ipc host --user "$(id -u):$(id -g)" -e HOME=/tmp -e "PUSH_AT=http://172.31.$((200 - ${2:-1})).2:8092" --network "container:$u-demo" \
       -v "$out/npm/node_modules":/t/node_modules:ro -v "$PWD/test/$1":/t/$1:ro -v "$out/$name":/shots -w /t \
-      "mcr.microsoft.com/playwright:v$pw-noble" node "$1" http://localhost:8090 /shots http://localhost:8093
+      "mcr.microsoft.com/playwright:v$pw-noble" node "$1" $at /shots $adm
   } > "$out/$name.log" 2>&1
   local r=$?
   if [ $r -ne 0 ]; then

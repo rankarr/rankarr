@@ -9,6 +9,7 @@ export interface Aired { id: number, name: string, tmdb?: number, day?: string, 
 export function fakes(made: Made[], notOnDisk: Made[], people: string[]) {
   const played = new Map<string, { Played: boolean, PlaybackPositionTicks: number }>()   // "user/item"
   const stars = new Map<string, Made[]>(people.map(p => [p, []])); const renamed = new Map<string, string>()   // what a user is called now; the id stays
+  const off = new Set<string>(); const tokens = new Set<string>()   // users switched off in Jellyfin; who is still signed in there by Rankarr
   const items = made.map((m, i) => ({ m, id: `i${i}` }))
   const eps = () => items.flatMap(({ m, id }) => Array.from({ length: m.episodes ?? 0 }, (_, n) => ({ Id: `${id}e${n}`, Type: 'Episode', SeriesId: id, ParentIndexNumber: 1 + Math.floor(n / 12), IndexNumber: 1 + n % 12 }))
     .concat(m.episodes ? [{ Id: `${id}special`, Type: 'Episode', SeriesId: id, ParentIndexNumber: 0, IndexNumber: 1 }] : []))
@@ -70,9 +71,17 @@ export function fakes(made: Made[], notOnDisk: Made[], people: string[]) {
         originalLanguage: t.lang ?? (t.genres.includes('Animation') ? 'ja' : 'en'), keywords: t.genres.includes('Animation') ? [{ id: 210024, name: 'anime' }] : [] }) }
       return send({}, 404)
     }
+    // Signing in: everybody's password is "pw-" and their user name. It gives a token of theirs, to be handed in again.
+    if (p === '/Users/AuthenticateByName') {
+      const b = JSON.parse(raw); const n = ['seerr-admin', ...people].find(n => (renamed.get(n) ?? n).toLowerCase() === String(b.Username).toLowerCase())
+      if (!/DeviceId="/.test(req.headers.authorization ?? '')) return send({}, 400)
+      if (!n || off.has(n) || b.Pw !== `pw-${n}`) return send({}, 401)
+      tokens.add(`t-${n}`); return send({ User: { Name: renamed.get(n) ?? n, Id: `u-${n}` }, AccessToken: `t-${n}` })
+    }
+    if (p === '/Sessions/Logout') { tokens.delete(/Token="(.+)"/.exec(req.headers.authorization ?? '')?.[1] ?? ''); res.writeHead(204).end(); return }
     if (req.headers.authorization !== 'MediaBrowser Token="jk"') return send({}, 401)
     let m
-    if (p === '/Users') return send(['seerr-admin', 'tv', ...people].map(n => ({ Name: renamed.get(n) ?? n, Id: `u-${n}` })))
+    if (p === '/Users') return send(['seerr-admin', 'tv', ...people].map(n => ({ Name: renamed.get(n) ?? n, Id: `u-${n}`, Policy: { IsDisabled: off.has(n) } })))
     if ((m = p.match(/^\/Users\/u-(.+)$/)) && req.method === 'GET') return send({ Id: `u-${m[1]}`, Configuration: conf.get(m[1]!) ?? { SubtitleMode: 'Default', MyMediaExcludes: ['kept'] } })
     if (p === '/Users/Configuration') { conf.set(q.get('userId')!.slice(2), JSON.parse(raw)); res.writeHead(204).end(); return }
     if (p === '/Sessions') { const i = playing(); return send([{ Id: 'web', UserName: 'casey', Client: 'Jellyfin Web', SupportsRemoteControl: true }, { Id: 'key', UserName: 'tv', Client: 'jellyfin-key-rankarr', DeviceName: 'Jellyfin Server', SupportsRemoteControl: false }, ...(tv.on ? [{ Id: 'lounge', UserName: tv.user, Client: 'Jellium Desktop', SupportsRemoteControl: tv.hears, NowPlayingItem: i ?? undefined, PlayState: { PositionTicks: Math.round(where()), IsPaused: tv.paused, ...(tv.item && { AudioStreamIndex: tv.sound ?? sounds.get(tv.item)?.chosen, SubtitleStreamIndex: tv.words ?? sounds.get(tv.item)?.subbed }) } }] : [])]) }
@@ -102,7 +111,7 @@ export function fakes(made: Made[], notOnDisk: Made[], people: string[]) {
     }
     return send({}, 404)   // posters too: the pages then draw their own
   })
-  return { set clip(v: string) { clip = v }, tv, conf, sounds, intros, show, RUN, requests, media, setRoom: (n: number | null) => { room = n }, seasons, setMay: (m: string[]) => { may = m }, server, played, renamed, stars, calls, items, known: notOnDisk, setDown: (v: boolean) => { down = v }, remove: (id: string) => items.splice(items.findIndex(i => i.id === id), 1)[0]!, putBack: (i: typeof items[0]) => items.push(i),
+  return { off, tokens, set clip(v: string) { clip = v }, tv, conf, sounds, intros, show, RUN, requests, media, setRoom: (n: number | null) => { room = n }, seasons, setMay: (m: string[]) => { may = m }, server, played, renamed, stars, calls, items, known: notOnDisk, setDown: (v: boolean) => { down = v }, remove: (id: string) => items.splice(items.findIndex(i => i.id === id), 1)[0]!, putBack: (i: typeof items[0]) => items.push(i),
     start: (port = 0, host = '127.0.0.1') => new Promise<string>(r => server.listen(port, host, () => r(`http://127.0.0.1:${(server.address() as any).port}`))) }
 }
 

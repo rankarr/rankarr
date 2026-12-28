@@ -4,6 +4,7 @@ import { cleans, space, toLetGo } from '../../lib/going.ts'
 import { ownedBy } from '../../lib/people.ts'
 import { languagesFor } from '../../lib/languages.ts'
 import { pushKey } from '../../lib/phones.ts'
+import { SIGN_IN } from '../../lib/signin.ts'
 import { bossOf, canRedo, isSettled, lateOnes, listsOf, mayRequest, person, questions, rankings, reviewsOf } from '../../lib/lists.ts'
 // Whoever runs a changed version sets this to where its source is (LICENSE, section 13).
 const SOURCE = /^https?:\/\//.test(process.env.SOURCE_URL ?? '') ? process.env.SOURCE_URL! : 'https://github.com/rankarr/rankarr'
@@ -18,7 +19,7 @@ export default route(({ db, who, event }) => {
     failed: all(db, `SELECT k.id, k.kind, t.name FROM tasks k JOIN titles t ON t.id = k.title WHERE k.person = ? AND k.state = 'failed' AND k.finished > ?`, who, Date.now() - 86_400_000),
     late: lateOnes(db, who).length > 0, asks: questions(db, who).length > 0, mayRequest: mayRequest(db, who), mayPlay: person(db, who)!.direct === 1 && can(db, 'tv'), languages: languagesFor(db, who),
     cleans: cleans(db, who), low: cleans(db, who) && !!space(db)?.low,
-    types: namesOf(db), source: SOURCE, boss: bossOf(db), mains: mains(db).map(id => ({ id, name: person(db, id)!.name })),
+    types: namesOf(db), source: SOURCE, signOut: SIGN_IN === 'jellyfin', boss: bossOf(db), mains: mains(db).map(id => ({ id, name: person(db, id)!.name })),
     pushKey: pushKey(db),
     synced: Number(one(db, "SELECT value FROM meta WHERE key = 'synced'")?.value ?? 0),
   }

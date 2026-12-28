@@ -3,18 +3,20 @@
 import { spawn } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { open } from './lib/db.ts'
+import { signInBy } from './lib/signin.ts'
 
 type Env = Record<string, string | undefined>
 const ALL = ['PATH', 'HOME', 'TZ', 'NODE_ENV', 'DATA_DIR', 'OWNER', 'OWNER_EMAIL', 'PUSH_DEMO']
-export const WEB = ['PUBLIC_ORIGIN', 'TRUSTED_PROXY', 'ACCESS_ISSUER', 'ACCESS_AUD', 'SOURCE_URL']
-export const ADMIN = ['ADMIN_ORIGIN', 'ADMIN_PROXY', 'ADMIN_USERNAME', 'ADMIN_PASSWORD']
+export const WEB = ['PUBLIC_ORIGIN', 'SIGN_IN', 'TRUSTED_PROXY', 'ACCESS_ISSUER', 'ACCESS_AUD', 'SOURCE_URL']
+export const ADMIN = ['SIGN_IN', 'ADMIN_ORIGIN', 'ADMIN_PROXY', 'ADMIN_USERNAME', 'ADMIN_PASSWORD']
 const NOT_THE_WORKER = [...WEB.filter(k => k !== 'PUBLIC_ORIGIN'), ...ADMIN, 'ADMIN']
 export function parts(env: Env): { name: string, file: string, env: Env }[] {
   const only = (names: string[], more: Env): Env => ({ ...Object.fromEntries([...ALL, ...names].filter(k => env[k] !== undefined).map(k => [k, env[k]])), ...more })
+  const how = signInBy(env); const said: Env = { SIGN_IN: how ?? env.SIGN_IN }   // worked out here, as the admin page isn't told about Cloudflare
   return [
-    { name: 'web', file: '.output/server/index.mjs', env: only(WEB, { PORT: '8080' }) },
-    { name: 'admin', file: '.output/server/index.mjs', env: only(ADMIN, { ADMIN: '1', PORT: '8081' }) },
-    { name: 'worker', file: 'worker/index.ts', env: only(Object.keys(env).filter(k => !NOT_THE_WORKER.includes(k)), { PORT: '8082' }) },
+    { name: 'web', file: '.output/server/index.mjs', env: only([...WEB, ...how === 'jellyfin' ? ['JELLYFIN_URL'] : []], { ...said, PORT: '8080' }) },
+    { name: 'admin', file: '.output/server/index.mjs', env: only(ADMIN, { ...said, ADMIN: '1', PORT: '8081' }) },
+    { name: 'worker', file: 'worker/index.ts', env: only(Object.keys(env).filter(k => !NOT_THE_WORKER.includes(k)), { ...said, PORT: '8082' }) },
   ]
 }
 

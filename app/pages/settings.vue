@@ -15,6 +15,12 @@ async function save(id: string, body: object) {
 }
 const flip = <T,>(l: T[], x: T) => l.includes(x) ? l.filter(o => o !== x) : [...l, x]
 const me = useMe()
+// Signing out here also means no more notifications here; everywhere, none anywhere. The page to sign in comes by itself.
+async function signOut(everywhere: boolean) {
+  if (everywhere && !confirm('Sign out on every phone and computer? Notifications stop there too, until you turn them on again.')) return
+  busy.value = true
+  try { if (useNotify().value === 'on') await turnOff().catch(() => {}); await api('sign-out', { everywhere }); location.assign('/') } catch (e) { say((e as Error).message); busy.value = false }
+}
 const auto = (name: string) => [...new Intl.Segmenter('en').segment(name)][0]?.segment.toUpperCase() ?? ''
 </script>
 
@@ -33,6 +39,8 @@ const auto = (name: string) => [...new Intl.Segmenter('en').segment(name)][0]?.s
       </template></template>
     </section>
     <p v-if="me!.owns" class="muted small">Somebody missing here? {{ me!.boss }} adds new people.</p>
+    <section v-if="me!.signOut" class="panel stack" aria-label="Signed in"><p>You are signed in as {{ me!.name }}.</p>
+      <div class="row"><button :disabled="busy" @click="signOut(false)">Sign out</button><button class="plain" :disabled="busy" @click="signOut(true)">Sign out everywhere</button></div></section>
   </main>
 </template>
 

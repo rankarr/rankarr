@@ -6,7 +6,7 @@ What it does and why, for who wants to know, or wants to change it. The code poi
 
 **People and lists**
 
-- A person is a Jellyfin user with an email address. Seerr knows the same user, so a favourite here is a title on that person's watchlist there. The user name is only used to find them the first time: from then on they are known by Jellyfin's own id, so renaming a user in Jellyfin or Seerr changes nothing here.
+- A person is a Jellyfin user. Seerr knows the same user, so a favourite here is a title on that person's watchlist there. The user name is only used to find them the first time: from then on they are known by Jellyfin's own id, so renaming a user in Jellyfin or Seerr changes nothing here. Is that user gone, and does another one have the name now? Then the owner has to say on the admin page that it is the same person, before they can sign in: anybody in Jellyfin can take a name that is free.
 - A **group** is the people who watch together. It has an owner, who decides for the group: what is on, what is locked in, what is skipped. That can be undone for 30 days.
 - Somebody can also have a list of their own, for watching alone: no vote, just their best five and "Watch this".
 - Everybody sees everybody's favourites and votes.
@@ -138,13 +138,13 @@ What could go from the disk. **Rankarr only makes the list; it can't remove a fi
 
 - Vue and Nuxt for the pages and the web server, Node.js for the worker, TypeScript, and SQLite through Node's own module.
 - One image with three parts: the web app, the admin page and the worker. They share one database file. `start.ts` runs them side by side in one container, each with only its own settings; `compose.hardened.yml` gives each a container.
-- **The web app calls no other app.** It writes down a task, and the worker does it within seconds, after checking it against limits of its own. The reason: a Seerr or Jellyfin key is an administrator's, and the web app is what the internet can reach.
+- **The web app calls no other app**, but for one question to Jellyfin, without a key: is this password right? For everything else it writes down a task, and the worker does it within seconds, after checking it against limits of its own. The reason: a Seerr or Jellyfin key is an administrator's, and the web app is what the internet can reach.
 - The worker reads Jellyfin and Seerr every 15 minutes (`SYNC_SECONDS`), and looks for new favourites every 15 seconds (`STARS_SECONDS`) while somebody has Rankarr open.
 
 | Folder | What |
 | --- | --- |
-| `lib/` | The rules: `rank.ts` the ranking, `lists.ts` votes and queues, `tv.ts` the TV, `ahead.ts` requests, `going.ts` what can go, `people.ts` people and groups, `categories.ts` what goes where, `db.ts` the tables |
+| `lib/` | The rules: `rank.ts` the ranking, `lists.ts` votes and queues, `tv.ts` the TV, `ahead.ts` requests, `going.ts` what can go, `people.ts` people and groups, `signin.ts` who may come in and who stays signed in, `categories.ts` what goes where, `db.ts` the tables |
 | `worker/` | Everything that talks to Jellyfin, Seerr and AniList, and the notifications |
-| `server/` | The web server: `utils/ctx.ts` signs people in, `utils/admin.ts` is for the admin page |
+| `server/` | The web server: `middleware/auth.ts` lets nobody past who isn't signed in, `utils/signin.ts` asks Jellyfin, `utils/ctx.ts` reads what Cloudflare says, `utils/admin.ts` is for the admin page |
 | `app/` | The pages |
 | `test/` | Unit tests, and the made-up house with its browser tests |

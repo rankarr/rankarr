@@ -3,6 +3,7 @@ import { genreNames, listed } from './categories.ts'
 import { all, can, mains, one, run, stylesOf, tx, plainEmail, USER, type DB } from './db.ts'
 import { house } from './house.ts'
 import { CODES, houseLanguage } from './languages.ts'
+import { forgetAll, SIGN_IN } from './signin.ts'
 import { letters, membersOf, Refused, takesOf, setTakes, type Kind } from './lists.ts'
 
 const text = (v: unknown, what: string) => { const s = String(v ?? '').trim().slice(0, 30); if (!s) throw new Refused(`${what} is needed.`); return s }
@@ -55,15 +56,15 @@ export function ownerChanges(db: DB, who: string, id: unknown, c: GroupChange) {
 const accounts = (db: DB) => (JSON.parse(one(db, "SELECT value FROM meta WHERE key = 'jellyfin-users'")?.value ?? '[]') as ({ id: string, name: string } | string)[]).map(u => typeof u === 'string' ? { id: '', name: u } : u)
 export function everything(db: DB) {
   const inJellyfin = accounts(db); const set = house(db)
-  const people = all<{ id: string, account: string | null, name: string, email: string | null, direct: number, main: number }>(db, 'SELECT id, jellyfin AS account, name, email, direct, main FROM people ORDER BY sort')
+  const people = all<{ id: string, account: string | null, name: string, email: string | null, direct: number, main: number, shut: number }>(db, 'SELECT id, jellyfin AS account, name, email, direct, main, shut FROM people ORDER BY sort')
   const ofPerson = (p: { id: string, account: string | null }) => inJellyfin.find(u => p.account ? u.id === p.account : u.name === p.id)
   return {
-    people: people.map(p => ({ ...p, account: ofPerson(p)?.name ?? p.id, direct: p.direct === 1, main: p.main === 1, solo: membersOf(db, p.id).join() === p.id, jellyfin: !!ofPerson(p),
+    people: people.map(({ shut, ...p }) => ({ ...p, may: shut === 0, account: ofPerson(p)?.name ?? p.id, direct: p.direct === 1, main: p.main === 1, solo: membersOf(db, p.id).join() === p.id, jellyfin: !!ofPerson(p),
       phones: one(db, 'SELECT COUNT(*) n FROM phones WHERE person = ?', p.id)!.n as number, trouble: (one(db, 'SELECT value FROM meta WHERE key = ?', `phone ${p.id}`)?.value ?? null) as string | null })),
-    tv: can(db, 'tv'), ahead: can(db, 'ahead'), house: set, language: houseLanguage(db), languages: CODES, groups: groups(db), categories: listed(db), genres: genreNames, unknown: inJellyfin.filter(u => !set.hidden.includes(u.name) && !people.some(p => ofPerson(p) === u)).map(u => u.name),   // Jellyfin users Rankarr doesn't have
+    signIn: SIGN_IN, tv: can(db, 'tv'), ahead: can(db, 'ahead'), house: set, language: houseLanguage(db), languages: CODES, groups: groups(db), categories: listed(db), genres: genreNames, unknown: inJellyfin.filter(u => !set.hidden.includes(u.name) && !people.some(p => ofPerson(p) === u)).map(u => u.name),   // Jellyfin users Rankarr doesn't have
   }
 }
-export function savePerson(db: DB, b: { id?: unknown, name?: unknown, email?: unknown, solo?: unknown, direct?: unknown, main?: unknown }, isNew = false) {
+export function savePerson(db: DB, b: { id?: unknown, name?: unknown, email?: unknown, solo?: unknown, direct?: unknown, main?: unknown, may?: unknown }, isNew = false) {
   tx(db, () => {
     let id = String(b.id ?? '').trim().toLowerCase(); const name = text(b.name, 'A name'); const email = b.email ? plainEmail(String(b.email)) : null
     if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Refused('That is not an email address.')
@@ -83,6 +84,10 @@ export function savePerson(db: DB, b: { id?: unknown, name?: unknown, email?: un
     }
     if (typeof b.direct === 'boolean') run(db, 'UPDATE people SET direct = ? WHERE id = ?', Number(b.direct), id)
     if (typeof b.main === 'boolean') run(db, 'UPDATE people SET main = ? WHERE id = ?', Number(b.main), id)
+    if (typeof b.may === 'boolean') {
+      if (!b.may && one(db, 'SELECT admin FROM people WHERE id = ?', id)!.admin) throw new Refused('The owner of the house can always sign in.')
+      run(db, 'UPDATE people SET shut = ? WHERE id = ?', Number(!b.may), id); if (!b.may) forgetAll(db, id)
+    }
     if (!mains(db).length) throw new Refused('Somebody has to say when a title can go: leave at least one.')
     const has = membersOf(db, id).join() === id
     if (b.solo === true && !has) {

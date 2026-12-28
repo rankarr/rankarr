@@ -1,6 +1,6 @@
 // The only code that talks to Jellyfin, Seerr and AniList. Their answers come from outside, so TypeScript's types prove
 // nothing about them: what we use is checked here (list, text, num) before it goes into the database.
-import { plainId } from './accounts.ts'
+import { plainId } from '../lib/signin.ts'
 import type { Traits } from '../lib/categories.ts'
 import { A_DAY, THREE } from '../lib/settings.ts'
 export type Json = Record<string, any>
@@ -32,7 +32,7 @@ export function jellyfin(base: string, key: string) {
   const headers = { Authorization: `MediaBrowser Token="${key}"`, 'Content-Type': 'application/json' }
   const get = async (path: string) => json(await call(`Jellyfin ${path.split('?')[0]}`, base + path, { headers }))
   return {
-    async users() { return list(await get('/Users')).map(u => ({ id: String(u.Id), name: String(u.Name) })) },
+    async users() { return list(await get('/Users')).map(u => ({ id: String(u.Id), name: String(u.Name), off: u.Policy?.IsDisabled === true })) },
     // The rest of their settings stays: Jellyfin wants all of them back at once. "Smart": subtitles when the sound is in another language.
     async setLanguages(user: string, c: { sound: string | null, words: string | null }) {
       const conf = (await get(`/Users/${safe(user)}`))?.Configuration as Json | undefined; if (!conf) throw new Error('Jellyfin did not say what is set now')

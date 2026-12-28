@@ -44,7 +44,12 @@ CREATE TABLE IF NOT EXISTS people (
   direct INTEGER NOT NULL DEFAULT 0,  -- 1: may play anything on the TV from Browse (admin page)
   sound TEXT, words TEXT,             -- the languages they like (lib/languages.ts); empty: not chosen
   given TEXT,                         -- which of those their Jellyfin account has been given
-  main INTEGER NOT NULL DEFAULT 0     -- 1: nothing goes from the disks before they are done with it (admin page)
+  main INTEGER NOT NULL DEFAULT 0,    -- 1: nothing goes from the disks before they are done with it (admin page)
+  shut INTEGER NOT NULL DEFAULT 0     -- 1: can't sign in (admin page)
+);
+CREATE TABLE IF NOT EXISTS sessions (  -- who is signed in with Jellyfin, on which browser (lib/signin.ts)
+  id TEXT PRIMARY KEY,            -- not what the browser has, but what that comes to
+  person TEXT NOT NULL REFERENCES people(id) ON DELETE CASCADE, seen INTEGER NOT NULL
 );
 CREATE TABLE IF NOT EXISTS lists (  -- the groups, and the lists of people who also watch alone
   id TEXT PRIMARY KEY,
@@ -288,6 +293,7 @@ export function open(dir: string, owner: { user?: string, email?: string } = {})
     if (!db.prepare("SELECT 1 FROM pragma_table_info('people') WHERE name = 'jellyfin'").get()) db.exec('ALTER TABLE people ADD COLUMN jellyfin TEXT')
     if (!db.prepare("SELECT 1 FROM pragma_table_info('people') WHERE name = 'sound'").get()) db.exec('ALTER TABLE people ADD COLUMN sound TEXT; ALTER TABLE people ADD COLUMN words TEXT; ALTER TABLE people ADD COLUMN given TEXT')
     if (!db.prepare("SELECT 1 FROM pragma_table_info('people') WHERE name = 'main'").get()) db.exec('ALTER TABLE people ADD COLUMN main INTEGER NOT NULL DEFAULT 0; UPDATE people SET main = admin')
+    if (!db.prepare("SELECT 1 FROM pragma_table_info('people') WHERE name = 'shut'").get()) db.exec('ALTER TABLE people ADD COLUMN shut INTEGER NOT NULL DEFAULT 0')
     // The house's owner has every group that has none; a list of one person is theirs, and holds one series at a time.
     db.exec(`UPDATE lists SET owner = CASE (SELECT COUNT(*) FROM members m WHERE m.list = lists.id) WHEN 1 THEN (SELECT person FROM members m WHERE m.list = lists.id)
       ELSE (SELECT id FROM people WHERE admin = 1) END WHERE owner IS NULL;

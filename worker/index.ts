@@ -13,6 +13,7 @@ import { kept, measure, readSpace } from './going.ts'
 import { house, minutes } from '../lib/house.ts'
 import { moveOn } from '../lib/lists.ts'
 import { FAST, STARS, SYNC, wrong } from '../lib/settings.ts'
+import { origins } from '../lib/signin.ts'
 import { notify } from './notify.ts'
 import { pushKeys, send, type Phone } from './push.ts'
 import { tv } from './tv.ts'
@@ -58,7 +59,7 @@ async function starLoop() {
   }
 }
 const keys = pushKeys(db)
-const subject = E.PUBLIC_ORIGIN || 'https://github.com/rankarr/rankarr'   // whom a push service can ask; the site, not somebody's address
+const subject = origins(E.PUBLIC_ORIGIN).find(o => o.startsWith('https:')) ?? 'https://github.com/rankarr/rankarr'   // whom a push service can ask; the site, not somebody's address
 // Somebody is searching and waits for the answer. The web app touches a file, which wakes the worker at once without looking all the
 // time; the task loop asks too, should a touch get lost.
 const answering = new Set<number>()

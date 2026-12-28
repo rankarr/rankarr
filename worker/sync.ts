@@ -5,7 +5,8 @@ import { settle, sortAll } from '../lib/categories.ts'
 import { all, one, run, tx, ANIME, LIVE, TV_USER, type DB } from '../lib/db.ts'
 import { caughtUp, finishedAiring, isSequel, newSeason } from '../lib/lists.ts'
 import { counted, type Ep } from '../lib/upto.ts'
-import { inJellyfin, inSeerr, mayRequest, plainId } from './accounts.ts'
+import { plainId } from '../lib/signin.ts'
+import { inJellyfin, inSeerr, mayRequest, putOut } from './accounts.ts'
 import { airingOf, isNewSeason, list, num, text, tmdbPoster, traitsOf, withSaid, type Jellyfin, type Json, type Said, type Seerr } from './apps.ts'
 
 // Where Sonarr and Radarr keep what is theirs. Anything else (the Anime archive, the media share) never goes through "Done with it".
@@ -95,7 +96,7 @@ export async function sync(db: DB, dir: string, jf: Jellyfin, sr: Seerr) {
   })
 
   // --- Jellyfin: who has watched what
-  const { users, of } = await inJellyfin(db, jf)
+  const { users, of } = await inJellyfin(db, jf); putOut(db, { users, of })
   run(db, "INSERT OR REPLACE INTO meta VALUES ('jellyfin-users', ?)", JSON.stringify(users.map(u => ({ id: plainId(u.id), name: u.name.toLowerCase() })).filter(u => u.name !== TV_USER).sort((a, b) => a.name.localeCompare(b.name))))   // for the admin page
   const more: { who: string, had: number, id: number }[] = []   // had seen it all, and now there is a season they haven't begun
   for (const who of people) {

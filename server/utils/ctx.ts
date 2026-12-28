@@ -3,24 +3,27 @@ import { createRemoteJWKSet, jwtVerify } from 'jose'
 import { one, open, plainEmail, run, type DB } from '../../lib/db.ts'
 import { appName } from '../../lib/house.ts'
 import { bossOf, Refused } from '../../lib/lists.ts'
+import { origins, SIGN_IN } from '../../lib/signin.ts'
 
 const E = process.env
 export const DATA = E.DATA_DIR ?? '/data'
 const ISSUER = E.ACCESS_ISSUER ?? ''          // https://<team>.cloudflareaccess.com
 const AUDIENCE = E.ACCESS_AUD ?? ''           // the Access application's AUD tag (not a secret)
 const [ORIGIN_IS, PROXY_IS] = E.ADMIN === '1' ? [E.ADMIN_ORIGIN, E.ADMIN_PROXY] : [E.PUBLIC_ORIGIN, E.TRUSTED_PROXY]   // the admin page has its own
-const PROXY = (PROXY_IS ?? '').split(',').map(s => s.trim()).filter(Boolean)   // addresses of cloudflared, or of the admin page's reverse proxy; none: nobody gets in
-export const ORIGIN = (ORIGIN_IS ?? '').replace(/\/$/, '')   // https://..., as people type it; empty: nothing can be changed
+const PROXY = (PROXY_IS ?? '').split(',').map(s => s.trim()).filter(Boolean)   // addresses of cloudflared or another reverse proxy: with any here, everything else is refused
+export const ORIGINS = origins(ORIGIN_IS)   // as people type it; none: nothing can be changed
 
 let db: DB | undefined
 export const useDb = () => db ??= open(DATA, { user: E.OWNER, email: E.OWNER_EMAIL })
 
 let keys: ReturnType<typeof createRemoteJWKSet> | undefined
-export function fromProxy(event: H3Event) {
-  if (!PROXY.includes((event.node.req.socket.remoteAddress ?? '').replace(/^::ffff:/, ''))) throw createError({ statusCode: 403, statusMessage: 'Forbidden' })
-}
-export async function signedIn(event: H3Event): Promise<string> {
-  fromProxy(event)
+const peer = (event: H3Event) => (event.node.req.socket.remoteAddress ?? '').replace(/^::ffff:/, '')
+export function fromProxy(event: H3Event) { if (PROXY.length && !PROXY.includes(peer(event))) throw createError({ statusCode: 403, statusMessage: 'Forbidden' }) }
+// Which computer asks: as the reverse proxy saw it, and only if there is one. Anybody can write that header.
+export const whereFrom = (event: H3Event) => PROXY.length ? (getHeader(event, 'x-forwarded-for') ?? '').split(',').at(-1)!.trim() : peer(event)
+// Cloudflare's signed answer about who somebody is.
+export async function byCloudflare(event: H3Event): Promise<string> {
+  if (!PROXY.length) throw createError({ statusCode: 403, statusMessage: 'Forbidden' })
   if (!ISSUER || !AUDIENCE) throw createError({ statusCode: 403, statusMessage: 'Forbidden' })
   const token = getHeader(event, 'cf-access-jwt-assertion')
   if (!token) throw createError({ statusCode: 401, statusMessage: 'Not signed in' })
@@ -28,8 +31,9 @@ export async function signedIn(event: H3Event): Promise<string> {
   let email: unknown
   try { email = (await jwtVerify(token, keys, { issuer: ISSUER, audience: AUDIENCE, algorithms: ['RS256'], requiredClaims: ['exp', 'email'] })).payload.email }
   catch { throw createError({ statusCode: 401, statusMessage: 'Not signed in' }) }
-  const who = typeof email === 'string' && email ? one(useDb(), 'SELECT id FROM people WHERE email = ?', plainEmail(email)) : undefined
+  const who = typeof email === 'string' && email ? one(useDb(), 'SELECT id, shut FROM people WHERE email = ?', plainEmail(email)) : undefined
   if (!who) throw createError({ statusCode: 403, statusMessage: 'Not on the list', message: `You are signed in, but ${appName(useDb())} does not know this email address yet. Ask ${bossOf(useDb())} to add it.` })
+  if (who.shut) throw createError({ statusCode: 403, statusMessage: 'Not on the list', message: `You can't sign in here now. Ask ${bossOf(useDb())}.` })
   return who.id as string
 }
 

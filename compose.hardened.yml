@@ -1,5 +1,6 @@
-# Rankarr in three containers instead of one, so that what the internet can reach never holds a key. README, "Safety".
-# The same .env and the same data as compose.example.yml: one can take the other's place.
+# Rankarr for away from home too: through a Cloudflare tunnel, with Cloudflare Access in front, and in three containers instead of one, so that
+# what the internet can reach never holds a key. README, "Away from home" and "Safety".
+# The same .env, with the Cloudflare part filled in, and the same data as compose.example.yml: one can take the other's place.
 x-rankarr: &rankarr
   image: ghcr.io/rankarr/rankarr:latest   # or a version of its own, such as :0.1.0
   restart: unless-stopped
@@ -16,11 +17,13 @@ services:
     environment:
       TZ: ${TZ}
       OWNER: ${OWNER}
-      OWNER_EMAIL: ${OWNER_EMAIL}
-      PUBLIC_ORIGIN: https://${PUBLIC_HOST}
+      OWNER_EMAIL: ${OWNER_EMAIL:-}
+      PUBLIC_ORIGIN: ${PUBLIC_ORIGIN}
+      SIGN_IN: ${SIGN_IN:-cloudflare}
       TRUSTED_PROXY: 172.29.80.2   # cloudflared, below
-      ACCESS_ISSUER: ${ACCESS_ISSUER}
-      ACCESS_AUD: ${ACCESS_AUD}
+      ACCESS_ISSUER: ${ACCESS_ISSUER:-}
+      ACCESS_AUD: ${ACCESS_AUD:-}
+      JELLYFIN_URL: ${JELLYFIN_URL}   # only used with SIGN_IN=jellyfin, to have a password looked at
       SOURCE_URL: ${SOURCE_URL:-}
     networks: [rankarr]
     healthcheck: &health
@@ -35,8 +38,9 @@ services:
     environment:
       TZ: ${TZ}
       OWNER: ${OWNER}
-      OWNER_EMAIL: ${OWNER_EMAIL}
-      PUBLIC_ORIGIN: https://${PUBLIC_HOST}
+      OWNER_EMAIL: ${OWNER_EMAIL:-}
+      PUBLIC_ORIGIN: ${PUBLIC_ORIGIN}
+      SIGN_IN: ${SIGN_IN:-cloudflare}
       JELLYFIN_URL: ${JELLYFIN_URL}
       JELLYFIN_KEY: ${JELLYFIN_KEY}
       SEERR_URL: ${SEERR_URL}
@@ -58,11 +62,12 @@ services:
     environment:
       TZ: ${TZ}
       OWNER: ${OWNER}
-      OWNER_EMAIL: ${OWNER_EMAIL}
+      OWNER_EMAIL: ${OWNER_EMAIL:-}
+      SIGN_IN: ${SIGN_IN:-cloudflare}
       ADMIN: "1"
       ADMIN_USERNAME: ${ADMIN_USERNAME}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD}
-      ADMIN_ORIGIN: https://${ADMIN_HOST}
+      ADMIN_ORIGIN: ${ADMIN_ORIGIN}
       ADMIN_PROXY: 172.29.80.3   # caddy, below
     networks: [rankarr]
     healthcheck: *health
@@ -80,17 +85,17 @@ services:
       rankarr:
         ipv4_address: 172.29.80.2
 
-  # https for the admin page, with a certificate of its own: README, "Installing it", says how your computer comes to trust it.
-  # ADMIN_HOST has to lead to this machine.
+  # https for the admin page, with a certificate of its own: README, "Away from home", says how your computer comes to trust it.
+  # The name in ADMIN_ORIGIN has to lead to this machine.
   caddy:
     image: caddy:2-alpine
     restart: unless-stopped
-    ports: ["${ADMIN_ADDRESS:?set ADMIN_ADDRESS in .env}:443:443"]   # only on your home address: Docker opens a port past most firewalls
+    ports: ["${HOME_ADDRESS:?set HOME_ADDRESS in .env}:443:443"]   # only on your home address: Docker opens a port past most firewalls
     cap_drop: [ALL]
     cap_add: [NET_BIND_SERVICE]
     security_opt: ["no-new-privileges:true"]
     environment:
-      ADMIN_HOST: ${ADMIN_HOST}
+      ADMIN_ORIGIN: ${ADMIN_ORIGIN}
     configs:
       - source: caddyfile
         target: /etc/caddy/Caddyfile
@@ -102,7 +107,7 @@ services:
 configs:
   caddyfile:
     content: |
-      https://{$$ADMIN_HOST} {
+      {$$ADMIN_ORIGIN} {
         tls internal
         request_body {
           max_size 100KB

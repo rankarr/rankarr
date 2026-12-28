@@ -25,7 +25,7 @@ export interface Me {
   languages: { sound: string | null, words: string | null, tv: boolean, account: boolean, house: string | null, codes: string[] } | null,
   late: boolean, asks: boolean, mayRequest: boolean, mayPlay: boolean, cleans: boolean, low: boolean,
   failed: { id: number, kind: string, name: string }[], synced: number, pushKey: string | null,
-  types: { id: PartName, name: string }[], source: string, boss: string, mains: { id: string, name: string }[]   // the owner of the house; whose "Done with it" counts
+  types: { id: PartName, name: string }[], source: string, signOut: boolean, boss: string, mains: { id: string, name: string }[]   // the owner of the house; whose "Done with it" counts
 }
 
 // The categories of the admin page (lib/categories.ts), by id, in their order. With only one there is nothing to choose, and nothing says which.
@@ -52,7 +52,7 @@ export async function api<T = unknown>(path: string, body?: object): Promise<T> 
     method: body ? 'POST' : 'GET', redirect: 'manual',
     headers: body ? { 'Content-Type': 'application/json' } : {}, body: body && JSON.stringify(body),
   }).catch(() => { throw new Error('No connection. Try again in a moment.') })
-  // After a month Cloudflare wants a new sign-in and answers with a redirect: load the page again to get there.
+  // Not signed in any more (Cloudflare answers that with a redirect): load the page again to get to where one signs in.
   if (r.type === 'opaqueredirect' || r.status === 401) { location.reload(); return new Promise<T>(() => {}) }
   const data = await r.json().catch(() => null)
   if (!r.ok) throw new Error(data?.message || 'Something went wrong.')
