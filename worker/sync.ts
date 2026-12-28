@@ -5,6 +5,7 @@ import { settle, sortAll } from '../lib/categories.ts'
 import { all, one, run, tx, ANIME, LIVE, TV_USER, type DB } from '../lib/db.ts'
 import { caughtUp, finishedAiring, isSequel, newSeason } from '../lib/lists.ts'
 import { counted, type Ep } from '../lib/upto.ts'
+import { inJellyfin, inSeerr, mayRequest, plainId } from './accounts.ts'
 import { airingOf, isNewSeason, list, num, text, tmdbPoster, traitsOf, withSaid, type Jellyfin, type Json, type Said, type Seerr } from './apps.ts'
 
 // Where Sonarr and Radarr keep what is theirs. Anything else (the Anime archive, the media share) never goes through "Done with it".
@@ -60,9 +61,7 @@ function busy(db: DB, who: string, title: number, kinds: string[], since: number
 // looks every few seconds: a handful of small questions. What differs from here, or null; the read that follows sorts it out.
 export async function starNews(db: DB, sr: Seerr): Promise<string | null> {
   const began = Date.now(); const news: string[] = []
-  for (const u of await sr.users()) {
-    const who = u.name.toLowerCase()
-    if (!one(db, 'SELECT 1 FROM people WHERE id = ?', who)) continue
+  for (const [who, u] of await inSeerr(db, sr)) {
     const theirs = new Set((await sr.stars(u.id)).map(s => `${s.kind} ${s.tmdb}`))
     const ours = new Map(all(db, 'SELECT t.id, t.kind, t.tmdb FROM stars s JOIN titles t ON t.id = s.title WHERE s.person = ? AND t.tmdb IS NOT NULL', who).map(t => [`${t.kind} ${t.tmdb}`, t.id as number]))
     for (const s of new Set([...theirs, ...ours.keys()])) if (theirs.has(s) !== ours.has(s)) {
@@ -97,11 +96,11 @@ export async function sync(db: DB, dir: string, jf: Jellyfin, sr: Seerr) {
   })
 
   // --- Jellyfin: who has watched what
-  const users = new Map((await jf.users()).map(u => [u.name.toLowerCase(), u.id]))
-  run(db, "INSERT OR REPLACE INTO meta VALUES ('jellyfin-users', ?)", JSON.stringify([...users.keys()].filter(n => !hidden.has(n)).sort()))   // for the admin page
+  const { users, of } = await inJellyfin(db, jf)
+  run(db, "INSERT OR REPLACE INTO meta VALUES ('jellyfin-users', ?)", JSON.stringify(users.map(u => ({ id: plainId(u.id), name: u.name.toLowerCase() })).filter(u => !hidden.has(u.name)).sort((a, b) => a.name.localeCompare(b.name))))   // for the admin page
   const more: { who: string, had: number, id: number }[] = []   // had seen it all, and now there is a season they haven't begun
   for (const who of people) {
-    const user = users.get(who)
+    const user = of.get(who)?.id
     if (!user) continue
     const count = new Map<number, [number, number]>()
     const parts = new Map<number, Ep[]>(all(db, 'SELECT title FROM upto WHERE person = ?', who).map(r => [r.title as number, []]))   // "Seen part of it"
@@ -142,11 +141,9 @@ export async function sync(db: DB, dir: string, jf: Jellyfin, sr: Seerr) {
 
   // --- Seerr: everyone's stars
   const posters = new Map<number, string>()
-  const inSeerr = await sr.users()
-  run(db, "INSERT OR REPLACE INTO meta VALUES ('requesters', ?)", JSON.stringify(inSeerr.filter(u => u.mayRequest).map(u => u.name.toLowerCase())))   // who sees "Get it now"
-  for (const u of inSeerr) {
-    const who = u.name.toLowerCase()
-    if (!people.includes(who)) continue
+  const accounts = await inSeerr(db, sr)
+  run(db, "INSERT OR REPLACE INTO meta VALUES ('requesters', ?)", JSON.stringify(mayRequest(accounts)))   // who sees "Get it now"
+  for (const [who, u] of accounts) {
     const theirs = new Set<number>()
     for (const s of await sr.stars(u.id)) {
       let id = one(db, 'SELECT id FROM titles WHERE kind = ? AND tmdb = ?', s.kind, s.tmdb)?.id as number | undefined

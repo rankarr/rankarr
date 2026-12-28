@@ -8,6 +8,7 @@ import type { AddressInfo } from 'node:net'
 import { all, one, run, type Season } from '../lib/db.ts'
 import { open } from './house.ts'
 import * as L from '../lib/lists.ts'
+import * as P from '../lib/people.ts'
 import { anilist, airingOf, isNewSeason, jellyfin, seerr, traitsOf, withSaid } from '../worker/apps.ts'
 import { answer, dueSeasons, readSeason, tidy } from '../worker/find.ts'
 import { starNews, sync } from '../worker/sync.ts'
@@ -45,6 +46,19 @@ test('a star goes to Seerr as that person, survives a read, and undo removes it'
   L.undo(db, 'alice'); await work(); assert.equal(f.stars.get('alice')!.length, 0)
   f.stars.set('jude', [f.items[1]!.m]); await read(); assert.ok(one(db, "SELECT 1 FROM stars WHERE person = 'jude'"))
   f.stars.set('jude', []); await new Promise(r => setTimeout(r, 5)); await read(); assert.ok(!one(db, "SELECT 1 FROM stars WHERE person = 'jude'"))
+})
+test('people go by Jellyfin\'s id: another user name changes nothing, and whoever gets the old one is somebody else', async (t) => {
+  const { f, db, id, read, work } = await world(t); await read(); assert.equal(one(db, "SELECT jellyfin FROM people WHERE id = 'jude'")!.jellyfin, 'ujude')
+  f.renamed.set('jude', 'Jude.New'); f.renamed.set('cooper', 'Jude'); f.setMay(['jude']); f.stars.set('jude', [f.items[1]!.m]); f.stars.set('cooper', [f.items[0]!.m]); f.played.set('u-jude/i0', { Played: true, PlaybackPositionTicks: 0 }); f.played.set('u-cooper/i1', { Played: true, PlaybackPositionTicks: 0 })
+  await read(); assert.deepEqual(all(db, 'SELECT person, title FROM stars ORDER BY person').map(s => [s.person, s.title]), [['cooper', id(1)], ['jude', id(2)]]); assert.deepEqual(all(db, 'SELECT person, title FROM seen ORDER BY person').map(s => [s.person, s.title]), [['cooper', id(2)], ['jude', id(1)]])
+  assert.deepEqual(['jude', 'cooper'].map(p => L.mayRequest(db, p)), [true, false]); L.swipe(db, 'jude', id(3), 'new', 'right'); await work(); assert.deepEqual([f.stars.get('jude')!.map(s => s.name), f.stars.get('cooper')!.length], [['Two', 'Show'], 1])
+  const e = P.everything(db); assert.deepEqual(e.people.filter(p => ['jude', 'cooper'].includes(p.id)).map(p => [p.id, p.account, p.jellyfin]).sort(), [['cooper', 'jude', true], ['jude', 'jude.new', true]]); assert.deepEqual(e.unknown, ['seerr-admin'])
+})
+test('a user name somebody here once had can be added; the same user twice cannot; made again in Jellyfin, it is linked again', async (t) => {
+  const { f, db, read } = await world(t); await read(); run(db, "DELETE FROM people WHERE id = 'cooper'"); f.renamed.set('jude', 'other'); f.renamed.set('cooper', 'jude'); await read()
+  P.savePerson(db, { id: 'jude', name: 'Second' }, true); assert.deepEqual(P.everything(db).people.filter(p => p.id.startsWith('jude')).map(p => [p.id, p.name, p.account]), [['jude', 'Jude', 'other'], ['jude-2', 'Second', 'jude']])
+  assert.throws(() => P.savePerson(db, { id: 'jude', name: 'Third' }, true), /here already/); assert.throws(() => P.savePerson(db, { id: 'other', name: 'Third' }, true), /here already/)
+  run(db, "UPDATE people SET jellyfin = 'gone' WHERE id = 'alice'"); await read(); assert.equal(one(db, "SELECT jellyfin FROM people WHERE id = 'alice'")!.jellyfin, 'ualice')
 })
 test('a star given or taken in Seerr is news until it has been read; one given here is not', async (t) => {
   const { f, db, sr, id, read, work } = await world(t); await read(); const news = () => starNews(db, sr); assert.equal(await news(), null)

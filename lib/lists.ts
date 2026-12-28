@@ -964,6 +964,7 @@ export function card(db: DB, id: number, who?: string, list = '') {
     partway: !!mine && mine.watched > 0 && !(who && seenBy(db, id).includes(who)),
     // yours to say "Not now" to: a favourite, or something you have seen and aren't done with
     own: !!who && (seenBy(db, id).includes(who) || starred(db, who, id)) && choiceOf(db, who, id) !== 'done' && !all(db, `SELECT 1 WHERE ${away(':p')}`, { ...at, p: who }).length,
+    toSee: list ? membersOf(db, list).some(p => p !== who && !seenBy(db, id).includes(p)) : false,   // somebody else in that group hasn't seen it
     seen: !!who && seenBy(db, id).includes(who), canUnsee: !!who && marked(db, who, id) !== null, done: !!who && choiceOf(db, who, id) === 'done',
     score: who ? (one(db, 'SELECT score FROM ratings WHERE person = ? AND title = ?', who, id)?.score ?? null) as number | null : null,
   }
@@ -1294,7 +1295,7 @@ function lastDecision(db: DB, list: string, kind: Kind, part: Style) {
 }
 const undoable = (db: DB, list: string, who: string, kind: Kind, part: Style) => {
   const h = decides(db, list, who) ? lastDecision(db, list, kind, part) : undefined
-  return h ? { id: h.id as number, what: h.what as typeof UNDOABLE[number], name: h.name as string } : null
+  return h ? { id: h.id as number, title: h.title as number, what: h.what as typeof UNDOABLE[number], name: h.name as string } : null
 }
 // How things stand now for a title's queue, or for a film; what a decision or its undoing changes is all in here.
 type Now = { votes: Record<string, any>[], tonight: Record<string, any> | null, skip: number | null } | Standing
@@ -1313,7 +1314,7 @@ function lastUndone(db: DB, list: string, kind: Kind, part: Style) {
 }
 const redoable = (db: DB, list: string, who: string, kind: Kind, part: Style) => {
   const h = decides(db, list, who) ? lastUndone(db, list, kind, part) : undefined
-  return h ? { id: h.id as number, what: h.d.was as typeof UNDOABLE[number], name: h.name as string } : null
+  return h ? { id: h.id as number, title: h.title as number, what: h.d.was as typeof UNDOABLE[number], name: h.name as string } : null
 }
 const partOfDecision = (db: DB, list: string, id: number) => {
   const t = one(db, 'SELECT t.kind, t.style FROM history h JOIN titles t ON t.id = h.title WHERE h.id = ? AND h.list = ?', id, list)
@@ -1404,14 +1405,14 @@ export function view(db: DB, list: string, who: string) {
       const lost = notFound(db); const no = notHere(db, list, who); const alone = membersOf(db, list).length === 1
       const about = (id: number) => { const t = title(db, id); return { id, name: t.name as string, kind: t.kind as Kind, part: t.style as Style | null } }
       const why = [
-        ...resting(db, list, who).map(r => ({ ...about(r.id), why: r.until === null ? 'done' as const : r.here ? 'not now' as const : 'not now anywhere' as const, who: names.get(who)!, until: r.until })),
-        ...(alone ? [] : [...no].map(id => ({ ...about(id), why: 'not here' as const, who: names.get(who)!, until: null }))),
+        ...resting(db, list, who).map(r => ({ ...about(r.id), why: r.until === null ? 'done' as const : r.here ? 'not now' as const : 'not now anywhere' as const, me: true, who: names.get(who)!, until: r.until })),
+        ...(alone ? [] : [...no].map(id => ({ ...about(id), why: 'not here' as const, me: true, who: names.get(who)!, until: null }))),
         ...(['series', 'film'] as const).flatMap(kind => { const inVote = new Set(groupOrder(db, list, kind)); return groupOrder(db, list, kind, undefined, true).filter(id => !inVote.has(id)) }).filter(id => lost.has(id) || airing(db, id) || stopped(db, id)).map(id => lost.has(id)
-          ? { ...about(id), why: 'not found' as const, who: '', until: null } : airing(db, id) ? { ...about(id), why: 'airing' as const, who: '', until: null }
-          : { ...about(id), why: 'stopped' as const, who: held(db, who).has(id) ? names.get(who)! : '', until: Date.parse(title(db, id).air_next) }),
+          ? { ...about(id), why: 'not found' as const, me: false, who: '', until: null } : airing(db, id) ? { ...about(id), why: 'airing' as const, me: false, who: '', until: null }
+          : { ...about(id), why: 'stopped' as const, me: held(db, who).has(id), who: held(db, who).has(id) ? names.get(who)! : '', until: Date.parse(title(db, id).air_next) }),
         ...[...elsewhere(db, list)].filter(([id]) => title(db, id).kind === 'series' && groupOrder(db, list, 'series').includes(id))   // its name only to who is in it
-          .map(([id, l]) => ({ ...about(id), why: 'elsewhere' as const, who: membersOf(db, l).includes(who) ? one(db, 'SELECT name FROM lists WHERE id = ?', l)!.name as string : 'Another group', until: null }))]
-        .filter((o, i, l) => l.findIndex(x => x.id === o.id) === i).map(o => ({ ...o, mine: o.why !== 'elsewhere' && o.who === names.get(who) }))   // one reason at a time
+          .map(([id, l]) => ({ ...about(id), why: 'elsewhere' as const, me: false, who: membersOf(db, l).includes(who) ? one(db, 'SELECT name FROM lists WHERE id = ?', l)!.name as string : 'Another group', until: null }))]
+        .filter((o, i, l) => l.findIndex(x => x.id === o.id) === i).map(({ me, ...o }) => ({ ...o, mine: me }))   // one reason at a time
       return [...why.filter(o => o.mine), ...why.filter(o => !o.mine)]
     })(),
     // A queue for each style the list watches; one with no series to its name yet stays away.
@@ -1428,7 +1429,8 @@ export function view(db: DB, list: string, who: string) {
         queue: [0, 1, 2].map(s => q.has(s) ? card(db, q.get(s)!, who, list) : null),
         seenTo: q.has(0) ? seenTo(db, list, q.get(0)!) : null,
         round: r && {
-          style, place: r.place, at: r.at, step: r.final === null ? 'propose' as const : 'final' as const, waiting: r.waiting.map(name), empty: r.empty.map(name),
+          style, place: r.place, at: r.at, step: r.final === null ? 'propose' as const : 'final' as const, waiting: r.waiting.map(name),
+          asked: r.waiting.includes(who), others: r.waiting.filter(p => p !== who && !r.empty.includes(p)).map(name), empty: r.empty.filter(p => p !== who).map(name),   // asked: this person
           done: membersOf(db, list).filter(p => r.final === null ? r.entered.has(p) : r.ballots.has(p)).map(name),
           next: next.slice(0, 1).map(id => card(db, id, who, list)), left: next.length, mine: mine.map(id => card(db, id, who, list)), entered: r.entered.has(who),
           field: r.field.map((id) => {

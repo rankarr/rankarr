@@ -1,5 +1,6 @@
 // The lounge TV: starts what somebody pressed in Rankarr, follows what plays there, and keeps the TV's own marks in order.
 // The TV is signed in to Jellyfin as a user of its own (TV_USER). docs/how-it-works.md "Who is watching".
+import { inJellyfin } from './accounts.ts'
 import { all, one, run, TV_USER, type DB } from '../lib/db.ts'
 import { APP } from '../lib/name.ts'
 import { FULL_SCREEN, TV_APP } from '../lib/settings.ts'
@@ -100,7 +101,7 @@ export function tv(db: DB, jf: Jellyfin, write: Set<string>, log: (m: string) =>
     const { run: r, from } = runOf(db, list, title)
     await clear(u, title); endDirect(db, title, isDirect(db, list, title) ? list : '')
     if (from && !(begun(list, title).to && membersOf(db, list).length > 1)) {   // set by hand or from Browse, partway: what whoever did that has watched, unless all of them said how far they are. All of it means from the beginning
-      const them = (await jf.users()).find(x => x.name.toLowerCase() === from)?.id
+      const them = (await inJellyfin(db, jf)).of.get(from)?.id
       const l = them ? await episodesOf(them, title) : []; const last = l.findLastIndex(e => mark(e).played)
       if (last < l.length - 1) await put(u, l.slice(0, last + 1).map(e => [String(e.Id), true, 0]))
     }

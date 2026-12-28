@@ -6,7 +6,7 @@ What it does and why, for who wants to know, or wants to change it. The code poi
 
 **People and lists**
 
-- A person is a Jellyfin user with an email address. Seerr knows the same user, so a favourite here is a title on that person's watchlist there.
+- A person is a Jellyfin user with an email address. Seerr knows the same user, so a favourite here is a title on that person's watchlist there. The user name is only used to find them the first time: from then on they are known by Jellyfin's own id, so renaming a user in Jellyfin or Seerr changes nothing here.
 - A **group** is the people who watch together. It has an owner, who decides for the group: what is on, what is locked in, what is skipped. That can be undone for 30 days.
 - Somebody can also have a list of their own, for watching alone: no vote, just their best five and "Watch this".
 - Everybody sees everybody's favourites and votes.

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // One queue of a group: what is on now, what comes next and third, and the vote for the first free place.
-const props = defineProps<{ v: ListView, q: Queue, busy: boolean, me: string }>()
+const props = defineProps<{ v: ListView, q: Queue, busy: boolean }>()
 const emit = defineEmits<{ act: [body: Record<string, unknown>] }>()
 const known = ref<{ id: number, name: string, year: number | null, style: string }[]>([])
 const current = ref<number | ''>('')
@@ -34,8 +34,8 @@ function end(how: 'finished' | 'dropped') {
     <section v-if="q.round" class="panel stack round">
       <div><h2>{{ q.queue[0] ? `What comes after ${q.queue[q.round.place - 1]!.name}?` : 'What do you watch first?' }}</h2>
         <p class="steps small"><span :class="{ on: q.round.step === 'propose' }">1 Your five</span><span :class="{ on: q.round.step === 'final' }">2 The final</span></p></div>
-      <SeriesPropose v-if="q.round.step === 'propose'" :v="v" :r="q.round" :busy="busy" :me="me" @act="b => emit('act', b)" />
-      <SeriesFinal v-else :v="v" :key="q.round.at" :r="q.round" :busy="busy" :me="me" @act="b => emit('act', b)" />
+      <SeriesPropose v-if="q.round.step === 'propose'" :v="v" :r="q.round" :busy="busy" @act="b => emit('act', b)" />
+      <SeriesFinal v-else :v="v" :key="q.round.at" :r="q.round" :busy="busy" @act="b => emit('act', b)" />
     </section>
     <p v-else-if="!q.queue[2]" class="muted">No favourites here to choose from. <NuxtLink to="/swipe">Swipe some in.</NuxtLink></p>
     <details v-if="!q.queue[0] && v.decides">

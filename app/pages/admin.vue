@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // The admin page, for a computer: at home only, with a login of its own (server/utils/admin.ts).
 import type { Rules } from '~/components/CategoryRules.vue'
-interface Person { id: string, name: string, email: string | null, solo: boolean, direct: boolean, main: boolean, jellyfin: boolean, phones: number, trouble: string | null }
+interface Person { id: string, account: string, name: string, email: string | null, solo: boolean, direct: boolean, main: boolean, jellyfin: boolean, phones: number, trouble: string | null }
 interface Group { id: string, name: string, icon: string, owner: string, members: string[], series: PartName[], film: PartName[] }
 interface Category { id: string, name: string, rules: Rules, film: number, series: number }
 interface All { people: Person[], groups: Group[], categories: Category[], genres: { id: string, name: string }[], unknown: string[] }
@@ -60,7 +60,7 @@ function removeGroup(g: Group) {
 // Categories. What the rules would do is asked while they are being changed; nothing happens before Save.
 const none = (): Rules => ({ languages: [], countries: [], genres: [], keywords: [], without: [] })
 const category = ref({ name: '', rules: none() })
-const EXAMPLES: { name: string, rules: Partial<Rules> }[] = [{ name: 'Asian', rules: { languages: ['ja', 'zh', 'cn', 'ko'] } }, { name: 'Kids', rules: { genres: ['kids', 'family'] } }, { name: 'Documentaries', rules: { genres: ['documentary'] } }]
+const EXAMPLES: { name: string, rules: Partial<Rules> }[] = [{ name: 'Kids', rules: { genres: ['kids', 'family'] } }, { name: 'Documentaries', rules: { genres: ['documentary'] } }]
 const some = (n: { film: number, series: number }) => `${n.film} ${n.film === 1 ? 'film' : 'films'} and ${n.series} series`
 const own = computed(() => d.value.categories.filter(c => c.id !== 'anime' && c.id !== 'other')); const rest = computed(() => d.value.categories.find(c => c.id === 'other')); const isAnime = computed(() => d.value.categories.find(c => c.id === 'anime'))
 const saveCategory = (c: Category) => run(async () => show(await call<All>('save', { do: 'category', id: c.id, name: c.name, rules: c.rules }), `c ${c.id}`), `${c.name} saved`)
@@ -112,7 +112,7 @@ const flip = <T,>(l: T[], x: T) => l.includes(x) ? l.splice(l.indexOf(x), 1) : l
         <thead><tr><th>Jellyfin user</th><th>Name</th><th>Email</th><th>Watches alone too</th><th>Plays from Browse</th><th>Has to be done with it</th><th>Notifications</th><th /></tr></thead>
         <tbody>
           <tr v-for="p in d.people" :key="p.id" :data-person="p.id" :class="{ changed: changed('p', p) }">
-            <td>{{ p.id }}<span v-if="!p.jellyfin" class="tag">not in Jellyfin</span></td>
+            <td>{{ p.account }}<span v-if="!p.jellyfin" class="tag">not in Jellyfin</span></td>
             <td><input v-model="p.name" maxlength="30" :aria-label="`Name of ${p.id}`"></td>
             <td><input v-model="p.email" type="email" autocomplete="off" placeholder="not known yet" :aria-label="`Email of ${p.id}`"></td>
             <td class="mid"><input v-model="p.solo" type="checkbox" :aria-label="`${p.id} watches alone too`"></td>

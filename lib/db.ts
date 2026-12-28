@@ -35,7 +35,8 @@ CREATE TABLE IF NOT EXISTS wins (
 `
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS people (
-  id TEXT PRIMARY KEY,            -- the Jellyfin user name
+  id TEXT PRIMARY KEY,            -- the Jellyfin user name they were added with; it stays this when that changes
+  jellyfin TEXT,                  -- Jellyfin's own id for that user: what everything there and in Seerr goes by (worker/accounts.ts)
   name TEXT NOT NULL,
   email TEXT UNIQUE,
   admin INTEGER NOT NULL DEFAULT 0,
@@ -267,7 +268,7 @@ export type Style = string
 export const ANIME = 'anime'; export const OTHER = 'other'   // the two that aren't made on the admin page
 export const stylesOf = (db: DB): Style[] => all(db, 'SELECT id FROM categories ORDER BY id = ?, id <> ?, sort', OTHER, ANIME).map(c => c.id as Style)
 export const hasAnime = (db: DB) => !!one(db, 'SELECT 1 FROM categories WHERE id = ?', ANIME)
-export const USER = /^[a-z0-9][a-z0-9._-]{0,29}$/   // a person's id: their Jellyfin user name, in small letters
+export const USER = /^[a-z0-9][a-z0-9._-]{0,29}$/   // a person's id: the Jellyfin user name they were added with, in small letters
 
 // owner: whose house it is, by their Jellyfin user name. Only for the first start: they are the first person, and add the others on the admin page.
 export function open(dir: string, owner: { user?: string, email?: string } = {}): DB {
@@ -304,6 +305,7 @@ export function open(dir: string, owner: { user?: string, email?: string } = {})
     if (!db.prepare("SELECT 1 FROM pragma_table_info('plays') WHERE name = 'intro'").get()) db.exec('ALTER TABLE plays ADD COLUMN intro INTEGER NOT NULL DEFAULT 0')
     if (!db.prepare("SELECT 1 FROM pragma_table_info('plays') WHERE name = 'clock'").get()) db.exec("ALTER TABLE plays ADD COLUMN clock TEXT NOT NULL DEFAULT ''")
     if (!db.prepare("SELECT 1 FROM pragma_table_info('people') WHERE name = 'direct'").get()) db.exec('ALTER TABLE people ADD COLUMN direct INTEGER NOT NULL DEFAULT 0')
+    if (!db.prepare("SELECT 1 FROM pragma_table_info('people') WHERE name = 'jellyfin'").get()) db.exec('ALTER TABLE people ADD COLUMN jellyfin TEXT')
     if (!db.prepare("SELECT 1 FROM pragma_table_info('people') WHERE name = 'main'").get()) db.exec('ALTER TABLE people ADD COLUMN main INTEGER NOT NULL DEFAULT 0; UPDATE people SET main = admin')
     if (!db.prepare("SELECT 1 FROM pragma_table_info('lists') WHERE name = 'icon'").get()) db.exec('ALTER TABLE lists ADD COLUMN icon TEXT')
     if (!db.prepare("SELECT 1 FROM pragma_table_info('lists') WHERE name = 'owner'").get()) db.exec('ALTER TABLE lists ADD COLUMN owner TEXT')

@@ -1,5 +1,6 @@
 // The only code that talks to Jellyfin, Seerr and AniList. Their answers come from outside, so TypeScript's types prove
 // nothing about them: what we use is checked here (list, text, num) before it goes into the database.
+import { plainId } from './accounts.ts'
 import type { Traits } from '../lib/categories.ts'
 import { A_DAY } from '../lib/settings.ts'
 export type Json = Record<string, any>
@@ -91,8 +92,8 @@ export function seerr(base: string, key: string) {
   let asked: number[] = []   // requests in the last day, counted here: every other count is in the database, which the web app can change
   return {
     async users() {
-      return list((await get('/user?take=200'))?.results).map(u => ({ id: num(u.id), name: text(u.jellyfinUsername), mayRequest: ((num(u.permissions) ?? 0) & (2 | 16 | 32)) > 0 }))   // admin, manages requests, may request
-        .filter((u): u is { id: number, name: string, mayRequest: boolean } => u.id !== null && u.name !== null)
+      return list((await get('/user?take=200'))?.results).map(u => ({ id: num(u.id), name: text(u.jellyfinUsername), jellyfin: plainId(text(u.jellyfinUserId) ?? '') || null, mayRequest: ((num(u.permissions) ?? 0) & (2 | 16 | 32)) > 0 }))   // admin, manages requests, may request
+        .filter((u): u is { id: number, name: string, jellyfin: string | null, mayRequest: boolean } => u.id !== null && u.name !== null)
     },
     async stars(user: number) {
       const out: { kind: 'film' | 'series', tmdb: number }[] = []

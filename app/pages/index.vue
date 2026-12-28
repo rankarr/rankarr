@@ -40,12 +40,12 @@ async function act(body: Record<string, unknown>) {
     if (body.do === 'done' && it) say(`Done with ${it.name}: it won't come up for you again.${offered() ? ` Still in the vote: ${stands(offered()!)}.` : ''}`, mine)
     if (body.do === 'choose-hate' && bad) say(bad.onDisk ? `Tonight: ${bad.name}. You asked for it.` : `Asked for ${bad.name}${bad.kind === 'series' ? ', the first season' : ''}`)
     if (gone[String(body.do)]) say(gone[String(body.do)]!, mine)
-    if (body.do === 'seen' && it) say(!group.value ? `${it.name}: watched` : v.value!.members.some(m => m !== me.value!.name && !it.seenBy.some(s => s === m || s.startsWith(`${m} (`))) ? `${it.name}: watched. It stays until everybody has seen it.` : `Everybody has seen ${it.name}. It's under Watched now, in Swipe and Browse.`, mine)
+    if (body.do === 'seen' && it) say(!group.value ? `${it.name}: watched` : it.toSee ? `${it.name}: watched. It stays until everybody has seen it.` : `Everybody has seen ${it.name}. It's under Watched now, in Swipe and Browse.`, mine)
     if (body.do === 'rate') say(`You gave it ${body.score}`)
     if (body.do === 'undo') say('Taken back. It is as it was before.')   // Undo and Redo are on the page itself (UndoLast)
     if (body.do === 'redo') say('Done again.')
     // A decision for the group: what it did, and the way back.
-    const last = [...got.queues, ...got.films].map(x => x.undo).find(u => u && ({ confirm: 'voted in', skip: it?.kind === 'film' ? 'skipped' : 'swapped', choose: 'chosen' } as Record<string, string>)[String(body.do)] === u.what && u.name === it?.name)
+    const last = [...got.queues, ...got.films].map(x => x.undo).find(u => u && ({ confirm: 'voted in', skip: it?.kind === 'film' ? 'skipped' : 'swapped', choose: 'chosen' } as Record<string, string>)[String(body.do)] === u.what && u.title === body.title)
     if (last) say(body.do === 'confirm' ? `${last.name} is locked in.${got.queues.some(q => q.undo?.id === last.id && q.round) ? ' Next up: what comes after it.' : ''}` : body.do === 'choose' ? `Tonight: ${last.name}.` : `${last.name} is out for three days.`, () => act({ do: 'undo', id: last.id }))
   }
   catch (e) { say((e as Error).message); busy.value = false; await load().catch(() => {}) }
@@ -71,7 +71,7 @@ const group = computed(() => (v.value?.members.length ?? 0) > 1)
 
 // One thing at a time: each category of series, the films, the rewatches. The dot: your vote is still missing.
 const sections = computed(() => v.value ? [
-  ...v.value.queues.map(q => ({ id: q.style as string, dot: group.value && !!q.round?.waiting.includes(me.value!.name) })),
+  ...v.value.queues.map(q => ({ id: q.style as string, dot: group.value && !!q.round?.asked })),
   ...(v.value.films.length ? [{ id: 'films', dot: false }] : []),
   ...(v.value.rewatch.length ? [{ id: 'rewatch', dot: false }] : []),
 ] : [])
@@ -148,7 +148,7 @@ const reason = (o: Out) => ({
       <button v-if="v.tonight && at !== 'films'" class="film-tonight" @click="v.films.length ? show = 'films' : openTitle(v.tonight.id)"><span class="tag gold">{{ v.tonight.kind === 'film' ? 'Tonight\'s film' : 'Tonight' }}</span> {{ v.tonight.name }}</button>
 
       <SoloSeries v-if="queue && !group" :key="`solo ${v.id} ${queue.style}`" :tv="v.tv" :q="queue" :busy="busy" @act="act" />
-      <SeriesQueue v-else-if="queue" :key="`${v.id} ${queue.style}`" :v="v" :q="queue" :busy="busy" :me="me!.name" @act="act" />
+      <SeriesQueue v-else-if="queue" :key="`${v.id} ${queue.style}`" :v="v" :q="queue" :busy="busy" @act="act" />
 
       <template v-if="films">
         <section class="stack" :data-films="films.part">

@@ -49,24 +49,31 @@ export function ownerChanges(db: DB, who: string, id: unknown, c: GroupChange) {
 }
 
 // ---------------------------------------------------------------- the admin page
+// The users Jellyfin had at the last read, but those of HIDE_USERS. name: in small letters, as it is now.
+const accounts = (db: DB) => (JSON.parse(one(db, "SELECT value FROM meta WHERE key = 'jellyfin-users'")?.value ?? '[]') as ({ id: string, name: string } | string)[]).map(u => typeof u === 'string' ? { id: '', name: u } : u)
 export function everything(db: DB) {
-  const inJellyfin = JSON.parse(one(db, "SELECT value FROM meta WHERE key = 'jellyfin-users'")?.value ?? '[]') as string[]
-  const people = all<{ id: string, name: string, email: string | null, direct: number, main: number }>(db, 'SELECT id, name, email, direct, main FROM people ORDER BY sort')
+  const inJellyfin = accounts(db)
+  const people = all<{ id: string, account: string | null, name: string, email: string | null, direct: number, main: number }>(db, 'SELECT id, jellyfin AS account, name, email, direct, main FROM people ORDER BY sort')
+  const ofPerson = (p: { id: string, account: string | null }) => inJellyfin.find(u => p.account ? u.id === p.account : u.name === p.id)
   return {
-    people: people.map(p => ({ ...p, direct: p.direct === 1, main: p.main === 1, solo: membersOf(db, p.id).join() === p.id, jellyfin: inJellyfin.includes(p.id),
+    people: people.map(p => ({ ...p, account: ofPerson(p)?.name ?? p.id, direct: p.direct === 1, main: p.main === 1, solo: membersOf(db, p.id).join() === p.id, jellyfin: !!ofPerson(p),
       phones: one(db, 'SELECT COUNT(*) n FROM phones WHERE person = ?', p.id)!.n as number, trouble: (one(db, 'SELECT value FROM meta WHERE key = ?', `phone ${p.id}`)?.value ?? null) as string | null })),
-    groups: groups(db), categories: listed(db), genres: genreNames, unknown: inJellyfin.filter(n => !people.some(p => p.id === n)),   // Jellyfin users Rankarr doesn't have
+    groups: groups(db), categories: listed(db), genres: genreNames, unknown: inJellyfin.filter(u => !people.some(p => ofPerson(p) === u)).map(u => u.name),   // Jellyfin users Rankarr doesn't have
   }
 }
 export function savePerson(db: DB, b: { id?: unknown, name?: unknown, email?: unknown, solo?: unknown, direct?: unknown, main?: unknown }, isNew = false) {
   tx(db, () => {
-    const id = String(b.id ?? '').trim().toLowerCase(); const name = text(b.name, 'A name'); const email = b.email ? plainEmail(String(b.email)) : null
+    let id = String(b.id ?? '').trim().toLowerCase(); const name = text(b.name, 'A name'); const email = b.email ? plainEmail(String(b.email)) : null
     if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Refused('That is not an email address.')
     if (email && one(db, 'SELECT 1 FROM people WHERE email = ? AND id <> ?', email, id)) throw new Refused('Somebody else already has that email address.')
     if (isNew) {
       if (!USER.test(id)) throw new Refused('The Jellyfin user name is needed.')
+      const account = accounts(db).find(u => u.name === id)?.id || null; const has = one(db, 'SELECT jellyfin FROM people WHERE id = ?', id)
+      if (account && one(db, 'SELECT 1 FROM people WHERE jellyfin = ?', account)) throw new Refused('That Jellyfin user is here already.')
+      // Somebody who was added with this name has another one in Jellyfin now, and this is somebody else.
+      if (account && has?.jellyfin && has.jellyfin !== account) { const base = id.slice(0, 26); for (let n = 2; one(db, 'SELECT 1 FROM people WHERE id = ?', id) || one(db, 'SELECT 1 FROM lists WHERE id = ?', id); n++) id = `${base}-${n}` }
       if (one(db, 'SELECT 1 FROM people WHERE id = ?', id) || one(db, 'SELECT 1 FROM lists WHERE id = ?', id)) throw new Refused('That name is taken already.')
-      run(db, 'INSERT INTO people (id, name, email, admin, sort) SELECT ?, ?, ?, 0, COALESCE(MAX(sort), 0) + 1 FROM people', id, name, email)
+      run(db, 'INSERT INTO people (id, jellyfin, name, email, admin, sort) SELECT ?, ?, ?, ?, 0, COALESCE(MAX(sort), 0) + 1 FROM people', id, account, name, email)
     } else {
       known(db, id)
       if (one(db, 'SELECT email FROM people WHERE id = ?', id)!.email !== email) run(db, 'DELETE FROM phones WHERE person = ?', id)   // who can't sign in any more hears nothing any more; a phone that still can is back at its next visit

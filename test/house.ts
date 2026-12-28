@@ -3,13 +3,13 @@ import { all, open as first, run, type DB } from '../lib/db.ts'
 
 const PEOPLE = [['casey', 'Casey'], ['connie', 'Connie'], ['alice', 'Alice'], ['cooper', 'Bea'], ['jude', 'Jude']] as const
 const LISTS: Record<string, [string, string[], string[]]> = {   // members, and the types of series
-  us: ['Us', ['casey', 'connie'], ['anime', 'other']], office: ['Office', ['casey', 'connie', 'alice'], ['anime', 'asian']],
+  us: ['Us', ['casey', 'connie'], ['anime', 'other']], office: ['Office', ['casey', 'connie', 'alice'], ['anime', 'korean']],
   students: ['Students', ['casey', 'connie', 'cooper', 'jude'], ['anime']], casey: ['Casey', ['casey'], []], connie: ['Connie', ['connie'], []],
 }
 export function open(dir: string, email?: string): DB {
   const db = first(dir, { user: 'Casey', email })
   if (all(db, 'SELECT 1 FROM people').length > 1) return db
-  db.exec(`INSERT INTO categories VALUES ('anime', 'Anime', '{}', 0), ('asian', 'Asian', '{"languages":["ja","zh","cn","ko"]}', 1); UPDATE categories SET name = 'Western' WHERE id = 'other'`)
+  db.exec(`INSERT INTO categories VALUES ('anime', 'Anime', '{}', 0), ('korean', 'Korean', '{"languages":["ko"]}', 1)`)
   PEOPLE.slice(1).forEach(([id, name], i) => run(db, 'INSERT INTO people (id, name, main, sort) VALUES (?, ?, ?, ?)', id, name, Number(id === 'connie'), i + 1))
   db.exec('DELETE FROM members; DELETE FROM lists')
   Object.entries(LISTS).forEach(([id, [name, who, styles]], i) => {

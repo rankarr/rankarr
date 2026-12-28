@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // Step 2: everybody taps the titles in the order they'd want them, once. Then every title meets every other one (lib/fight.ts).
-const props = defineProps<{ v: ListView, r: Round, busy: boolean, me: string }>()
+const props = defineProps<{ v: ListView, r: Round, busy: boolean }>()
 const emit = defineEmits<{ act: [body: Record<string, unknown>] }>()
 const order = ref<number[]>([...props.r.ballot?.order ?? []]); const no = ref<number[]>([...props.r.ballot?.no ?? []])
 const voting = ref(!props.r.ballot)
@@ -21,7 +21,6 @@ const name = (id: number) => props.r.field.find(c => c.id === id)?.name ?? ''
 const skipped = useState<number[]>(`skipped ${props.v.id} ${props.r.style} ${props.r.at}`, () => [])
 const passed = computed(() => skipped.value.filter(id => props.r.field.some(c => c.id === id)))
 const best = computed(() => placed.value.find(c => !passed.value.includes(c.id)))
-const others = computed(() => props.r.waiting.filter(n => n !== props.me))
 function lockIn(a: Finalist) {
   if (props.r.waiting.length && !confirm(`${and(props.r.waiting)} ${props.r.waiting.length > 1 ? "haven't" : "hasn't"} voted yet. Lock in ${a.name} for everybody anyway?`)) return
   emit('act', { do: 'confirm', title: a.id })
@@ -73,7 +72,7 @@ function lockIn(a: Finalist) {
         <button v-if="!voting" class="plain small" @click="voting = true">Change my vote</button></div>
     </template>
     <div class="end stack">
-      <p class="muted small"><template v-if="r.done.length">Voted: {{ and(r.done) }}. </template><template v-if="others.length">Still to vote: {{ and(others) }}.</template>
+      <p class="muted small"><template v-if="r.done.length">Voted: {{ and(r.done) }}. </template><template v-if="r.others.length">Still to vote: {{ and(r.others) }}.</template>
         <template v-if="!v.decides && !voting"> Then {{ v.owner }} locks it in.</template></p>
     </div>
   </div>

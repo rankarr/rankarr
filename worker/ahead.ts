@@ -1,5 +1,6 @@
 // Asks Seerr ahead of time, as the user its key belongs to (docs/how-it-works.md "Requests"). Seerr knows best what has been asked for and what is here, so it is
 // looked at first, every time; the table `coming` only holds what Rankarr asked for itself.
+import { inSeerr, mayRequest } from './accounts.ts'
 import { all, one, run, tx, type DB } from '../lib/db.ts'
 import { askers, decided, inTurns, TOP, type Wish } from '../lib/ahead.ts'
 import { comingOf, membersOf } from '../lib/lists.ts'
@@ -101,7 +102,7 @@ async function send(db: DB, sr: Seerr, rows: Row[], write: Set<string>, log: (m:
 // the group's owner, or whoever watches alone. Else a list of one's own would be a way past Seerr's rights.
 export async function askDecided(db: DB, sr: Seerr, write: Set<string>, log: (m: string) => void, now = Date.now()) {
   const rows: Row[] = []; const wishes = decided(db, now); if (!wishes.length) return
-  const may = new Set((await sr.users()).filter(u => u.mayRequest).map(u => u.name.toLowerCase()))
+  const may = new Set(mayRequest(await inSeerr(db, sr)))
   for (const w of wishes) {
     const owner = one(db, 'SELECT owner FROM lists WHERE id = ?', w.who)?.owner as string | undefined
     if (!owner || !membersOf(db, w.who).includes(owner) || !may.has(owner)) { once(log, `ahead: ${one(db, 'SELECT name FROM titles WHERE id = ?', w.title)?.name ?? w.title} is not asked for: Seerr does not let ${owner ?? 'nobody'} request`); continue }
@@ -115,7 +116,7 @@ export function nightOf(now: Date, at = AHEAD_AT): string | null {
   return late < 40 ? new Date(now.getTime() - late * 60_000).toLocaleDateString('sv') : null
 }
 export async function askNightly(db: DB, sr: Seerr, write: Set<string>, log: (m: string) => void, now = Date.now()) {
-  const may = (await sr.users()).filter(u => u.mayRequest).map(u => u.name.toLowerCase())
+  const may = mayRequest(await inSeerr(db, sr))
   const rows = (await favourites(db, sr, may, now)).filter(r => r.state === 'ask').filter((r, i, l) => l.findIndex(x => x.title === r.title) === i).slice(0, A_NIGHT)
   said.clear(); await send(db, sr, rows, write, log, now)
 }

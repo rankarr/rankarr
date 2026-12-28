@@ -1,5 +1,6 @@
 // Carries out what the web app asked for. The web app faces the internet, so a task is only a wish:
 // people, titles and the kinds of change allowed are checked here, and WRITE (compose) switches each kind on.
+import { inJellyfin, inSeerr } from './accounts.ts'
 import { all, one, run, type DB } from '../lib/db.ts'
 import { REQUESTS } from '../lib/settings.ts'
 import { HttpError, list, num, type Jellyfin, type Seerr } from './apps.ts'
@@ -28,13 +29,13 @@ export async function doTasks(db: DB, jf: Jellyfin, sr: Seerr, write: Set<string
       let result: unknown = null
       if (t.kind === 'star' || t.kind === 'unstar') {
         if (title.tmdb) {
-          const u = (await sr.users()).find(u => u.name.toLowerCase() === who)
+          const u = (await inSeerr(db, sr)).get(who)
           if (!u) throw new Error(`${who} is not in Seerr`)
           await sr.star(u.id, title.kind, title.tmdb, title.name, t.kind === 'star')
           if (t.kind === 'star' && title.found) await learn(db, sr, title.id)
         }
       } else if (t.kind === 'request') {
-        const u = (await sr.users()).find(u => u.name.toLowerCase() === who)
+        const u = (await inSeerr(db, sr)).get(who)
         if (!u?.mayRequest || !title.tmdb) throw new No('Seerr does not let you request.')
         if (one(db, "SELECT COUNT(*) n FROM tasks WHERE kind = 'request' AND person = ? AND state = 'done' AND finished > ?", who, Date.now() - 86_400_000)!.n >= REQUESTS) throw new No(`That makes ${REQUESTS} today. Try again tomorrow.`)
         const d = await sr.details(title.kind, title.tmdb)
@@ -44,7 +45,7 @@ export async function doTasks(db: DB, jf: Jellyfin, sr: Seerr, write: Set<string
         try { result = { fresh: await sr.request(u.id, title.kind, title.tmdb, [season]) }; wrote(db, title.id, title.kind === 'film' ? [0] : [season], 'button', who) }
         catch (e) { throw e instanceof HttpError && e.status === 403 ? new No('Seerr said no.') : e }
       } else {
-        const user = (await jf.users()).find(u => u.name.toLowerCase() === who)?.id
+        const user = (await inJellyfin(db, jf)).of.get(who)?.id
         if (!user) throw new Error(`${who} is not in Jellyfin`)
         result = t.kind === 'seen' ? await seen(jf, user, title) : t.kind === 'part' ? await part(db, jf, user, who, title) : t.kind === 'watched' ? await watched(db, jf, user, t.ref) : await unseen(db, jf, user, t)
       }

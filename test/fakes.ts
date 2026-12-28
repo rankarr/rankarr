@@ -8,7 +8,7 @@ export interface Made { type: 'Movie' | 'Series', name: string, tmdb: number, ye
 export interface Aired { id: number, name: string, tmdb?: number, day?: string, after?: number[], state?: string, ends?: string }   // in AniList; with a tmdb: in the community list
 export function fakes(made: Made[], notOnDisk: Made[], people: string[]) {
   const played = new Map<string, { Played: boolean, PlaybackPositionTicks: number }>()   // "user/item"
-  const stars = new Map<string, Made[]>(people.map(p => [p, []]))
+  const stars = new Map<string, Made[]>(people.map(p => [p, []])); const renamed = new Map<string, string>()   // what a user is called now; the id stays
   const items = made.map((m, i) => ({ m, id: `i${i}` }))
   const eps = () => items.flatMap(({ m, id }) => Array.from({ length: m.episodes ?? 0 }, (_, n) => ({ Id: `${id}e${n}`, Type: 'Episode', SeriesId: id, ParentIndexNumber: 1 + Math.floor(n / 12), IndexNumber: 1 + n % 12 }))
     .concat(m.episodes ? [{ Id: `${id}special`, Type: 'Episode', SeriesId: id, ParentIndexNumber: 0, IndexNumber: 1 }] : []))
@@ -47,7 +47,7 @@ export function fakes(made: Made[], notOnDisk: Made[], people: string[]) {
     if (p.startsWith('/api/v1')) {
       if (req.headers['x-api-key'] !== 'sk') return send({}, 403)
       const all = [...made, ...notOnDisk]; let m
-      if (p === '/api/v1/user') return send({ results: [{ id: 1, jellyfinUsername: 'seerr-admin', permissions: 2 }, ...people.map((n, i) => ({ id: i + 2, jellyfinUsername: n, permissions: may.includes(n) ? 160 : 0 }))] })
+      if (p === '/api/v1/user') return send({ results: [{ id: 1, jellyfinUsername: 'seerr-admin', permissions: 2 }, ...people.map((n, i) => ({ id: i + 2, jellyfinUsername: renamed.get(n) ?? n, jellyfinUserId: `U${n}`, permissions: may.includes(n) ? 160 : 0 }))] })
       if ((m = p.match(/user\/(\d+)\/watchlist$/))) return send({ page: 1, totalPages: 1, results: (stars.get(people[+m[1]! - 2]!) ?? []).map(t => ({ tmdbId: t.tmdb, mediaType: t.type === 'Movie' ? 'movie' : 'tv', title: t.name })) })
       const who = req.headers['x-api-user'] ? people[Number(req.headers['x-api-user']) - 2]! : 'seerr-admin'   // the key's own user
       if ((m = p.match(/service\/(radarr|sonarr)(\/0)?$/))) return send(m[2] ? { server: { id: 0 }, rootFolders: [{ path: '/data/media/x', ...room !== null && { freeSpace: room } }] } : [{ id: 0 }])
@@ -71,7 +71,7 @@ export function fakes(made: Made[], notOnDisk: Made[], people: string[]) {
     }
     if (req.headers.authorization !== 'MediaBrowser Token="jk"') return send({}, 401)
     let m
-    if (p === '/Users') return send(['seerr-admin', 'tv', ...people].map(n => ({ Name: n, Id: `u-${n}` })))
+    if (p === '/Users') return send(['seerr-admin', 'tv', ...people].map(n => ({ Name: renamed.get(n) ?? n, Id: `u-${n}` })))
     if (p === '/Sessions') { const i = playing(); return send([{ Id: 'web', UserName: 'casey', Client: 'Jellyfin Web', SupportsRemoteControl: true }, { Id: 'key', UserName: 'tv', Client: 'jellyfin-key-rankarr', DeviceName: 'Jellyfin Server', SupportsRemoteControl: false }, ...(tv.on ? [{ Id: 'lounge', UserName: tv.user, Client: 'Jellium Desktop', SupportsRemoteControl: tv.hears, NowPlayingItem: i ?? undefined, PlayState: { PositionTicks: Math.round(where()), IsPaused: tv.paused, ...(tv.item && { AudioStreamIndex: tv.sound ?? sounds.get(tv.item)?.chosen, SubtitleStreamIndex: tv.words ?? sounds.get(tv.item)?.subbed }) } }] : [])]) }
     if (p === '/Sessions/Capabilities') { if (q.get('id') !== 'lounge') return send({}, 404); tv.hears = tv.connected && q.get('supportsMediaControl') === 'true'; res.writeHead(204).end(); return }
     if ((m = p.match(/^\/Sessions\/lounge\/(.+)$/))) {
@@ -99,7 +99,7 @@ export function fakes(made: Made[], notOnDisk: Made[], people: string[]) {
     }
     return send({}, 404)   // posters too: the pages then draw their own
   })
-  return { set clip(v: string) { clip = v }, tv, sounds, intros, show, RUN, requests, media, setRoom: (n: number | null) => { room = n }, seasons, setMay: (m: string[]) => { may = m }, server, played, stars, calls, items, known: notOnDisk, setDown: (v: boolean) => { down = v }, remove: (id: string) => items.splice(items.findIndex(i => i.id === id), 1)[0]!, putBack: (i: typeof items[0]) => items.push(i),
+  return { set clip(v: string) { clip = v }, tv, sounds, intros, show, RUN, requests, media, setRoom: (n: number | null) => { room = n }, seasons, setMay: (m: string[]) => { may = m }, server, played, renamed, stars, calls, items, known: notOnDisk, setDown: (v: boolean) => { down = v }, remove: (id: string) => items.splice(items.findIndex(i => i.id === id), 1)[0]!, putBack: (i: typeof items[0]) => items.push(i),
     start: (port = 0, host = '127.0.0.1') => new Promise<string>(r => server.listen(port, host, () => r(`http://127.0.0.1:${(server.address() as any).port}`))) }
 }
 

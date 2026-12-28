@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { categoryFor, settle } from '../lib/categories.ts'
 import { all, hasAnime, one, run, tx, ANIME, LIVE, SEASONS, type DB, type Season } from '../lib/db.ts'
 import { FIRST_YEAR, seasonRead } from '../lib/lists.ts'
+import { inJellyfin } from './accounts.ts'
 import { airingOf, HttpError, list, num, OVER, text, traitsOf, tmdbPoster, withSaid, type AniList, type Jellyfin, type Json, type Listed, type Seerr } from './apps.ts'
 import { fromSeerr, saidOf, saveTitle } from './sync.ts'
 import type { At, Seasons } from '../lib/upto.ts'
@@ -78,9 +79,9 @@ export async function seasons(db: DB, sr: Seerr, jf: Jellyfin, id: number, peopl
       if (past) out.set(s.n, past); whole = past > 0 && past >= eps.length
     }
   }
-  const users = await jf.users()
+  const { of } = await inJellyfin(db, jf)
   for (const who of people) {
-    const user = users.find(u => u.name.toLowerCase() === who)?.id; if (!user) continue
+    const user = of.get(who)?.id; if (!user) continue
     for (const own of (t.jellyfin ?? '').split(',').filter(Boolean)) for (const e of await jf.episodes(user, own)) {
       const season = num(e.ParentIndexNumber); const episode = num(e.IndexNumberEnd) ?? num(e.IndexNumber); if (!season || !episode || e.LocationType === 'Virtual') continue
       out.set(season, Math.max(out.get(season) ?? 0, episode))
