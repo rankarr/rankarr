@@ -1,5 +1,5 @@
 // The rules of Rankarr (README "Decisions"), on the database: decks, picks, film votes, the series queue.
-import { all, one, run, tx, LIVE, MAINS, PARTS, SEASONS, SEEN, STYLES, type DB, type Part, type Season, type Style } from './db.ts'
+import { all, one, run, tx, LIVE, mains, PARTS, SEASONS, SEEN, STYLES, type DB, type Part, type Season, type Style } from './db.ts'
 import { called, nextAfter, outOf, setUpto, together, uptoOf, type At } from './upto.ts'
 import { fight, type Ballot } from './fight.ts'
 import { goingOf } from './going.ts'
@@ -24,6 +24,7 @@ const ids = (rows: any[]) => rows.map(r => r.id as number)
 export function person(db: DB, id: string) {
   return one<{ id: string, name: string, admin: number, direct: number }>(db, 'SELECT id, name, admin, direct FROM people WHERE id = ?', id)
 }
+export const bossOf = (db: DB) => one(db, 'SELECT name FROM people WHERE admin = 1')?.name as string   // the owner of the house, by name
 export function listsOf(db: DB, who: string) {
   return all<{ id: string, name: string, icon: string | null }>(db, `SELECT l.id, l.name, l.icon FROM lists l JOIN members m ON m.list = l.id
     WHERE m.person = ? ORDER BY l.sort`, who).map(l => ({ ...l, own: l.id === who, icon: l.icon || letters(l.name)[0]?.toUpperCase() || '?' }))
@@ -696,7 +697,7 @@ export function act(db: DB, who: string, id: number, what: typeof ACTS[number], 
     else if (what === 'keep') { if (!t.on_disk) throw new Refused('That is not here any more.', 409); setLet(db, who, id, { answer: 'keep', at: Date.now() }, ops) }
     else if (what === 'unkeep') { if (letOf(db, who, id)?.answer === 'keep') setLet(db, who, id, null, ops) }
     else if (what === 'go') {   // for something they haven't seen; what they have seen has "Done with it"
-      if (!MAINS.includes(who)) throw new Refused('That is not yours to say.', 403)
+      if (!mains(db).includes(who)) throw new Refused('That is not yours to say.', 403)
       if (hasSeen) throw new Refused('You have seen that one: say "Done with it".', 409)
       run(db, 'DELETE FROM proposals WHERE person = ? AND title = ?', who, id)
       endRest(db, who, id, ops); setStar(db, who, id, false, ops); setDeck(db, who, id, 'leave', ops); setLet(db, who, id, { answer: 'go', at: Date.now() }, ops)

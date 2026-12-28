@@ -46,7 +46,7 @@ export async function turnOn(key: string | null) {
     step = `telling ${APP}`; await keep(sub)
   } catch (e) {
     const what = e instanceof Error ? `${e.name}: ${e.message}` : String(e)
-    throw failed(`${step}, ${what}`, `It stopped at ${step} (${(e as Error).message}). Close ${APP}, open it again and try once more. Casey can see what went wrong.`)
+    throw failed(`${step}, ${what}`, `It stopped at ${step} (${(e as Error).message}). Close ${APP}, open it again and try once more. ${useMe().value?.boss ?? 'The owner'} can see what went wrong.`)
   }
   state.value = 'on'
 }

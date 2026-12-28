@@ -99,7 +99,7 @@ onUnmounted(() => { removeEventListener('keydown', key); document.body.style.ove
       </div>
       <div v-if="t.going" class="hint stack">
         <p v-if="t.going.picked" class="small"><strong>{{ t.going.picked.by }} picked it to go on {{ until(t.going.picked.due) }}.</strong> {{ t.going.why.join('. ') }}. (Removing isn't switched on yet.)</p>
-        <p v-else-if="t.going.since" class="small"><strong>On the Going list.</strong> {{ t.going.why.join('. ') }}. It stays until Casey picks it to go.</p>
+        <p v-else-if="t.going.since" class="small"><strong>On the Going list.</strong> {{ t.going.why.join('. ') }}. It stays until {{ me!.boss }} picks it to go.</p>
         <p v-else class="small">{{ t.shelf === 'done' ? 'You are done with it' : 'Somebody is done with it' }}, and it stays here. {{ t.going.why.join('. ') }}.</p>
         <div v-if="t.going.since || t.mayGo || t.kept" class="row">
           <button v-if="me?.cleans && t.going.since" :disabled="busy" @click="remove(!t.going.picked)">{{ t.going.picked ? "Don't remove it" : 'Remove it' }}</button>

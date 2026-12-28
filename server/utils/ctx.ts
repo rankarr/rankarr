@@ -2,7 +2,7 @@ import type { H3Event } from 'h3'
 import { createRemoteJWKSet, jwtVerify } from 'jose'
 import { one, open, plainEmail, run, type DB } from '../../lib/db.ts'
 import { APP } from '../../lib/name.ts'
-import { Refused } from '../../lib/lists.ts'
+import { bossOf, Refused } from '../../lib/lists.ts'
 
 const E = process.env
 export const DATA = E.DATA_DIR ?? '/data'
@@ -12,7 +12,7 @@ const PROXY = E.TRUSTED_PROXY ?? '172.28.0.51'   // cloudflared
 export const ORIGIN = E.PUBLIC_ORIGIN ?? 'https://rankarr.example.com'
 
 let db: DB | undefined
-export const useDb = () => db ??= open(DATA, E.OWNER_EMAIL)
+export const useDb = () => db ??= open(DATA, { user: E.OWNER, email: E.OWNER_EMAIL })
 
 let keys: ReturnType<typeof createRemoteJWKSet> | undefined
 export function fromProxy(event: H3Event) {
@@ -28,7 +28,7 @@ export async function signedIn(event: H3Event): Promise<string> {
   try { email = (await jwtVerify(token, keys, { issuer: ISSUER, audience: AUDIENCE, algorithms: ['RS256'], requiredClaims: ['exp', 'email'] })).payload.email }
   catch { throw createError({ statusCode: 401, statusMessage: 'Not signed in' }) }
   const who = typeof email === 'string' && email ? one(useDb(), 'SELECT id FROM people WHERE email = ?', plainEmail(email)) : undefined
-  if (!who) throw createError({ statusCode: 403, statusMessage: 'Not on the list', message: `You are signed in, but ${APP} does not know this email address yet. Ask Casey to add it.` })
+  if (!who) throw createError({ statusCode: 403, statusMessage: 'Not on the list', message: `You are signed in, but ${APP} does not know this email address yet. Ask ${bossOf(useDb())} to add it.` })
   return who.id as string
 }
 

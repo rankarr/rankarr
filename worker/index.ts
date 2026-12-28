@@ -16,7 +16,7 @@ import { tv } from './tv.ts'
 
 const E = process.env
 const dir = E.DATA_DIR ?? '/data'
-const db = open(dir, E.OWNER_EMAIL)
+const db = open(dir, { user: E.OWNER, email: E.OWNER_EMAIL })
 const jf = jellyfin(E.JELLYFIN_URL ?? 'http://172.28.0.20:8096', E.JELLYFIN_KEY ?? '')
 const sr = seerr(E.SEERR_URL ?? 'http://172.28.0.23:5055/api/v1', E.SEERR_KEY ?? '')
 const al = anilist(E.ANILIST_URL ?? 'https://graphql.anilist.co', E.ANIME_LIST_URL ?? 'https://raw.githubusercontent.com/Fribb/anime-lists/master/anime-list-full.json')

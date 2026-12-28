@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // The admin page, for a computer: https://rankarr-admin.example.com, at home only, with the shared admin login (server/utils/admin.ts).
-interface Person { id: string, name: string, email: string | null, solo: boolean, direct: boolean, jellyfin: boolean, phones: number, trouble: string | null }
+interface Person { id: string, name: string, email: string | null, solo: boolean, direct: boolean, main: boolean, jellyfin: boolean, phones: number, trouble: string | null }
 interface Group { id: string, name: string, icon: string, owner: string, members: string[], series: PartName[], film: PartName[] }
 interface All { people: Person[], groups: Group[], unknown: string[] }
 const state = ref<'loading' | 'out' | 'in'>('loading')
@@ -8,7 +8,7 @@ const d = ref<All>({ people: [], groups: [], unknown: [] })
 const was = ref<Record<string, string>>({})   // as saved, to see what has been changed since
 const note = ref(''); const bad = ref(false); const busy = ref(false)
 const login = reactive({ name: '', password: '' })
-const person = reactive({ id: '', name: '', email: '', solo: false, direct: false })
+const person = reactive({ id: '', name: '', email: '', solo: false, direct: false, main: false })
 const fresh = (): Group => ({ id: '', name: '', icon: '', owner: '', members: [], series: [...PARTS_OF.series], film: [...PARTS_OF.film] })
 const group = ref(fresh())
 
@@ -43,8 +43,8 @@ const load = async () => { show(await call<All>('all')); state.value = 'in' }
 load().catch((e) => { if (state.value !== 'out') note.value = e.message; state.value = 'out'; if (note.value === 'Sign in again.') note.value = '' })
 const signIn = () => run(async () => { await call('login', { ...login }); login.password = ''; await load() })
 const signOut = () => run(async () => { await call('logout', {}); state.value = 'out'; d.value = { people: [], groups: [], unknown: [] } })
-const savePerson = (p: Person) => run(async () => show(await call<All>('save', { do: 'person', id: p.id, name: p.name, email: p.email, solo: p.solo, direct: p.direct }), `p ${p.id}`), `${p.name} saved`)
-const addPerson = () => run(async () => { show(await call<All>('save', { do: 'new-person', ...person })); Object.assign(person, { id: '', name: '', email: '', solo: false, direct: false }) }, `${person.name} added. Their address also goes on Cloudflare's list and Google's test users.`)
+const savePerson = (p: Person) => run(async () => show(await call<All>('save', { do: 'person', id: p.id, name: p.name, email: p.email, solo: p.solo, direct: p.direct, main: p.main }), `p ${p.id}`), `${p.name} saved`)
+const addPerson = () => run(async () => { show(await call<All>('save', { do: 'new-person', ...person })); Object.assign(person, { id: '', name: '', email: '', solo: false, direct: false, main: false }) }, `${person.name} added. Their address also goes on Cloudflare's list and Google's test users.`)
 const saveGroup = (g: Group) => run(async () => show(await call<All>('save', { do: 'group', ...g }), `g ${g.id}`), `${g.name} saved`)
 const addGroup = () => run(async () => { show(await call<All>('save', { do: 'new-group', ...group.value })); group.value = fresh() }, `${group.value.name} made`)
 const moveGroup = (g: Group, way: 'up' | 'down') => run(async () => show(await call<All>('save', { do: 'move-group', id: g.id, way })), `${g.name} moved ${way}`)
@@ -83,9 +83,10 @@ const flip = <T,>(l: T[], x: T) => l.includes(x) ? l.splice(l.indexOf(x), 1) : l
     <div class="tabs" role="tablist" aria-label="Which part"><button v-for="t in TABS" :key="t.id" role="tab" :aria-selected="t.id === tab" @click="open(t.id)">{{ t.name }}<i v-if="unsaved(t.id)" aria-label="something here isn't saved yet" /></button></div>
     <section v-show="tab === 'people'" aria-label="People">
       <p class="muted small">The email address is the one they sign in with. It also has to be on Cloudflare's list and among Google's test users.
-        Plays from Browse: may start anything that is downloaded on the TV, for themselves (needs "Watches alone too"). Everybody in a group can already start what that group is on.</p>
+        Plays from Browse: may start anything that is downloaded on the TV, for themselves (needs "Watches alone too"). Everybody in a group can already start what that group is on.
+        Has to be done with it: a title can only go from the disks once everybody ticked here has said "Done with it".</p>
       <table>
-        <thead><tr><th>Jellyfin user</th><th>Name</th><th>Email</th><th>Watches alone too</th><th>Plays from Browse</th><th>Notifications</th><th /></tr></thead>
+        <thead><tr><th>Jellyfin user</th><th>Name</th><th>Email</th><th>Watches alone too</th><th>Plays from Browse</th><th>Has to be done with it</th><th>Notifications</th><th /></tr></thead>
         <tbody>
           <tr v-for="p in d.people" :key="p.id" :data-person="p.id" :class="{ changed: changed('p', p) }">
             <td>{{ p.id }}<span v-if="!p.jellyfin" class="tag">not in Jellyfin</span></td>
@@ -93,6 +94,7 @@ const flip = <T,>(l: T[], x: T) => l.includes(x) ? l.splice(l.indexOf(x), 1) : l
             <td><input v-model="p.email" type="email" autocomplete="off" placeholder="not known yet" :aria-label="`Email of ${p.id}`"></td>
             <td class="mid"><input v-model="p.solo" type="checkbox" :aria-label="`${p.id} watches alone too`"></td>
             <td class="mid"><input v-model="p.direct" type="checkbox" :aria-label="`${p.id} plays from Browse`"></td>
+            <td class="mid"><input v-model="p.main" type="checkbox" :aria-label="`${p.id} has to be done with it`"></td>
             <td class="small">{{ p.phones ? `on, ${p.phones} device${p.phones > 1 ? 's' : ''}` : 'off' }}<span v-if="p.trouble" class="muted trouble">{{ p.trouble }}</span></td>
             <td><button :class="{ main: changed('p', p) }" :disabled="busy || !changed('p', p)" @click="savePerson(p)">Save</button></td>
           </tr>
@@ -101,7 +103,8 @@ const flip = <T,>(l: T[], x: T) => l.includes(x) ? l.splice(l.indexOf(x), 1) : l
             <td><input v-model="person.name" maxlength="30" placeholder="Name" aria-label="New name"></td>
             <td><input v-model="person.email" type="email" autocomplete="off" placeholder="Email" aria-label="New email"></td>
             <td class="mid"><input v-model="person.solo" type="checkbox" aria-label="New person watches alone too"></td>
-            <td class="mid"><input v-model="person.direct" type="checkbox" aria-label="New person plays from Browse"></td><td />
+            <td class="mid"><input v-model="person.direct" type="checkbox" aria-label="New person plays from Browse"></td>
+            <td class="mid"><input v-model="person.main" type="checkbox" aria-label="New person has to be done with it"></td><td />
             <td><button :disabled="busy || !person.id || !person.name" @click="addPerson">Add</button></td>
           </tr>
         </tbody>

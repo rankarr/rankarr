@@ -30,7 +30,7 @@ const auto = (name: string) => [...new Intl.Segmenter('en').segment(name)][0]?.s
         <div class="row"><button v-for="x in PARTS_OF[kind]" :key="x" class="yes" :aria-label="`${l.name}, ${label}: ${PART_NAMES[x]}`" :aria-pressed="l[kind].includes(x)" :disabled="busy" @click="save(l.id, { [kind]: flip(l[kind], x) })">{{ PART_NAMES[x] }}</button></div>
       </template>
     </section>
-    <p class="muted small">Somebody missing here? Casey adds new people.</p>
+    <p class="muted small">Somebody missing here? {{ me!.boss }} adds new people.</p>
   </main>
 </template>
 

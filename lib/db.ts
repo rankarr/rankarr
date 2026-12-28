@@ -40,7 +40,8 @@ CREATE TABLE IF NOT EXISTS people (
   email TEXT UNIQUE,
   admin INTEGER NOT NULL DEFAULT 0,
   sort INTEGER NOT NULL DEFAULT 0,
-  direct INTEGER NOT NULL DEFAULT 0   -- 1: may play anything on the TV from Browse (admin page)
+  direct INTEGER NOT NULL DEFAULT 0,  -- 1: may play anything on the TV from Browse (admin page)
+  main INTEGER NOT NULL DEFAULT 0     -- 1: nothing goes from the disks before they are done with it (admin page)
 );
 CREATE TABLE IF NOT EXISTS lists (  -- the groups, and the lists of people who also watch alone
   id TEXT PRIMARY KEY,
@@ -244,20 +245,14 @@ CREATE TABLE IF NOT EXISTS asks (  -- a question from the web app that somebody 
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 `
 
-export const GROUPS: Record<string, [string, string[]]> = {   // first start only; after that, Settings
-  us: ['Us', ['casey', 'connie']],
-  office: ['Office', ['casey', 'connie', 'alice']],
-  students: ['Students', ['casey', 'connie', 'cooper', 'jude']],
-  casey: ['Casey', ['casey']],
-  connie: ['Connie', ['connie']],
-}
 // What Rankarr is about: everything on disk, and what somebody wants or has watched. The rest was only found (a search, a season's list).
 export const LIVE = `(t.found IS NULL OR t.on_disk = 1 OR EXISTS (SELECT 1 FROM stars l WHERE l.title = t.id) OR EXISTS (SELECT 1 FROM seen l WHERE l.title = t.id)
   OR EXISTS (SELECT 1 FROM deck l WHERE l.title = t.id AND l.choice = 'hate') OR EXISTS (SELECT 1 FROM proposals l WHERE l.title = t.id) OR EXISTS (SELECT 1 FROM queue l WHERE l.title = t.id))`
 // All of it, and no new season since that they are carrying on with. (s: the row in `seen`)
 export const SEEN = `(EXISTS (SELECT 1 FROM returns b WHERE b.person = s.person AND b.title = s.title)
   OR (s.watched >= s.total AND s.total > 0 AND NOT EXISTS (SELECT 1 FROM sequels q WHERE q.person = s.person AND q.title = s.title)))`
-export const MAINS = ['casey', 'connie']   // the main users: a title can go once each of them is done with it (README "Done with it")
+// The main users: a title can go once each of them is done with it (README "Done with it"). The owner to begin with, then the admin page.
+export const mains = (db: DB) => all(db, 'SELECT id FROM people WHERE main = 1 ORDER BY sort').map(p => p.id as string)
 export const SEASONS = ['winter', 'spring', 'summer', 'autumn'] as const
 export type Season = typeof SEASONS[number]
 export const STYLES = ['anime', 'asian', 'western'] as const
@@ -268,10 +263,10 @@ export const PARTS: Record<'film' | 'series', { id: Part, styles: Style[] }[]> =
   series: STYLES.map(s => ({ id: s, styles: [s] })),
   film: STYLES.map(s => ({ id: s === 'western' ? 'live' : s, styles: [s] })),
 }
-const TAKES: [string, Style[]][] = [['us', ['anime', 'western']], ['office', ['anime', 'asian']], ['students', ['anime']]]   // series (owner, 2026-12-24); then Settings
-const PEOPLE: [string, string][] = [['casey', 'Casey'], ['connie', 'Connie'], ['alice', 'Alice'], ['cooper', 'Bea'], ['jude', 'Jude']]
+export const USER = /^[a-z0-9][a-z0-9._-]{0,29}$/   // a person's id: their Jellyfin user name, in small letters
 
-export function open(dir: string, ownerEmail?: string): DB {
+// owner: whose house it is, by their Jellyfin user name. Only for the first start: they are the first person, and add the others on the admin page.
+export function open(dir: string, owner: { user?: string, email?: string } = {}): DB {
   mkdirSync(join(dir, 'posters'), { recursive: true }); mkdirSync(join(dir, 'bell'), { recursive: true })
   const db = new DatabaseSync(join(dir, 'rankarr.db'))
   // temp_store: the containers' disks are read-only, and a change to many rows needs scratch space.
@@ -279,12 +274,10 @@ export function open(dir: string, ownerEmail?: string): DB {
   db.exec(SCHEMA + QUEUES)
   tx(db, () => {
     if (!db.prepare('SELECT 1 FROM people').get()) {
-      PEOPLE.forEach(([id, name], i) => db.prepare('INSERT INTO people (id, name, admin, sort) VALUES (?, ?, ?, ?)')
-        .run(id, name, id === 'casey' ? 1 : 0, i))
-      Object.entries(GROUPS).forEach(([id, [name, who]], i) => {
-        db.prepare('INSERT INTO lists (id, name, sort) VALUES (?, ?, ?)').run(id, name, i)
-        for (const p of who) db.prepare('INSERT INTO members VALUES (?, ?)').run(id, p)
-      })
+      const name = owner.user?.trim() ?? ''; const id = name.toLowerCase()
+      if (!USER.test(id)) throw new Error(name ? `OWNER is "${name}": a Jellyfin user name of letters, digits, dots and hyphens is needed` : 'First start: set OWNER to your Jellyfin user name (README "Settings")')
+      db.prepare('INSERT INTO people (id, name, admin, main, sort) VALUES (?, ?, 1, 1, 0)').run(id, name)
+      db.prepare('INSERT INTO lists (id, name, sort) VALUES (?, ?, 0)').run(id, name); db.prepare('INSERT INTO members VALUES (?, ?)').run(id, id)
     }
     if (!db.prepare("SELECT 1 FROM pragma_table_info('titles') WHERE name = 'style'").get()) db.exec('ALTER TABLE titles ADD COLUMN style TEXT')
     if (!db.prepare("SELECT 1 FROM pragma_table_info('titles') WHERE name = 'airing'").get())
@@ -297,28 +290,24 @@ export function open(dir: string, ownerEmail?: string): DB {
     if (!db.prepare("SELECT 1 FROM pragma_table_info('season_titles') WHERE name = 'state'").get()) db.exec('ALTER TABLE season_titles ADD COLUMN state TEXT; ALTER TABLE season_titles ADD COLUMN ends TEXT; UPDATE season_reads SET at = 0')   // read again at once
     if (!db.prepare("SELECT 1 FROM pragma_table_info('tv_runs') WHERE name = 'start'").get()) db.exec("ALTER TABLE tv_runs ADD COLUMN start TEXT NOT NULL DEFAULT ''")
     if (!db.prepare("SELECT 1 FROM pragma_table_info('rests') WHERE name = 'times'").get()) db.exec('ALTER TABLE rests ADD COLUMN times INTEGER NOT NULL DEFAULT 1')
-    if (!db.prepare("SELECT 1 FROM meta WHERE key = 'takes'").get()) {
-      for (const [list, styles] of TAKES) for (const s of styles) db.prepare("INSERT INTO takes VALUES (?, 'series', ?)").run(list, s)
-      db.exec("INSERT INTO meta VALUES ('takes', '2')")
-    }
     if (!db.prepare("SELECT 1 FROM pragma_table_info('queue') WHERE name = 'style'").get()) {   // before 2026-12-24: one queue for everything
       db.exec('ALTER TABLE queue RENAME TO old_queue; DROP TABLE IF EXISTS wins;' + QUEUES + `
         INSERT INTO queue SELECT q.list, t.style, ROW_NUMBER() OVER (PARTITION BY q.list, t.style ORDER BY q.slot) - 1, q.title, q.at
           FROM old_queue q JOIN titles t ON t.id = q.title WHERE t.style IS NOT NULL;
         DROP TABLE old_queue`)
-      db.exec("INSERT OR IGNORE INTO takes SELECT 'us', 'series', 'western' WHERE EXISTS (SELECT 1 FROM takes WHERE list = 'us' AND kind = 'series')")
     }
     if (!db.prepare("SELECT 1 FROM pragma_table_info('plays') WHERE name = 'paused_by'").get()) db.exec('ALTER TABLE plays ADD COLUMN paused_by TEXT')
     if (!db.prepare("SELECT 1 FROM pragma_table_info('plays') WHERE name = 'intro'").get()) db.exec('ALTER TABLE plays ADD COLUMN intro INTEGER NOT NULL DEFAULT 0')
     if (!db.prepare("SELECT 1 FROM pragma_table_info('plays') WHERE name = 'clock'").get()) db.exec("ALTER TABLE plays ADD COLUMN clock TEXT NOT NULL DEFAULT ''")
     if (!db.prepare("SELECT 1 FROM pragma_table_info('people') WHERE name = 'direct'").get()) db.exec('ALTER TABLE people ADD COLUMN direct INTEGER NOT NULL DEFAULT 0')
+    if (!db.prepare("SELECT 1 FROM pragma_table_info('people') WHERE name = 'main'").get()) db.exec('ALTER TABLE people ADD COLUMN main INTEGER NOT NULL DEFAULT 0; UPDATE people SET main = admin')
     if (!db.prepare("SELECT 1 FROM pragma_table_info('lists') WHERE name = 'icon'").get()) db.exec('ALTER TABLE lists ADD COLUMN icon TEXT')
     if (!db.prepare("SELECT 1 FROM pragma_table_info('lists') WHERE name = 'owner'").get()) db.exec('ALTER TABLE lists ADD COLUMN owner TEXT')
     // The house's owner has every group that has none; a list of one person is theirs, and holds one series at a time.
     db.exec(`UPDATE lists SET owner = CASE (SELECT COUNT(*) FROM members m WHERE m.list = lists.id) WHEN 1 THEN (SELECT person FROM members m WHERE m.list = lists.id)
       ELSE (SELECT id FROM people WHERE admin = 1) END WHERE owner IS NULL;
       DELETE FROM queue WHERE slot > 0 AND list IN (SELECT list FROM members GROUP BY list HAVING COUNT(*) = 1)`)
-    if (ownerEmail) db.prepare('UPDATE people SET email = ? WHERE admin = 1 AND email IS NULL').run(plainEmail(ownerEmail))
+    if (owner.email) db.prepare('UPDATE people SET email = ? WHERE admin = 1 AND email IS NULL').run(plainEmail(owner.email))
   })
   return db
 }

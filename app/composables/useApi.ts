@@ -23,7 +23,8 @@ export interface Me {
   id: string, name: string, owns: boolean, lists: { id: string, name: string, icon: string, own: boolean }[], redo: boolean,
   reviews: number, pick: Record<Kind, boolean>,
   late: boolean, asks: boolean, mayRequest: boolean, mayPlay: boolean, cleans: boolean, low: boolean,
-  failed: { id: number, kind: string, name: string }[], synced: number, pushKey: string | null
+  failed: { id: number, kind: string, name: string }[], synced: number, pushKey: string | null,
+  boss: string, mains: { id: string, name: string }[]   // the owner of the house; whose "Done with it" counts
 }
 
 // One set of words (owner, 2026-12-24): anime, Asian, and English for the rest (not "live action": Encanto and Vox Machina are in it).
@@ -86,6 +87,9 @@ export const askText = (a: { back: boolean, next: string | null, half?: boolean,
 export const askWays = (a: { back: boolean, next: string | null }) => ({ left: a.back ? 'Done with it' : 'Not for me', up: a.next ? 'Wait for the rest' : 'Not now', right: a.next ? 'Watch now' : 'Carry on', down: 'Skip', hate: 'Hate watch' })
 export const plain = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()   // to search in: no accents, no capitals
 export const and = (names: string[]) => names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`
+// "You and Connie are both": whoever has to be done with a title before it can go.
+export const mainsAre = (me: Me) => { const n = [...me.mains.some(m => m.id === me.id) ? ['you'] : [], ...me.mains.filter(m => m.id !== me.id).map(m => m.name)]; return `${and(n)} ${n.length > 2 ? 'are all' : n.length === 2 ? 'are both' : n[0] === 'you' ? 'are' : 'is'}` }
+export const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
 export const facts = (c: Pick<Card, 'year' | 'kind' | 'minutes' | 'episodes' | 'rating'>) => [c.year, c.kind === 'film' ? c.minutes && `${c.minutes}\u00a0min` : c.episodes && `${c.episodes}\u00a0episodes`, c.rating && `★\u00a0${c.rating.toFixed(1)}`].filter(Boolean).join(' · ')
 // Who wants it and who has seen it, in one line.
 // Why something can't be watched yet, in a few words.

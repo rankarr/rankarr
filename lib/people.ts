@@ -1,5 +1,5 @@
 // People and groups: what the admin page (lib/, server/api/admin) and a group's owner (Settings) may change.
-import { all, one, run, tx, plainEmail, PARTS, type DB, type Part } from './db.ts'
+import { all, mains, one, run, tx, plainEmail, PARTS, USER, type DB, type Part } from './db.ts'
 import { letters, membersOf, partsOf, Refused, setTakes, type Kind } from './lists.ts'
 
 const text = (v: unknown, what: string) => { const s = String(v ?? '').trim().slice(0, 30); if (!s) throw new Refused(`${what} is needed.`); return s }
@@ -50,24 +50,26 @@ export function ownerChanges(db: DB, who: string, id: unknown, c: GroupChange) {
 // ---------------------------------------------------------------- the admin page
 export function everything(db: DB) {
   const inJellyfin = JSON.parse(one(db, "SELECT value FROM meta WHERE key = 'jellyfin-users'")?.value ?? '[]') as string[]
-  const people = all<{ id: string, name: string, email: string | null, direct: number }>(db, 'SELECT id, name, email, direct FROM people ORDER BY sort')
+  const people = all<{ id: string, name: string, email: string | null, direct: number, main: number }>(db, 'SELECT id, name, email, direct, main FROM people ORDER BY sort')
   return {
-    people: people.map(p => ({ ...p, direct: p.direct === 1, solo: membersOf(db, p.id).join() === p.id, jellyfin: inJellyfin.includes(p.id),
+    people: people.map(p => ({ ...p, direct: p.direct === 1, main: p.main === 1, solo: membersOf(db, p.id).join() === p.id, jellyfin: inJellyfin.includes(p.id),
       phones: one(db, 'SELECT COUNT(*) n FROM phones WHERE person = ?', p.id)!.n as number, trouble: (one(db, 'SELECT value FROM meta WHERE key = ?', `phone ${p.id}`)?.value ?? null) as string | null })),
     groups: groups(db), unknown: inJellyfin.filter(n => !people.some(p => p.id === n)),   // Jellyfin users Rankarr doesn't have
   }
 }
-export function savePerson(db: DB, b: { id?: unknown, name?: unknown, email?: unknown, solo?: unknown, direct?: unknown }, isNew = false) {
+export function savePerson(db: DB, b: { id?: unknown, name?: unknown, email?: unknown, solo?: unknown, direct?: unknown, main?: unknown }, isNew = false) {
   tx(db, () => {
     const id = String(b.id ?? '').trim().toLowerCase(); const name = text(b.name, 'A name'); const email = b.email ? plainEmail(String(b.email)) : null
     if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Refused('That is not an email address.')
     if (email && one(db, 'SELECT 1 FROM people WHERE email = ? AND id <> ?', email, id)) throw new Refused('Somebody else already has that email address.')
     if (isNew) {
-      if (!/^[a-z0-9][a-z0-9._-]{0,29}$/.test(id)) throw new Refused('The Jellyfin user name is needed.')
+      if (!USER.test(id)) throw new Refused('The Jellyfin user name is needed.')
       if (one(db, 'SELECT 1 FROM people WHERE id = ?', id) || one(db, 'SELECT 1 FROM lists WHERE id = ?', id)) throw new Refused('That name is taken already.')
       run(db, 'INSERT INTO people (id, name, email, admin, sort) SELECT ?, ?, ?, 0, COALESCE(MAX(sort), 0) + 1 FROM people', id, name, email)
     } else { known(db, id); run(db, 'UPDATE people SET name = ?, email = ? WHERE id = ?', name, email, id) }
     if (typeof b.direct === 'boolean') run(db, 'UPDATE people SET direct = ? WHERE id = ?', Number(b.direct), id)
+    if (typeof b.main === 'boolean') run(db, 'UPDATE people SET main = ? WHERE id = ?', Number(b.main), id)
+    if (!mains(db).length) throw new Refused('Somebody has to say when a title can go: leave at least one.')
     const has = membersOf(db, id).join() === id
     if (b.solo === true && !has) {
       run(db, 'INSERT INTO lists (id, name, sort, owner) SELECT ?, ?, MAX(sort) + 1, ? FROM lists', id, name, id); run(db, 'INSERT INTO members VALUES (?, ?)', id, id)

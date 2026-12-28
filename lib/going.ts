@@ -1,6 +1,6 @@
-// "Done with it" (README): what could go from the disk because both main users are done with it, why the rest stays, and what the owner
+// "Done with it" (README): what could go from the disk because all main users are done with it, why the rest stays, and what the owner
 // has picked to go. Only lists: nothing in Rankarr can remove a file, or asks Sonarr or Radarr to.
-import { all, one, run, tx, MAINS, SEEN, type DB } from './db.ts'
+import { all, one, run, tx, mains, SEEN, type DB } from './db.ts'
 import { APP } from './name.ts'
 
 const DAY = 86_400_000
@@ -11,7 +11,7 @@ export interface Going {
   since: number | null               // on the list: when the last of the main users said so; null: it stays
   picked: { by: string, due: number } | null   // the owner picked it, and the first day it goes
   why: string[]                      // why it stays, or on the list: who said what
-  ask: string[]                      // main users who haven't seen it, once the other is done and nothing else keeps it: can it go?
+  ask: string[]                      // main users who haven't seen it, once another is done and nothing else keeps it: can it go?
 }
 const and = (n: string[]) => n.length < 2 ? n.join('') : `${n.slice(0, -1).join(', ')} and ${n.at(-1)}`
 const has = (n: string[]) => n.length > 1 ? "haven't" : "hasn't"
@@ -33,11 +33,11 @@ export function goingOf(db: DB, now = Date.now()): Map<number, Going> {
     UNION SELECT title, list FROM finalists UNION SELECT title, list FROM tonight WHERE at > ?) x JOIN lists l ON l.id = x.list ORDER BY l.sort`, now - DAY)) lists.set(r.title, [...lists.get(r.title) ?? [], r.name])
   const on = new Set(all(db, "SELECT title FROM plays WHERE state IN ('starting', 'on')").map(r => r.title as number))
   const coming = new Set(all(db, 'SELECT title FROM coming WHERE got IS NULL').map(r => r.title as number)); const picks = new Map(all(db, 'SELECT title, person, at FROM removals').map(r => [r.title as number, { by: people.find(p => p.id === r.person)?.name ?? r.person as string, due: r.at + GOING_DAYS * DAY }]))
-  const out = new Map<number, Going>()
+  const out = new Map<number, Going>(); const main = mains(db)
   for (const t of all<{ id: number, ours: number | null, airing: number | null }>(db, 'SELECT id, ours, airing FROM titles WHERE on_disk = 1')) {
     const is = (m: Map<number, Set<string>>, p: string) => m.get(t.id)?.has(p) ?? false
     const said = (p: string) => !is(keep, p) && (is(seen, p) ? is(done, p) : is(go, p))
-    if (!MAINS.some(said)) continue
+    if (!main.some(said)) continue
     const names = (f: (p: string) => boolean) => people.filter(p => f(p.id)).map(p => p.name)
     const line = (n: string[], s: (n: string[]) => string) => n.length ? [s(n)] : []
     const holds = [
@@ -52,16 +52,16 @@ export function goingOf(db: DB, now = Date.now()): Map<number, Going> {
       ...on.has(t.id) ? ['It is on the TV now'] : [], ...coming.has(t.id) ? ['More of it is on its way'] : [], ...t.airing === 1 ? ['It is still airing'] : [],
       ...t.ours === 1 ? [] : [t.ours === 0 ? "Sonarr and Radarr don't look after it" : `${APP} has yet to look where it is`],
     ]
-    const open = MAINS.filter(p => !said(p) && !is(keep, p)); const name = (p: string) => people.find(x => x.id === p)?.name ?? p
+    const open = main.filter(p => !said(p) && !is(keep, p)); const name = (p: string) => people.find(x => x.id === p)?.name ?? p
     const waits = open.map(p => is(seen, p) ? `${name(p)} hasn't said "Done with it"` : `${name(p)} hasn't seen it`)
     const goes = !holds.length && !open.length
-    out.set(t.id, { since: goes ? Math.max(...MAINS.map(p => at.get(`${t.id} ${p}`) ?? 0)) : null, picked: goes ? picks.get(t.id) ?? null : null, ask: holds.length ? [] : open.filter(p => !is(seen, p)),
-      why: goes ? MAINS.map(p => is(seen, p) ? `${name(p)} is done with it` : `${name(p)} hasn't seen it and said it can go`) : [...holds, ...waits] })
+    out.set(t.id, { since: goes ? Math.max(...main.map(p => at.get(`${t.id} ${p}`) ?? 0)) : null, picked: goes ? picks.get(t.id) ?? null : null, ask: holds.length ? [] : open.filter(p => !is(seen, p)),
+      why: goes ? main.map(p => is(seen, p) ? `${name(p)} is done with it` : `${name(p)} hasn't seen it and said it can go`) : [...holds, ...waits] })
   }
   return out
 }
 // The titles that wait for this person's "it can go".
-export const toLetGo = (db: DB, who: string) => MAINS.includes(who) ? [...goingOf(db)].filter(([, g]) => g.ask.includes(who)).map(([id]) => id) : []
+export const toLetGo = (db: DB, who: string) => mains(db).includes(who) ? [...goingOf(db)].filter(([, g]) => g.ask.includes(who)).map(([id]) => id) : []
 
 
 // ---------------------------------------------------------------- the Clean up page: the owner of the house picks, nothing goes by itself (owner, 2026-12-26)

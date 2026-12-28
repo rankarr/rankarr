@@ -1,0 +1,20 @@
+// The made-up house of the tests and the demo: five people, three groups, two who watch alone too. A new database only has its owner.
+import { all, open as first, run, type DB } from '../lib/db.ts'
+
+const PEOPLE = [['casey', 'Casey'], ['connie', 'Connie'], ['alice', 'Alice'], ['cooper', 'Bea'], ['jude', 'Jude']] as const
+const LISTS: Record<string, [string, string[], string[]]> = {   // members, and the types of series
+  us: ['Us', ['casey', 'connie'], ['anime', 'western']], office: ['Office', ['casey', 'connie', 'alice'], ['anime', 'asian']],
+  students: ['Students', ['casey', 'connie', 'cooper', 'jude'], ['anime']], casey: ['Casey', ['casey'], []], connie: ['Connie', ['connie'], []],
+}
+export function open(dir: string, email?: string): DB {
+  const db = first(dir, { user: 'Casey', email })
+  if (all(db, 'SELECT 1 FROM people').length > 1) return db
+  PEOPLE.slice(1).forEach(([id, name], i) => run(db, 'INSERT INTO people (id, name, main, sort) VALUES (?, ?, ?, ?)', id, name, Number(id === 'connie'), i + 1))
+  db.exec('DELETE FROM members; DELETE FROM lists')
+  Object.entries(LISTS).forEach(([id, [name, who, styles]], i) => {
+    run(db, 'INSERT INTO lists (id, name, sort, owner) VALUES (?, ?, ?, ?)', id, name, i, who.length > 1 ? 'casey' : id)
+    for (const p of who) run(db, 'INSERT INTO members VALUES (?, ?)', id, p)
+    for (const s of styles) run(db, "INSERT INTO takes VALUES (?, 'series', ?)", id, s)
+  })
+  return db
+}

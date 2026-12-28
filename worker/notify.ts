@@ -1,5 +1,5 @@
 // Who gets a notification, and when (README "Notifications"). Each thing is said once, in the daytime, and never repeated.
-import { all, one, run, tx, PARTS, type DB, type Style } from '../lib/db.ts'
+import { all, mains, one, run, tx, PARTS, type DB, type Style } from '../lib/db.ts'
 import { cameUp, isSequel, justFinished, lateOnes, membersOf, questions, rankings, reviewsOf, roundOf, takesOf } from '../lib/lists.ts'
 import { APP } from '../lib/name.ts'
 import { canGo, cleans, space } from '../lib/going.ts'
@@ -103,8 +103,10 @@ function spaceMessage(db: DB, who: string, now: number): Message | null {
   const s = cleans(db, who) ? space(db, now) : null
   if (!s?.low || now - (told(db, who, 'space') ?? 0) < WEEK) return null
   mark(db, who, 'space', now)
+  const ids = mains(db); const names = [...ids.includes(who) ? ['You'] : [], ...ids.filter(p => p !== who).map(p => one(db, 'SELECT name FROM people WHERE id = ?', p)!.name as string)]
+  const main = `${and(names)} ${names.length > 1 || names[0] === 'You' ? 'are' : 'is'}`
   const l = canGo(db, now).filter(t => !t.picked); const gb = Math.round(l.reduce((n, t) => n + (t.bytes ?? 0), 0) / 1e9)
-  return { title: `${(s.free / 1e12).toFixed(1)} TB left on the disks`, body: l.length ? `You and Connie are done with ${l.length === 1 ? 'one title' : `${l.length} titles`}${gb ? `, ${gb} GB together` : ''}. Pick what can go.` : 'Nothing is on the Going list. Mark what you are done with, to have something to pick from.', url: '/clean', tag: 'space' }
+  return { title: `${(s.free / 1e12).toFixed(1)} TB left on the disks`, body: l.length ? `${main} done with ${l.length === 1 ? 'one title' : `${l.length} titles`}${gb ? `, ${gb} GB together` : ''}. Pick what can go.` : 'Nothing is on the Going list. Mark what you are done with, to have something to pick from.', url: '/clean', tag: 'space' }
 }
 // Played on the TV without Rankarr: whoever can say who watched it hears of it, once it is over.
 function tvMessage(db: DB, who: string, now: number): Message | null {

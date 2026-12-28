@@ -1,8 +1,8 @@
-import { all, one, run } from '../../lib/db.ts'
+import { all, mains, one, run } from '../../lib/db.ts'
 import { cleans, space, toLetGo } from '../../lib/going.ts'
 import { ownedBy } from '../../lib/people.ts'
 import { pushKey } from '../../lib/phones.ts'
-import { canRedo, isSettled, lateOnes, listsOf, mayRequest, person, questions, rankings, reviewsOf } from '../../lib/lists.ts'
+import { bossOf, canRedo, isSettled, lateOnes, listsOf, mayRequest, person, questions, rankings, reviewsOf } from '../../lib/lists.ts'
 export default route(({ db, who, event }) => {
   if (getQuery(event).look) run(db, "INSERT OR REPLACE INTO meta VALUES ('look', ?)", String(Date.now()))   // just come to the app: the worker looks at Seerr's stars now
   // Only the top 5 asks for attention; carrying on past it is up to you.
@@ -14,6 +14,7 @@ export default route(({ db, who, event }) => {
     failed: all(db, `SELECT k.id, k.kind, t.name FROM tasks k JOIN titles t ON t.id = k.title WHERE k.person = ? AND k.state = 'failed' AND k.finished > ?`, who, Date.now() - 86_400_000),
     late: lateOnes(db, who).length > 0, asks: questions(db, who).length > 0, mayRequest: mayRequest(db, who), mayPlay: person(db, who)!.direct === 1,
     cleans: cleans(db, who), low: cleans(db, who) && !!space(db)?.low,
+    boss: bossOf(db), mains: mains(db).map(id => ({ id, name: person(db, id)!.name })),
     pushKey: pushKey(db),
     synced: Number(one(db, "SELECT value FROM meta WHERE key = 'synced'")?.value ?? 0),
   }

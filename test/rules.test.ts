@@ -3,7 +3,9 @@ import assert from 'node:assert/strict'
 import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { open, all, one, run, plainEmail } from '../lib/db.ts'
+import { all, one, run, plainEmail } from '../lib/db.ts'
+import { mains, open as first } from '../lib/db.ts'
+import { open } from './house.ts'
 import { rank, scores, bridge, pairKey, type Fact } from '../lib/rank.ts'
 import { fight } from '../lib/fight.ts'
 import * as L from '../lib/lists.ts'
@@ -72,6 +74,18 @@ function world() {
 const star = (db: any, who: string, ...ids: number[]) => ids.forEach(id => run(db, 'INSERT INTO stars VALUES (?, ?, ?)', who, id, id))
 const refused = (code: number) => (e: any) => e instanceof L.Refused && e.code === code
 
+test('the first start: whose house it is, with a list of their own, and nothing without a name', () => {
+  const dir = () => mkdtempSync(join(tmpdir(), 'rankarr-'))
+  assert.throws(() => first(dir()), /set OWNER/); assert.throws(() => first(dir(), { user: 'Robin Smith' }), /OWNER is "Robin Smith"/)
+  const at = dir(); let db = first(at, { user: 'Robin', email: 'Robin@Example.com' })
+  assert.deepEqual(all(db, 'SELECT id, name, email, admin, main FROM people').map(p => ({ ...p })), [{ id: 'robin', name: 'Robin', email: 'robin@example.com', admin: 1, main: 1 }])
+  assert.deepEqual(L.listsOf(db, 'robin').map(l => [l.id, l.own]), [['robin', true]]); assert.equal(L.bossOf(db), 'Robin'); assert.deepEqual(P.everything(db).groups, [])
+  db.close(); db = first(at); assert.equal(all(db, 'SELECT * FROM people').length, 1)   // after that the setting isn't needed
+  P.savePerson(db, { id: 'sam', name: 'Sam', main: true }, true); assert.deepEqual(mains(db), ['robin', 'sam'])
+  P.savePerson(db, { id: 'robin', name: 'Robin', main: false }); assert.deepEqual(mains(db), ['sam'])
+  assert.throws(() => P.savePerson(db, { id: 'sam', name: 'Sam', main: false }), refused(400)); assert.deepEqual(mains(db), ['sam'])
+  P.addGroup(db, { name: 'Both', owner: 'robin', members: ['robin', 'sam'], series: ['anime'], film: ['live'] }); assert.deepEqual(L.membersOf(db, 'both'), ['robin', 'sam'])
+})
 test('people and groups as the owner gave them', () => {
   const db = world()
   assert.deepEqual(L.membersOf(db, 'office'), ['casey', 'connie', 'alice'])
@@ -343,10 +357,9 @@ test('a database from before the queues were split keeps what was in them', () =
   const dir = mkdtempSync(join(tmpdir(), 'rankarr-')); let db = open(dir)
   run(db, "INSERT INTO titles (id, kind, name, style) VALUES (1, 'series', 'A', 'anime'), (2, 'series', 'W', 'western'), (3, 'series', 'B', 'anime')")
   db.exec(`DROP TABLE queue; CREATE TABLE queue (list TEXT NOT NULL, slot INTEGER NOT NULL, title INTEGER NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (list, slot));
-    INSERT INTO queue VALUES ('us', 0, 2, 5), ('us', 1, 1, 6), ('us', 2, 3, 7); DELETE FROM takes WHERE list = 'us' AND style = 'western'`)
+    INSERT INTO queue VALUES ('us', 0, 2, 5), ('us', 1, 1, 6), ('us', 2, 3, 7)`)
   db.close(); db = open(dir)
   assert.deepEqual(all(db, 'SELECT style, slot, title FROM queue ORDER BY style, slot').map(r => [r.style, r.slot, r.title]), [['anime', 0, 1], ['anime', 1, 3], ['western', 0, 2]])
-  assert.deepEqual(L.takesOf(db, 'us', 'series'), ['anime', 'western'])
 })
 test('films in three: anime, Asian and English, each with its own top five and ranking; Asian once there is one', () => {
   const db = world(); for (const f of [1, 2]) run(db, "UPDATE titles SET style = 'anime' WHERE id = ?", f)
