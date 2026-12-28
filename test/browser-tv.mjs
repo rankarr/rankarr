@@ -43,13 +43,13 @@ await push(m); await sw.evaluate(async () => { const [n] = await registration.ge
 await casey.getByRole('button', { name: 'Skip intro' }).waitFor({ state: 'detached' }); assert.equal(casey.url().includes('list='), false)
 assert.equal(await casey.evaluate(async () => (await fetch('/sw.js?v=2')).headers.get('cache-control')), 'no-store')
 await push({ ...m, skip: { ...m.skip, id: 9999 } }); await sw.evaluate(async () => { const [n] = await registration.getNotifications(); dispatchEvent(new NotificationEvent('notificationclick', { notification: n })) }); await casey.waitForURL(/list=us/)   // it can't: the page instead
-// Up Next was updated meanwhile: back to it, it loads the new one.
+// Rankarr was updated meanwhile: back to it, it loads the new one.
 await casey.route('**/_nuxt/builds/latest.json', r => r.fulfill({ json: { id: 'newer' } })); await casey.evaluate(() => { window.old = true; document.dispatchEvent(new Event('visibilitychange')) }); await casey.waitForFunction(() => !window.old); await casey.unroute('**/_nuxt/builds/latest.json'); await casey.waitForLoadState('networkidle')
 await fetch('http://127.0.0.1:8091/tv?at=200&speed=60')
 // Started with the TV's own remote: casey, who owns the group, says who it was. (The pretend TV is told directly.)
-await fetch('http://127.0.0.1:8091/tv?play=i10e0'); await casey.getByText('Not started from Up Next').waitFor(); await wide(casey); await shot(casey, 'tv-4-check')
-assert.equal(await connie.getByText('Not started from Up Next').count(), 0)
-await casey.getByRole('button', { name: 'Nobody, it was a mistake' }).click(); await casey.getByText('Not started from Up Next').waitFor({ state: 'detached' })
+await fetch('http://127.0.0.1:8091/tv?play=i10e0'); await casey.getByText('Not started from Rankarr').waitFor(); await wide(casey); await shot(casey, 'tv-4-check')
+assert.equal(await connie.getByText('Not started from Rankarr').count(), 0)
+await casey.getByRole('button', { name: 'Nobody, it was a mistake' }).click(); await casey.getByText('Not started from Rankarr').waitFor({ state: 'detached' })
 await fetch('http://127.0.0.1:8091/tv?play='); await casey.getByRole('button', { name: 'Play on TV' }).waitFor(); await casey.getByText('Next: S1').waitFor(); await shot(casey, 'tv-5-next')
 // From Browse: nobody may until the admin page says so; then only for yourself.
 const other = (await api(casey, 'library')).find(t => t.kind === 'series' && t.onDisk && t.part === 'anime' && !t.seen && !t.airing && !t.partway && t.stop === null && t.more === null)

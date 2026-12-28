@@ -30,7 +30,7 @@ const waiting = computed(() => me.value ? me.value.reviews + Number(me.value.pic
 
 <template>
   <NuxtPage v-if="admin" />
-  <main v-else-if="error" class="page"><h1>Up Next</h1><p>{{ error }}</p></main>
+  <main v-else-if="error" class="page"><h1>{{ APP }}</h1><p>{{ error }}</p></main>
   <template v-else-if="me">
     <NuxtPage />
     <TitlePopup />

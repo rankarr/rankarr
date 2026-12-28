@@ -54,7 +54,7 @@ export function everything(db: DB) {
   return {
     people: people.map(p => ({ ...p, direct: p.direct === 1, solo: membersOf(db, p.id).join() === p.id, jellyfin: inJellyfin.includes(p.id),
       phones: one(db, 'SELECT COUNT(*) n FROM phones WHERE person = ?', p.id)!.n as number, trouble: (one(db, 'SELECT value FROM meta WHERE key = ?', `phone ${p.id}`)?.value ?? null) as string | null })),
-    groups: groups(db), unknown: inJellyfin.filter(n => !people.some(p => p.id === n)),   // Jellyfin users Up Next doesn't have
+    groups: groups(db), unknown: inJellyfin.filter(n => !people.some(p => p.id === n)),   // Jellyfin users Rankarr doesn't have
   }
 }
 export function savePerson(db: DB, b: { id?: unknown, name?: unknown, email?: unknown, solo?: unknown, direct?: unknown }, isNew = false) {

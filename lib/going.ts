@@ -1,6 +1,7 @@
 // "Done with it" (README): what could go from the disk because both main users are done with it, why the rest stays, and what the owner
-// has picked to go. Only lists: nothing in Up Next can remove a file, or asks Sonarr or Radarr to.
+// has picked to go. Only lists: nothing in Rankarr can remove a file, or asks Sonarr or Radarr to.
 import { all, one, run, tx, MAINS, SEEN, type DB } from './db.ts'
+import { APP } from './name.ts'
 
 const DAY = 86_400_000
 export const GOING_DAYS = 3          // from the owner's pick to the removal: time for an undo, or for somebody to keep it
@@ -49,7 +50,7 @@ export function goingOf(db: DB, now = Date.now()): Map<number, Going> {
       ...line(names(p => is(begun, p) && !is(seen, p) && !is(stars, p) && !is(go, p)), n => `${and(n)} ${n.length > 1 ? 'are' : 'is'} partway through it`),
       ...line([...new Set(lists.get(t.id))], n => `In the plans of ${and(n)}`),
       ...on.has(t.id) ? ['It is on the TV now'] : [], ...coming.has(t.id) ? ['More of it is on its way'] : [], ...t.airing === 1 ? ['It is still airing'] : [],
-      ...t.ours === 1 ? [] : [t.ours === 0 ? "Sonarr and Radarr don't look after it" : 'Up Next has yet to look where it is'],
+      ...t.ours === 1 ? [] : [t.ours === 0 ? "Sonarr and Radarr don't look after it" : `${APP} has yet to look where it is`],
     ]
     const open = MAINS.filter(p => !said(p) && !is(keep, p)); const name = (p: string) => people.find(x => x.id === p)?.name ?? p
     const waits = open.map(p => is(seen, p) ? `${name(p)} hasn't said "Done with it"` : `${name(p)} hasn't seen it`)

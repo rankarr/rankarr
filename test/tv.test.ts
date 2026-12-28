@@ -19,7 +19,7 @@ const MIN = 60 * 1e7
 async function world(t: any, writes = 'stars,seen,requests,tv') {
   const f = fakes([film('One', 1), { ...film('Show', 3), type: 'Series', episodes: 4 }, { ...film('Other', 4), type: 'Series', episodes: 2 }], [], ['casey', 'connie', 'alice', 'cooper', 'jude'])
   const base = await f.start(); t.after(() => f.server.close())
-  const dir = mkdtempSync(join(tmpdir(), 'upnext-tv-')); const db = open(dir); const log: string[] = []
+  const dir = mkdtempSync(join(tmpdir(), 'rankarr-tv-')); const db = open(dir); const log: string[] = []
   const jf = jellyfin(base, 'jk'); const sr = seerr(`${base}/api/v1`, 'sk'); const w = new Set(writes.split(','))
   const told: any[] = []; const make = () => tv(db, jf, w, m => log.push(m), 0, (who, m) => told.push({ who, ...m })); let lounge = make()
   await sync(db, dir, jf, sr); const id = (n: number) => one(db, 'SELECT id FROM titles WHERE tmdb = ?', n)!.id as number

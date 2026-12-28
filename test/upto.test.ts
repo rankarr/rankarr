@@ -22,7 +22,7 @@ const year = (from: number, n = 12) => Array.from({ length: n }, (_, i) => day(f
 async function world(t: any) {
   const show: Made = { type: 'Series', name: 'Show', tmdb: 3, year: 2024, rating: 8, genres: ['Animation'], episodes: 12, seasons: [year(-900), year(-500), year(-100), [null]] }
   const f = fakes([show], [], ['casey', 'connie', 'alice', 'cooper', 'jude']); const base = await f.start(); t.after(() => f.server.close())
-  const dir = mkdtempSync(join(tmpdir(), 'upnext-upto-')); const db = open(dir); const jf = jellyfin(base, 'jk'); const sr = seerr(`${base}/api/v1`, 'sk'); const log: string[] = []
+  const dir = mkdtempSync(join(tmpdir(), 'rankarr-upto-')); const db = open(dir); const jf = jellyfin(base, 'jk'); const sr = seerr(`${base}/api/v1`, 'sk'); const log: string[] = []
   f.stars.set('casey', [show]); const read = () => sync(db, dir, jf, sr); await read(); const s = one(db, 'SELECT id FROM titles WHERE tmdb = 3')!.id as number
   const w = new Set(['stars', 'seen', 'tv', 'ahead']); const lounge = tv(db, jf, w, m => log.push(m), 0)
   const work = async () => { await doTasks(db, jf, sr, w, () => {}); await new Promise(r => setTimeout(r, 3)); await read() }

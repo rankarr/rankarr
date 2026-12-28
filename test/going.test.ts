@@ -15,7 +15,7 @@ import { fakes, type Made } from './fakes.ts'
 const DAY = 86_400_000
 // 1 a series, 2 a film, both here; 3 a film that isn't.
 function world() {
-  const db = open(mkdtempSync(join(tmpdir(), 'upnext-')))
+  const db = open(mkdtempSync(join(tmpdir(), 'rankarr-')))
   for (const [id, kind, here, eps] of [[1, 'series', 1, 12], [2, 'film', 1, null], [3, 'film', 0, null]] as const)
     run(db, "INSERT INTO titles (id, kind, tmdb, name, rating, on_disk, ours, episodes, style, airing) VALUES (?, ?, ?, ?, 7, ?, ?, ?, 'anime', 0)", id, kind, id, `T${id}`, here, here || null, eps)
   const done = (id: number, ...who: string[]) => { for (const p of who) { L.act(db, p, id, 'seen'); L.act(db, p, id, 'done') } }
@@ -56,7 +56,7 @@ test('the clean up page: the longest ago first, by the last of the two', () => {
 test('room on the disks: low under 3 TB, unknown after a day; sizes of what can go, all files together', async (t) => {
   const F = (name: string, tmdb: number, more: Partial<Made> = {}): Made => ({ type: 'Movie', name, tmdb, year: 2020, rating: 7, genres: [], ...more })
   const f = fakes([F('Film', 1), F('Show', 2, { type: 'Series', episodes: 12 }), F('Other', 3)], [], ['casey', 'connie']); const base = await f.start(); t.after(() => f.server.close())
-  const dir = mkdtempSync(join(tmpdir(), 'upnext-')); const db = open(dir); const jf = jellyfin(base, 'jk'); const sr = seerr(`${base}/api/v1`, 'sk'); await sync(db, dir, jf, sr); assert.equal(space(db), null)
+  const dir = mkdtempSync(join(tmpdir(), 'rankarr-')); const db = open(dir); const jf = jellyfin(base, 'jk'); const sr = seerr(`${base}/api/v1`, 'sk'); await sync(db, dir, jf, sr); assert.equal(space(db), null)
   f.setRoom(2.9e12); await readSpace(db, sr); assert.deepEqual(space(db), { free: 2.9e12, low: true }); assert.equal(space(db, Date.now() + 2 * DAY), null)
   f.setRoom(3.1e12); await readSpace(db, sr); assert.equal(space(db)!.low, false); f.setRoom(null); await readSpace(db, sr); assert.equal(space(db)!.free, 3.1e12)
   for (const n of ['Film', 'Show']) for (const p of ['casey', 'connie']) { const id = one(db, 'SELECT id FROM titles WHERE name = ?', n)!.id; L.act(db, p, id, 'seen'); L.act(db, p, id, 'done') }
@@ -82,7 +82,7 @@ test('everything that keeps it, each with its reason', () => {
     ['a new season nobody has answered for', db => L.newSeason(db, 1), /^Casey and Connie haven't said yet whether to carry on with the new season$/],
     ['kept', db => L.act(db, 'cooper', 1, 'keep'), /^Bea asked to keep it$/],
     ['outside Sonarr and Radarr', db => run(db, 'UPDATE titles SET ours = 0 WHERE id = 1'), /^Sonarr and Radarr don't look after it$/],
-    ['not looked at yet', db => run(db, 'UPDATE titles SET ours = NULL WHERE id = 1'), /^Up Next has yet to look/],
+    ['not looked at yet', db => run(db, 'UPDATE titles SET ours = NULL WHERE id = 1'), /^Rankarr has yet to look/],
   ]
   for (const [name, hold, said] of holds) {
     const { db, done, why } = world(); done(1, 'casey', 'connie'); assert.equal(why(1), 'goes', name); hold(db); assert.match(why(1), said, name)
@@ -123,11 +123,11 @@ test('only what Sonarr and Radarr look after, as Jellyfin says where it is', asy
     ['/data/media/../Anime/A', false], ['/data/mediax/tv/A', false], [undefined, false]] as const) assert.equal(isOurs(p), ok, String(p))
   const F = (name: string, tmdb: number, path?: string): Made => ({ type: 'Movie', name, tmdb, year: 2020, rating: 7, genres: [], path })
   const f = fakes([F('Ours', 1), F('Archive', 2, '/anime-archive/Archive')], [], ['casey', 'connie']); const base = await f.start(); t.after(() => f.server.close())
-  const dir = mkdtempSync(join(tmpdir(), 'upnext-')); const db = open(dir); await sync(db, dir, jellyfin(base, 'jk'), seerr(`${base}/api/v1`, 'sk'))
+  const dir = mkdtempSync(join(tmpdir(), 'rankarr-')); const db = open(dir); await sync(db, dir, jellyfin(base, 'jk'), seerr(`${base}/api/v1`, 'sk'))
   assert.deepEqual(all(db, 'SELECT name, ours FROM titles ORDER BY name').map(r => ({ ...r })), [{ name: 'Archive', ours: 0 }, { name: 'Ours', ours: 1 }])
 })
 test('a database from before gets the new columns and an empty list', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'upnext-')); const db = open(dir); db.exec('ALTER TABLE titles DROP COLUMN ours; ALTER TABLE titles DROP COLUMN bytes; CREATE TABLE going (title INTEGER PRIMARY KEY, at INTEGER NOT NULL)'); db.close()
+  const dir = mkdtempSync(join(tmpdir(), 'rankarr-')); const db = open(dir); db.exec('ALTER TABLE titles DROP COLUMN ours; ALTER TABLE titles DROP COLUMN bytes; CREATE TABLE going (title INTEGER PRIMARY KEY, at INTEGER NOT NULL)'); db.close()
   const again = open(dir); assert.ok(one(again, "SELECT 1 FROM pragma_table_info('titles') WHERE name = 'ours'")); assert.ok(one(again, "SELECT 1 FROM pragma_table_info('titles') WHERE name = 'bytes'")); assert.deepEqual(canGo(again), [])
 })
 test('a list and nothing else: the worker has no call that removes anything from Jellyfin, Seerr, Sonarr or Radarr', () => {

@@ -1,4 +1,4 @@
-// What Up Next would like to have here before anybody wants to watch it (README "Requests"). Only wishes: the worker looks at Seerr,
+// What Rankarr would like to have here before anybody wants to watch it (README "Requests"). Only wishes: the worker looks at Seerr,
 // and asks. Nothing here takes anything back: a favourite less, or a place lower, leaves a request and its files alone.
 import { all, type DB } from './db.ts'
 import { together, uptoOf, type At } from './upto.ts'

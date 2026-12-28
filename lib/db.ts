@@ -70,7 +70,7 @@ CREATE TABLE IF NOT EXISTS titles (
   ours INTEGER,                   -- on disk: 1 when all of it is under /data/media, Sonarr's and Radarr's folders (README "Done with it")
   seasons TEXT,                   -- series: [season, episodes out] for each, once somebody asked for "Seen part of it"
   bytes INTEGER,                  -- how big it is on disk; only for what is on the Going list
-  found INTEGER                   -- when a search or a season's list brought it here; it isn't part of Up Next until somebody wants it (LIVE)
+  found INTEGER                   -- when a search or a season's list brought it here; it isn't part of Rankarr until somebody wants it (LIVE)
 );
 CREATE UNIQUE INDEX IF NOT EXISTS titles_tmdb ON titles(kind, tmdb) WHERE tmdb IS NOT NULL;
 CREATE TABLE IF NOT EXISTS takes (  -- what a list watches, so what it votes on; no rows for a kind: everything
@@ -136,7 +136,7 @@ CREATE TABLE IF NOT EXISTS sequels (   -- a new season of something this person 
 CREATE TABLE IF NOT EXISTS upto (   -- "Seen part of it": the last episode this person has seen, here or elsewhere. had: how many that is; before: how "seen" and "sequels" were without it
   person TEXT NOT NULL, title INTEGER NOT NULL, season INTEGER NOT NULL, episode INTEGER NOT NULL, had INTEGER NOT NULL, before TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (person, title)
 );
-CREATE TABLE IF NOT EXISTS upto_marks (   -- what of it has been marked in Jellyfin, each once. made: Up Next did that, so it can take it back, with the place there was
+CREATE TABLE IF NOT EXISTS upto_marks (   -- what of it has been marked in Jellyfin, each once. made: Rankarr did that, so it can take it back, with the place there was
   person TEXT NOT NULL, title INTEGER NOT NULL, item TEXT NOT NULL, made INTEGER NOT NULL, ticks INTEGER NOT NULL, PRIMARY KEY (person, item)
 );
 CREATE TABLE IF NOT EXISTS returns (   -- of those, the ones this person hasn't said "Carry on" to yet: until then it counts as seen, as it was. done: they said no
@@ -189,7 +189,7 @@ CREATE TABLE IF NOT EXISTS tasks (  -- what the web app asks of the worker
   tries INTEGER NOT NULL DEFAULT 0, result TEXT, at INTEGER NOT NULL, finished INTEGER
 );
 CREATE INDEX IF NOT EXISTS tasks_state ON tasks(state);
-CREATE TABLE IF NOT EXISTS coming (  -- asked for in Seerr by Up Next: ahead of time, or with "Get it now"
+CREATE TABLE IF NOT EXISTS coming (  -- asked for in Seerr by Rankarr: ahead of time, or with "Get it now"
   title INTEGER NOT NULL, season INTEGER NOT NULL,   -- season 0: a film
   why TEXT NOT NULL, who TEXT NOT NULL,              -- favourite, voted, tonight, started, button; the person, or the list
   loading INTEGER NOT NULL DEFAULT 0,                -- 1: it is downloading
@@ -203,16 +203,16 @@ DROP TABLE IF EXISTS going;   -- an afternoon's first try, 2026-12-26: titles we
 CREATE TABLE IF NOT EXISTS removals (title INTEGER PRIMARY KEY, person TEXT NOT NULL, at INTEGER NOT NULL);   -- picked on the Clean up page, by whom and when; off it when something keeps the title after all
 CREATE TABLE IF NOT EXISTS plays (  -- every video that began on the TV (README "Who is watching")
   id INTEGER PRIMARY KEY, item TEXT NOT NULL,   -- Jellyfin's id of the film or episode
-  title INTEGER NOT NULL, name TEXT NOT NULL,   -- 0: Up Next doesn't know it; 'S1 E4', empty for a film
+  title INTEGER NOT NULL, name TEXT NOT NULL,   -- 0: Rankarr doesn't know it; 'S1 E4', empty for a film
   list TEXT, person TEXT,                       -- who it is for and who pressed Play; empty: nobody did, or they said it was not a group's
   people TEXT NOT NULL DEFAULT '[]', away TEXT NOT NULL DEFAULT '[]',   -- who gets it marked as watched, and which of them are not there
   was TEXT NOT NULL,                            -- the TV's own mark before: {played, ticks}
   state TEXT NOT NULL,                          -- starting, on, done (watched to the end), part, failed (never began)
   start INTEGER NOT NULL DEFAULT 0, ticks INTEGER NOT NULL DEFAULT 0, paused INTEGER NOT NULL DEFAULT 0,
-  paused_by TEXT,                               -- who pressed Pause in Up Next; empty: the TV's own remote or keyboard
+  paused_by TEXT,                               -- who pressed Pause in Rankarr; empty: the TV's own remote or keyboard
   intro INTEGER NOT NULL DEFAULT 0,             -- 1: the intro is still to come, or on
   clock TEXT NOT NULL DEFAULT '',               -- then where it is and where the video was when, for the countdown: {from, to, pos, at, still}, in ms
-  asked INTEGER NOT NULL DEFAULT 0,             -- 1: not started from Up Next, somebody has to say who watched it
+  asked INTEGER NOT NULL DEFAULT 0,             -- 1: not started from Rankarr, somebody has to say who watched it
   back INTEGER NOT NULL DEFAULT 0,              -- 1: put the TV's own mark back as it was; 2: done
   at INTEGER NOT NULL, ended INTEGER
 );
@@ -251,7 +251,7 @@ export const GROUPS: Record<string, [string, string[]]> = {   // first start onl
   casey: ['Casey', ['casey']],
   connie: ['Connie', ['connie']],
 }
-// What Up Next is about: everything on disk, and what somebody wants or has watched. The rest was only found (a search, a season's list).
+// What Rankarr is about: everything on disk, and what somebody wants or has watched. The rest was only found (a search, a season's list).
 export const LIVE = `(t.found IS NULL OR t.on_disk = 1 OR EXISTS (SELECT 1 FROM stars l WHERE l.title = t.id) OR EXISTS (SELECT 1 FROM seen l WHERE l.title = t.id)
   OR EXISTS (SELECT 1 FROM deck l WHERE l.title = t.id AND l.choice = 'hate') OR EXISTS (SELECT 1 FROM proposals l WHERE l.title = t.id) OR EXISTS (SELECT 1 FROM queue l WHERE l.title = t.id))`
 // All of it, and no new season since that they are carrying on with. (s: the row in `seen`)
@@ -273,7 +273,7 @@ const PEOPLE: [string, string][] = [['casey', 'Casey'], ['connie', 'Connie'], ['
 
 export function open(dir: string, ownerEmail?: string): DB {
   mkdirSync(join(dir, 'posters'), { recursive: true }); mkdirSync(join(dir, 'bell'), { recursive: true })
-  const db = new DatabaseSync(join(dir, 'upnext.db'))
+  const db = new DatabaseSync(join(dir, 'rankarr.db'))
   // temp_store: the containers' disks are read-only, and a change to many rows needs scratch space.
   db.exec('PRAGMA busy_timeout = 5000; PRAGMA temp_store = MEMORY; PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA foreign_keys = ON;')
   db.exec(SCHEMA + QUEUES)

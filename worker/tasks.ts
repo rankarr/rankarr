@@ -11,7 +11,7 @@ export const REQUESTS = 20   // "Get it now", per person in a day
 const NEEDS: Record<string, string> = { star: 'stars', unstar: 'stars', seen: 'seen', unseen: 'seen', part: 'seen', request: 'requests', watched: 'seen', unwatched: 'seen' }   // watched: one episode or film from the TV, ref is the play
 class No extends Error {}   // an answer, not a fault: trying again won't help
 
-// True: the TV's marks went to Jellyfin or came off it. Up Next itself only knows them once it has read them there.
+// True: the TV's marks went to Jellyfin or came off it. Rankarr itself only knows them once it has read them there.
 export async function doTasks(db: DB, jf: Jellyfin, sr: Seerr, write: Set<string>, log: (m: string) => void) {
   let marks = false
   for (const t of all(db, "SELECT * FROM tasks WHERE state = 'waiting' ORDER BY id LIMIT 100")) {

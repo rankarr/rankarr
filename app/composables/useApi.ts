@@ -68,7 +68,7 @@ export async function turnBack(what: 'undo' | 'redo', after: () => Promise<unkno
 }
 // The window of one title (TitlePopup), from any poster; what is done there counts up, for the page underneath to look again.
 export const openTitle = (id: number) => { useRouter().push({ query: { t: id } }) }
-// Everything Up Next knows, and the title whose window is open: that can be one that was only found.
+// Everything Rankarr knows, and the title whose window is open: that can be one that was only found.
 let asked = 0; let shown = 0   // an answer that comes after a newer one is old news
 export async function loadLibrary() {
   const t = Number(useRouter().currentRoute.value.query.t) || 0; const all = useState<Title[] | null>('library', () => null); const mine = ++asked

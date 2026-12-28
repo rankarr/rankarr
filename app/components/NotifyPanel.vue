@@ -24,12 +24,12 @@ const off = () => run(async () => { await turnOff(); no() })
   <section v-if="shown && at === 'top'" class="panel stack" aria-label="Notifications">
     <h2>{{ state === 'blocked' ? 'This phone blocks notifications' : "Get a message when there's a vote?" }}</h2>
     <template v-if="state === 'blocked'">
-      <p class="small">Up Next can't ask again until you allow them yourself:</p>
-      <ol v-if="iphone" class="small"><li>Open the iPhone's Settings, then Notifications, then Up Next.</li><li>Turn on "Allow Notifications".</li><li>Close Up Next, open it again, and press the bell.</li></ol>
-      <ol v-else class="small"><li>Hold the Up Next icon on your home screen, then App info, Notifications, and allow them.</li><li>In Chrome: Settings, Site settings, Notifications. If {{ host }} is under "Not allowed", tap it and allow it.</li><li>Close Up Next, open it again, and press the bell.</li></ol>
+      <p class="small">{{ APP }} can't ask again until you allow them yourself:</p>
+      <ol v-if="iphone" class="small"><li>Open the iPhone's Settings, then Notifications, then {{ APP }}.</li><li>Turn on "Allow Notifications".</li><li>Close {{ APP }}, open it again, and press the bell.</li></ol>
+      <ol v-else class="small"><li>Hold the {{ APP }} icon on your home screen, then App info, Notifications, and allow them.</li><li>In Chrome: Settings, Site settings, Notifications. If {{ host }} is under "Not allowed", tap it and allow it.</li><li>Close {{ APP }}, open it again, and press the bell.</li></ol>
     </template>
     <p v-else class="muted small">For a new vote in your groups, and at most once a week when something comes up from your backlog.</p>
-    <p v-if="state === 'missing'" class="small">On an iPhone, first put Up Next on your home screen: in Safari, Share, then "Add to Home Screen". Open it from there and turn them on.</p>
+    <p v-if="state === 'missing'" class="small">On an iPhone, first put {{ APP }} on your home screen: in Safari, Share, then "Add to Home Screen". Open it from there and turn them on.</p>
     <div class="row"><button v-if="state === 'off'" class="main" :disabled="busy" @click="on">{{ busy ? 'Turning on…' : 'Turn on' }}</button><button class="plain" @click="no">{{ state === 'blocked' ? 'Close' : 'Not now' }}</button></div>
     <p v-if="slow" class="small">Your phone should be asking you now. Nothing there? Look for a bell or a message at the top of the screen.</p>
     <p v-if="trouble && state !== 'blocked'" class="names no" role="alert">{{ trouble }}</p>
@@ -39,8 +39,8 @@ const off = () => run(async () => { await turnOff(); no() })
   <p v-else-if="shown" class="muted small line">
     <template v-if="state === 'on'">Notifications are on here. <button class="plain small" :disabled="busy" @click="off">Turn off</button></template>
     <template v-else-if="state === 'off'">Notifications are off here. <button class="plain small" :disabled="busy" @click="on">Turn on</button></template>
-    <template v-else-if="state === 'blocked'">This phone blocks notifications for Up Next. <button class="plain small" @click="help">What to do</button></template>
-    <template v-else>Notifications work once Up Next is on your home screen.</template>
+    <template v-else-if="state === 'blocked'">This phone blocks notifications for {{ APP }}. <button class="plain small" @click="help">What to do</button></template>
+    <template v-else>Notifications work once {{ APP }} is on your home screen.</template>
     <span v-if="trouble && state === 'off'" class="names no" role="alert">{{ trouble }}</span>
   </p>
 </template>

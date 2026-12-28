@@ -28,11 +28,11 @@ test('only the real push services are ever called', () => {
 const at = (h: number, day = 6) => Date.UTC(2027, 0, day, h)   // January: London is on UTC
 async function world(t: any) {
   const p = pushService(); process.env.PUSH_DEMO = await p.start(); t.after(() => { p.server.close(); delete process.env.PUSH_DEMO })
-  const db = open(mkdtempSync(join(tmpdir(), 'upnext-')))
+  const db = open(mkdtempSync(join(tmpdir(), 'rankarr-')))
   for (let i = 1; i <= 60; i++) run(db, "INSERT INTO titles (id, kind, tmdb, name, rating, on_disk, episodes, style) VALUES (?, ?, ?, ?, 7, 1, 12, ?)", i, i <= 30 ? 'series' : 'film', i, `T${i}`, i <= 30 ? 'anime' : 'western')
   const keys = pushKeys(db); const log: string[] = []
   const phone = (who: string, name = who) => { addPhone(db, who, `${p.origin()}/${name}`, p.p256dh, p.auth); run(db, 'UPDATE phones SET hello = 0') }
-  return { p, db, phone, log, go: (now: number) => notify(db, (ph, m) => send(db, ph, m, keys, 'https://upnext.example', 0), m => log.push(m), now), took: () => p.sent.splice(0).map(s => [s.to, s.message.title, s.message.url]) }
+  return { p, db, phone, log, go: (now: number) => notify(db, (ph, m) => send(db, ph, m, keys, 'https://rankarr.example', 0), m => log.push(m), now), took: () => p.sent.splice(0).map(s => [s.to, s.message.title, s.message.url]) }
 }
 const star = (db: any, who: string, ...ids: number[]) => ids.forEach(id => run(db, 'INSERT INTO stars VALUES (?, ?, ?)', who, id, id))
 // An empty queue has a vote too: these lists have a full one.
@@ -108,7 +108,7 @@ test('new anime in a season somebody has swiped in: said once, together, at most
   assert.deepEqual(await about(8), []); assert.deepEqual(await about(11), [['casey', '2 new anime in Winter 2027', '/swipe?year=2027&season=winter']]); assert.deepEqual(await about(12), [])
   joins(24, at(13)); assert.deepEqual(await about(14, 7), []); assert.deepEqual(await about(14, 10), [['casey', '1 new anime in Winter 2027', '/swipe?year=2027&season=winter']])
 })
-test('played on the TV without Up Next: said once, when it is over, to whoever can say who it was', async (t) => {
+test('played on the TV without Rankarr: said once, when it is over, to whoever can say who it was', async (t) => {
   const w = await world(t); w.phone('casey'); w.phone('alice'); w.phone('jude'); quiet(w.db, 'us', 'office', 'students'); w.took()
   const play = (state: string) => run(w.db, "INSERT INTO plays (item, title, name, was, state, asked, at, ended) VALUES ('x', 28, 'S1 E1', '{}', ?, 1, ?, ?)", state, at(9), at(9))
   play('on'); await w.go(at(10)); assert.deepEqual(w.took(), []); run(w.db, "UPDATE plays SET state = 'done'")

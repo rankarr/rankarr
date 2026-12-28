@@ -1,6 +1,7 @@
-// The lounge TV: starts what somebody pressed in Up Next, follows what plays there, and keeps the TV's own marks in order.
+// The lounge TV: starts what somebody pressed in Rankarr, follows what plays there, and keeps the TV's own marks in order.
 // The TV is signed in to Jellyfin as a user of its own (TV_USER). README "Who is watching".
 import { all, one, run, TV_USER, type DB } from '../lib/db.ts'
+import { APP } from '../lib/name.ts'
 import { membersOf, Refused } from '../lib/lists.ts'
 import type { Message } from './push.ts'
 import { introOf, LEAST, SOON, place, type Clock, awayTonight, endDirect, isDirect, isOn, isReady, mayPause, mayPlay, maySkip, names, playing, runOf, settle, sound, startDirect, words, toPrepare, tvRun, type Play, type Run } from '../lib/tv.ts'
@@ -33,7 +34,7 @@ export function tv(db: DB, jf: Jellyfin, write: Set<string>, log: (m: string) =>
     const id = (await jf.users()).find(u => u.name.toLowerCase() === TV_USER)?.id
     user = id ? { id, at: Date.now() } : null; return id
   }
-  // The TV itself: signed in as its own user. A browser that is signed in as the TV comes second. What Up Next does with its key to that
+  // The TV itself: signed in as its own user. A browser that is signed in as the TV comes second. What Rankarr does with its key to that
   // user's marks shows up in Jellyfin as a session of the TV's user as well, on the device "Jellyfin Server" (seen 2026-12-25): that is no TV.
   async function screen() {
     const s = (await jf.sessions()).filter(s => String(s.UserName).toLowerCase() === TV_USER && text(s.Id) && s.DeviceName !== 'Jellyfin Server')
@@ -240,7 +241,7 @@ export function tv(db: DB, jf: Jellyfin, write: Set<string>, log: (m: string) =>
     if (part?.state === 'part' && part.back === 0 && part.at > (one(db, 'SELECT at FROM tv_runs WHERE title = ?', title)?.at ?? 0)) was.ticks = part.ticks   // the TV has overwritten it by now
     const id = Number(run(db, "INSERT INTO plays (item, title, name, list, person, people, away, was, state, asked, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'on', ?, ?)",
       item, title, i.Type === 'Movie' ? '' : label(i), same?.list ?? null, same?.person ?? null, same?.people ?? '[]', same?.away ?? '[]', JSON.stringify(was), Number(!same), Date.now()).lastInsertRowid)
-    log(`tv: ${nameOf(title)} ${label(i)} ${same ? `goes on for ${same.list}` : 'was not started from Up Next'}`)
+    log(`tv: ${nameOf(title)} ${label(i)} ${same ? `goes on for ${same.list}` : `was not started from ${APP}`}`)
     return id
   }
   function follow(p: Play, s: Json) {

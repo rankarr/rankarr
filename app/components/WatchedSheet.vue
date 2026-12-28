@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// The same question over the page, for a series found in Browse that isn't in Up Next.
+// The same question over the page, for a series found in Browse that isn't in Rankarr.
 defineProps<{ t: Title }>()
 const emit = defineEmits<{ close: [] }>()
 const box = ref<HTMLElement>(); const key = (e: KeyboardEvent) => { if (e.key === 'Escape') emit('close') }

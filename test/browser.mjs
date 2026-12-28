@@ -1,5 +1,5 @@
-// Goes through Up Next as several people, on a phone's screen, against test/demo-up.sh. Needs Playwright (its Docker image),
-// on the demo's own network (--network container:upnext-demo) and ORIGIN=http://localhost:8090 for demo-up.sh: browsers only
+// Goes through Rankarr as several people, on a phone's screen, against test/demo-up.sh. Needs Playwright (its Docker image),
+// on the demo's own network (--network container:rankarr-demo) and ORIGIN=http://localhost:8090 for demo-up.sh: browsers only
 // allow notifications on https and localhost.
 // node test/browser.mjs http://localhost:8090 SCREENSHOTDIR http://localhost:8093 (the admin page, ADMIN_ORIGIN for demo-up.sh)
 import assert from 'node:assert/strict'
@@ -106,7 +106,7 @@ step('seasons: a deck for each, no empty ones, a no that nobody else notices', a
   const nextYear = await p.getByLabel('Year').locator('option').allInnerTexts(); assert.equal(nextYear.includes(String(now.getFullYear() + 1)), q === 3); assert.ok(nextYear.includes('1990'))
   await p.getByLabel('Year').selectOption('1999'); await p.getByRole('tab', { name: 'Spring' }).click(); await p.getByText('All done!').waitFor()   // its only one is the show just left
   await nav(p, 'Browse'); await p.getByRole('tab', { name: 'Series' }).click(); await p.getByRole('button', { name: /^Princess of Paperwork, favourite/ }).waitFor(); assert.equal(await p.getByRole('button', { name: /^Harbour of Foxes/ }).count(), 0)
-  await p.getByRole('button', { name: /^Princess of Paperwork/ }).click(); await p.getByRole('dialog').getByRole('button', { name: 'Favourite' }).click(); await p.getByText('No longer a favourite').waitFor(); await p.keyboard.press('Escape'); await p.getByRole('button', { name: /^Princess of Paperwork/ }).waitFor({ state: 'detached' })   // the only one who wanted it: gone from Up Next again
+  await p.getByRole('button', { name: /^Princess of Paperwork/ }).click(); await p.getByRole('dialog').getByRole('button', { name: 'Favourite' }).click(); await p.getByText('No longer a favourite').waitFor(); await p.keyboard.press('Escape'); await p.getByRole('button', { name: /^Princess of Paperwork/ }).waitFor({ state: 'detached' })   // the only one who wanted it: gone from Rankarr again
   await nav(p, 'Swipe'); await p.getByRole('tab', { name: 'Seasons' }).click(); for (const w of [320, 360, 412]) { await p.setViewportSize({ width: w, height: 700 }); await p.waitForTimeout(150); await shot(p, `seasons-${w}`); assert.ok(await p.locator('.bar').evaluate(e => e.offsetHeight < 60), `seasons: one row at ${w}`); assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth)); assert.ok(await p.locator('.tabs').evaluate(e => e.scrollWidth <= e.clientWidth), `tabs fit at ${w}`) }
   await p.context().close()
 }),
@@ -175,8 +175,8 @@ step('notifications: turned on, encrypted, sent, shown, and a tap opens the grou
 step('notifications: blocked by the phone, the bell says what to do and the admin page knows', async () => {
   const p = await as('connie'); await p.addInitScript(() => { Object.defineProperty(Notification, 'permission', { get: () => 'denied' }) })
   const told = p.waitForRequest(r => r.url().endsWith('/api/phone') && r.postData()?.includes('blocked by the phone')); await p.reload(); await told
-  await p.getByRole('button', { name: 'Notifications are off' }).click(); await p.getByText('Hold the Up Next icon').waitFor(); await shot(p, 'notify-blocked')
-  await p.getByRole('button', { name: 'Close' }).click(); await p.getByText('This phone blocks notifications for Up Next.').waitFor(); await p.context().close()
+  await p.getByRole('button', { name: 'Notifications are off' }).click(); await p.getByText('Hold the Rankarr icon').waitFor(); await shot(p, 'notify-blocked')
+  await p.getByRole('button', { name: 'Close' }).click(); await p.getByText('This phone blocks notifications for Rankarr.').waitFor(); await p.context().close()
 }),
 step('long names stay on one line, nine groups get arrows', async () => {
   // Long names, and nine groups: what doesn't fit is behind an arrow. The name and the people under the circles never wrap.
@@ -431,7 +431,7 @@ await step('your own list first, every group a circle, its name on the line belo
   }
   await groups.getByRole('tab', { name: 'Office' }).click(); await casey.getByRole('heading', { name: 'Office' }).waitFor(); assert.deepEqual((await groups.getByRole('tab').allInnerTexts()).map(t => t.trim()), ['', 'U', 'O', 'S']); await casey.evaluate(() => scrollTo(0, 0)); await casey.waitForTimeout(300); await shot(casey, 'groups')
 })
-await step('starred in Seerr with Up Next in the background: there a moment after coming back', async () => {
+await step('starred in Seerr with Rankarr in the background: there a moment after coming back', async () => {
   const p = await as('alice'); await nav(p, 'Browse'); await p.getByRole('tab', { name: 'Films' }).click(); await p.getByLabel('Search by name').fill('Hollow Sun'); const its = p.getByRole('button', { name: /^Hollow Sun, favourite/ })
   await p.waitForTimeout(6500); assert.equal(await its.count(), 0)   // past the look after opening
   // Seerr itself, as alice (person 4 there)
@@ -442,7 +442,7 @@ await step('starred in Seerr with Up Next in the background: there a moment afte
   assert.equal(await seerr('DELETE', `/${id}`), 204); await p.context().close()
 })
 await step('Pick and Swipe fit one screen: the buttons are there without scrolling, the boxes are equally long', async () => {
-  // The last three: iPhones with Up Next on the home screen, where the clock (top) and the home bar (bottom) take their part of the screen.
+  // The last three: iPhones with Rankarr on the home screen, where the clock (top) and the home bar (bottom) take their part of the screen.
   await Promise.all([[360, 620], [390, 664], [412, 780], [320, 568], [393, 852, 59, 34], [430, 932, 59, 34], [375, 667, 20, 0]].map(async ([w, h, top = 0, bottom = 0]) => {
     const p = await as('jude'); await p.setViewportSize({ width: w, height: h })
     if (top) { await (await p.context().newCDPSession(p)).send('Emulation.setSafeAreaInsetsOverride', { insets: { top, bottom, left: 0, right: 0 } }); assert.equal(await p.locator('main.page').evaluate(e => getComputedStyle(e).paddingTop), `${top + 16}px`) }

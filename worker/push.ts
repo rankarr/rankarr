@@ -1,4 +1,4 @@
-// Web push without a package: the message is encrypted for one browser (RFC 8291) and signed with Up Next's own key
+// Web push without a package: the message is encrypted for one browser (RFC 8291) and signed with Rankarr's own key
 // (VAPID, RFC 8292). Google, Apple and Mozilla pass it on and can't read it. test/push.test.ts uses the RFC's own example.
 import { createCipheriv, createECDH, createPrivateKey, hkdfSync, randomBytes, sign, type ECDH } from 'node:crypto'
 import { one, run, tx, type DB } from '../lib/db.ts'

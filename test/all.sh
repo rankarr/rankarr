@@ -1,5 +1,5 @@
 #!/bin/bash
-# Builds Up Next (type checks and unit tests are part of the build), then clicks through it in a browser: browser.mjs,
+# Builds Rankarr (type checks and unit tests are part of the build), then clicks through it in a browser: browser.mjs,
 # browser-tv.mjs, browser-upto.mjs and browser-fit.mjs at the same time, each with a made-up house of its own.
 # test/all.sh OUTDIR [STORY...]   STORY: one of those four, twice to see if it fails now and then; without: each once.
 # (OUTDIR: logs and screenshots; the run before stays in OUTDIR.before). Exit 0: everything passed.
@@ -9,14 +9,14 @@ out=$(realpath "${1:?a folder for logs and screenshots}"); shift; [ $# -gt 0 ] |
 node=$(sed -n 's/^FROM \(node:[^ ]*\) AS build$/\1/p' Dockerfile)   # the version Renovate keeps
 rm -rf "$out.before"; [ ! -e "$out" ] || mv "$out" "$out.before"; mkdir -p "$out/npm"
 
-docker build --pull --progress plain -t upnext:test . > "$out/build.log" 2>&1 || { tail -40 "$out/build.log"; echo "FAILED: the build (type checks and unit tests are in it)"; exit 1; }
+docker build --pull --progress plain -t rankarr:test . > "$out/build.log" 2>&1 || { tail -40 "$out/build.log"; echo "FAILED: the build (type checks and unit tests are in it)"; exit 1; }
 grep -E "ℹ (tests|pass|fail) " "$out/build.log" | sed 's/^#[0-9]* [0-9.]* //' | paste -sd' '
 # Playwright's own code: its image has the browsers only.
 docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -v "$out/npm":/t -w /t "$node" \
   npm install --ignore-scripts --no-audit --no-fund --silent "playwright@$pw" > "$out/npm.log" 2>&1 || { tail "$out/npm.log"; echo "FAILED: fetching playwright"; exit 1; }
 
 story() { # test file, DEMO ("", 2, 3...)
-  local u=upnext$2 name=${1%.mjs}$2 data; data=$(mktemp -d); chmod 777 "$data"
+  local u=rankarr$2 name=${1%.mjs}$2 data; data=$(mktemp -d); chmod 777 "$data"
   local all=("$u-demo" "$u-web" "$u-work" "$u-adm")
   docker rm -f "${all[@]}" >/dev/null 2>&1
   mkdir -p "$out/$name"

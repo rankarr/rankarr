@@ -1,4 +1,4 @@
-// The admin page's own sign-in. Only the container upnext-admin has a login set (compose), and only the reverse proxy reaches
+// The admin page's own sign-in. Only the container rankarr-admin has a login set (compose), and only the reverse proxy reaches
 // that one, from home. The app people use from the internet knows no password and answers nothing under /api/admin.
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import type { H3Event } from 'h3'
@@ -7,7 +7,7 @@ import { route } from './ctx'
 
 const NAME = process.env.MEDIA_ADMIN_USERNAME ?? ''; const PASSWORD = process.env.MEDIA_ADMIN_PASSWORD ?? ''
 export const ADMIN = process.env.ADMIN === '1'
-const COOKIE = 'upnext-admin'; const HOURS = 12
+const COOKIE = 'rankarr-admin'; const HOURS = 12
 const sessions = new Map<string, number>()   // in memory: a restart signs everybody out
 const same = (a: string, b: string) => timingSafeEqual(createHash('sha256').update(a).digest(), createHash('sha256').update(b).digest())
 let wrong: number[] = []

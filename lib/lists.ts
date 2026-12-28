@@ -1,4 +1,4 @@
-// The rules of Up Next (README "Decisions"), on the database: decks, picks, film votes, the series queue.
+// The rules of Rankarr (README "Decisions"), on the database: decks, picks, film votes, the series queue.
 import { all, one, run, tx, LIVE, MAINS, PARTS, SEASONS, SEEN, STYLES, type DB, type Part, type Season, type Style } from './db.ts'
 import { called, nextAfter, outOf, setUpto, together, uptoOf, type At } from './upto.ts'
 import { fight, type Ballot } from './fight.ts'
@@ -139,7 +139,7 @@ export function setHad(db: DB, who: string, id: number, had: number | null, now 
   else run(db, 'INSERT OR IGNORE INTO sequels VALUES (?, ?, ?, ?)', who, id, had, now)
 }
 
-// Takes back a "Seen it" that was given in Up Next, whenever that was. A mark from Jellyfin itself is Jellyfin's.
+// Takes back a "Seen it" that was given in Rankarr, whenever that was. A mark from Jellyfin itself is Jellyfin's.
 const marked = (db: DB, who: string, id: number) => {
   const t = one(db, "SELECT id, kind FROM tasks WHERE person = ? AND title = ? AND kind IN ('seen', 'unseen') ORDER BY id DESC LIMIT 1", who, id)
   return t?.kind === 'seen' ? t.id as number : null
@@ -748,7 +748,7 @@ function rate(db: DB, who: string, id: number, score: unknown, ops: Op[]) {
   run(db, 'INSERT OR REPLACE INTO ratings VALUES (?, ?, ?, ?)', who, id, score as number, Date.now())
   ops.push({ t: 'rating', title: id, score: was })
 }
-// Every title Up Next knows, with where it stands for this person. The page searches and filters it by itself. also: titles that were
+// Every title Rankarr knows, with where it stands for this person. The page searches and filters it by itself. also: titles that were
 // only found, for a search or a title's own window.
 export function library(db: DB, who: string, also: number[] = []) {
   const coming = new Set(all(db, 'SELECT DISTINCT title FROM coming WHERE got IS NULL').map(r => r.title as number))
@@ -788,7 +788,7 @@ export function library(db: DB, who: string, also: number[] = []) {
       more: t.kind === 'series' && t.style === 'anime' && t.airing === 0 ? t.air_next as string | null : null, stop: stops.get(t.id) ?? null, back: back.has(t.id) && t.airing !== 1,
       sequel: sequels.has(t.id) ? (t.on_disk && (t.episodes ?? 0) > sequels.get(t.id)! ? 'here' : 'out') as 'here' | 'out' : null,   // a new season: on disk or not yet
       upto: upto.get(t.id) ?? null,             // "Seen part of it": S2 E12
-      canUnsee: last.get(t.id) === 'seen',      // marked in Up Next, so it can be taken back here
+      canUnsee: last.get(t.id) === 'seen',      // marked in Rankarr, so it can be taken back here
       shelf: (c === 'rewatch' || c === 'done' ? c : null) as 'rewatch' | 'done' | null, rewatch: people(rewatch.get(t.id)), score: score.get(t.id) ?? null, rest: rests.get(t.id) ?? null,
       // done with it: null while neither of the main users is; mayGo: this person is asked whether it can go
       going: going.has(t.id) ? { since: going.get(t.id)!.since, picked: going.get(t.id)!.picked, why: going.get(t.id)!.why } : null, mayGo: going.get(t.id)?.ask.includes(who) ?? false, kept: lets.get(t.id) === 'keep',

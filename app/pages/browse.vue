@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// Everything Up Next knows, searched and filtered here on the phone: no waiting between letters.
+// Everything Rankarr knows, searched and filtered here on the phone: no waiting between letters.
 const KEEP = { kind: 'series' as 'film' | 'series', part: '' as PartName | '', show: 'all', sort: 'name' }
 const f = useState('browse', () => ({ ...KEEP, ...JSON.parse(localStorage.getItem('browse') ?? '{}') as Partial<typeof KEEP> }))
 const me = useMe()

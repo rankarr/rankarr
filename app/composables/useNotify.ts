@@ -35,18 +35,18 @@ export async function turnOn(key: string | null) {
   const failed = (step: string, message: string) => { api('phone', { do: 'trouble', step }).catch(() => {}); return new Error(message) }
   let allowed: NotificationPermission
   try { allowed = await within(Notification.requestPermission(), 60) }   // first: an iPhone only asks straight after a tap
-  catch { throw failed('the question was never answered', 'Your phone never got an answer. It may have asked quietly: look for a bell at the top, or allow notifications for Up Next in the phone\'s settings, then try again.') }
-  if (allowed === 'denied') { state.value = 'blocked'; throw failed('blocked by the phone', 'This phone blocks notifications for Up Next. Allow them in the phone\'s settings, under Apps, for Up Next and for the browser. Then open Up Next again.') }
+  catch { throw failed('the question was never answered', `Your phone never got an answer. It may have asked quietly: look for a bell at the top, or allow notifications for ${APP} in the phone's settings, then try again.`) }
+  if (allowed === 'denied') { state.value = 'blocked'; throw failed('blocked by the phone', `This phone blocks notifications for ${APP}. Allow them in the phone's settings, under Apps, for ${APP} and for the browser. Then open ${APP} again.`) }
   if (allowed !== 'granted') throw failed('the question was closed or not shown', 'The phone didn\'t give permission. Press "Turn on" again and choose Allow. If nothing asks you, allow notifications for the browser in the phone\'s settings first.')
   if (!key) throw new Error('Not ready yet. Try again in a minute.')
   try {
     step = 'starting the background part'; await navigator.serviceWorker.register(SW); const r = await within(navigator.serviceWorker.ready, 15)
     step = 'an older sign-up'; const old = await within(r.pushManager.getSubscription(), 10); if (old && !same(old.options.applicationServerKey, toBytes(key))) await old.unsubscribe()
     step = 'signing up with the push service'; const sub = await within(subscribe(r, key), 30)
-    step = 'telling Up Next'; await keep(sub)
+    step = `telling ${APP}`; await keep(sub)
   } catch (e) {
     const what = e instanceof Error ? `${e.name}: ${e.message}` : String(e)
-    throw failed(`${step}, ${what}`, `It stopped at ${step} (${(e as Error).message}). Close Up Next, open it again and try once more. Casey can see what went wrong.`)
+    throw failed(`${step}, ${what}`, `It stopped at ${step} (${(e as Error).message}). Close ${APP}, open it again and try once more. Casey can see what went wrong.`)
   }
   state.value = 'on'
 }

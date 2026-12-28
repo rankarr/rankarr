@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// The admin page, for a computer: https://upnext-admin.example.com, at home only, with the shared admin login (server/utils/admin.ts).
+// The admin page, for a computer: https://rankarr-admin.example.com, at home only, with the shared admin login (server/utils/admin.ts).
 interface Person { id: string, name: string, email: string | null, solo: boolean, direct: boolean, jellyfin: boolean, phones: number, trouble: string | null }
 interface Group { id: string, name: string, icon: string, owner: string, members: string[], series: PartName[], film: PartName[] }
 interface All { people: Person[], groups: Group[], unknown: string[] }
@@ -71,7 +71,7 @@ const flip = <T,>(l: T[], x: T) => l.includes(x) ? l.splice(l.indexOf(x), 1) : l
 <template>
   <main v-if="state === 'out'" class="login">
     <form class="panel stack" @submit.prevent="signIn">
-      <h1>Up Next admin</h1>
+      <h1>{{ APP }} admin</h1>
       <label>User name<input v-model="login.name" autocomplete="username" autocapitalize="none" required></label>
       <label>Password<input v-model="login.password" type="password" autocomplete="current-password" required></label>
       <button class="main" :disabled="busy">Sign in</button>
@@ -79,7 +79,7 @@ const flip = <T,>(l: T[], x: T) => l.includes(x) ? l.splice(l.indexOf(x), 1) : l
     </form>
   </main>
   <main v-else-if="state === 'in'" class="admin">
-    <header><h1>Up Next admin</h1><p role="status" :class="bad ? 'names no' : 'names'">{{ note }}</p><button class="plain" :disabled="busy" @click="signOut">Sign out</button></header>
+    <header><h1>{{ APP }} admin</h1><p role="status" :class="bad ? 'names no' : 'names'">{{ note }}</p><button class="plain" :disabled="busy" @click="signOut">Sign out</button></header>
     <div class="tabs" role="tablist" aria-label="Which part"><button v-for="t in TABS" :key="t.id" role="tab" :aria-selected="t.id === tab" @click="open(t.id)">{{ t.name }}<i v-if="unsaved(t.id)" aria-label="something here isn't saved yet" /></button></div>
     <section v-show="tab === 'people'" aria-label="People">
       <p class="muted small">The email address is the one they sign in with. It also has to be on Cloudflare's list and among Google's test users.

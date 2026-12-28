@@ -116,7 +116,7 @@ export function words(subs: Words[], spoken: string, chosen: number | null, fres
 
 // ---------------------------------------------------------------- who gets it marked
 // Makes the marks what they should be: one for everybody who was there once it was watched to the end, none for the others. Only marks
-// Up Next made are taken back (the 'watched' task remembers what it changed).
+// Rankarr made are taken back (the 'watched' task remembers what it changed).
 export function settle(db: DB, id: number) {
   tx(db, () => {
     const p = one<Play>(db, 'SELECT * FROM plays WHERE id = ?', id)
@@ -146,7 +146,7 @@ export function setHere(db: DB, who: string, id: number, whom: string, here: boo
   })
 }
 
-// ---------------------------------------------------------------- played on the TV, but not from Up Next
+// ---------------------------------------------------------------- played on the TV, but not from Rankarr
 // It marks nobody until the owner of the group that is on it, or the house's owner, says who watched it.
 const admin = (db: DB, who: string) => person(db, who)?.admin === 1
 const groupsOn = (db: DB, title: number) => all(db, 'SELECT list FROM queue WHERE title = :t AND slot = 0 UNION SELECT list FROM tonight WHERE title = :t', { t: title }).map(r => r.list as string)

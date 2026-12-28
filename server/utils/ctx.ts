@@ -1,6 +1,7 @@
 import type { H3Event } from 'h3'
 import { createRemoteJWKSet, jwtVerify } from 'jose'
 import { one, open, plainEmail, run, type DB } from '../../lib/db.ts'
+import { APP } from '../../lib/name.ts'
 import { Refused } from '../../lib/lists.ts'
 
 const E = process.env
@@ -8,7 +9,7 @@ export const DATA = E.DATA_DIR ?? '/data'
 const ISSUER = E.ACCESS_ISSUER ?? ''          // https://<team>.cloudflareaccess.com
 const AUDIENCE = E.ACCESS_AUD ?? ''           // the Access application's AUD tag (not a secret)
 const PROXY = E.TRUSTED_PROXY ?? '172.28.0.51'   // cloudflared
-export const ORIGIN = E.PUBLIC_ORIGIN ?? 'https://upnext.example.com'
+export const ORIGIN = E.PUBLIC_ORIGIN ?? 'https://rankarr.example.com'
 
 let db: DB | undefined
 export const useDb = () => db ??= open(DATA, E.OWNER_EMAIL)
@@ -27,11 +28,11 @@ export async function signedIn(event: H3Event): Promise<string> {
   try { email = (await jwtVerify(token, keys, { issuer: ISSUER, audience: AUDIENCE, algorithms: ['RS256'], requiredClaims: ['exp', 'email'] })).payload.email }
   catch { throw createError({ statusCode: 401, statusMessage: 'Not signed in' }) }
   const who = typeof email === 'string' && email ? one(useDb(), 'SELECT id FROM people WHERE email = ?', plainEmail(email)) : undefined
-  if (!who) throw createError({ statusCode: 403, statusMessage: 'Not on the list', message: 'You are signed in, but Up Next does not know this email address yet. Ask Casey to add it.' })
+  if (!who) throw createError({ statusCode: 403, statusMessage: 'Not on the list', message: `You are signed in, but ${APP} does not know this email address yet. Ask Casey to add it.` })
   return who.id as string
 }
 
-// Somebody has Up Next open: only then does the worker look at Seerr's stars every few seconds. Written down twice a minute at most.
+// Somebody has Rankarr open: only then does the worker look at Seerr's stars every few seconds. Written down twice a minute at most.
 let noted = 0
 function inUse(db: DB) { if (Date.now() - noted > 30_000) { noted = Date.now(); run(db, "INSERT OR REPLACE INTO meta VALUES ('open', ?)", String(noted)) } }
 

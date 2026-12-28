@@ -1,4 +1,4 @@
-// upnext-worker: holds the keys, does the calls. Nothing outside the server can reach it.
+// rankarr-worker: holds the keys, does the calls. Nothing outside the server can reach it.
 import { createServer } from 'node:http'
 import { watch } from 'node:fs'
 import { join } from 'node:path'
@@ -41,7 +41,7 @@ async function syncLoop() {
   }
 }
 // Something starred in Seerr itself: read everything at once. The same news only once, should a read not settle it. Seerr is asked
-// only while somebody has Up Next open (owner, 2026-12-24), and straight away when they open it.
+// only while somebody has Rankarr open (owner, 2026-12-24), and straight away when they open it.
 async function starLoop() {
   let last: string | null = null; let asked = 0
   while (!stop) {
@@ -53,7 +53,7 @@ async function starLoop() {
   }
 }
 const keys = pushKeys(db)
-const subject = E.PUBLIC_ORIGIN ?? 'https://upnext.example.com'   // whom a push service can ask; the site, not somebody's address
+const subject = E.PUBLIC_ORIGIN ?? 'https://rankarr.example.com'   // whom a push service can ask; the site, not somebody's address
 // Somebody is searching and waits for the answer. The web app touches a file, which wakes the worker at once without looking all the
 // time; the task loop asks too, should a touch get lost.
 const answering = new Set<number>()

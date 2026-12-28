@@ -1,4 +1,4 @@
-// A made-up house to try Up Next in: stand-ins for Jellyfin and Seerr, and one for Cloudflare that really signs
+// A made-up house to try Rankarr in: stand-ins for Jellyfin and Seerr, and one for Cloudflare that really signs
 // people in (its own keys), so the web app runs exactly as it does live. README "Trying it out".
 //   test/demo-up.sh, then open http://localhost:8190/as/casey (or connie, alice, cooper, jude)
 import { createServer, request, type IncomingMessage, type OutgoingHttpHeaders, type ServerResponse } from 'node:http'

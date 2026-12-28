@@ -47,7 +47,7 @@ export function fromSeerr(kind: 'film' | 'series', tmdb: number, d: Json): Found
     minutes: num(d.runtime) || null, added: null }
 }
 
-// The person has just changed this in Up Next, so what the other app says may be older. "dry" too: writing is off, keep it here.
+// The person has just changed this in Rankarr, so what the other app says may be older. "dry" too: writing is off, keep it here.
 function busy(db: DB, who: string, title: number, kinds: string[], since: number) {
   return !!one(db, `SELECT 1 FROM tasks WHERE person = ? AND title = ? AND kind IN (${kinds.map(() => '?').join()})
     AND (state IN ('waiting', 'dry') OR finished >= ?)`, who, title, ...kinds, since)
@@ -130,7 +130,7 @@ export async function sync(db: DB, dir: string, jf: Jellyfin, sr: Seerr) {
         if (was?.watched === watched && was?.total === total) continue
         if (s && s.begun && s.all > s.begun && was && was.total > 0 && was.watched >= was.total && !isSequel(db, who, id)) { more.push({ who, had: was.total, id }); run(db, 'UPDATE titles SET air_at = 0 WHERE id = ?', id) }
         if (watched) run(db, 'INSERT OR REPLACE INTO seen VALUES (?, ?, ?, ?, ?)', who, id, watched, total, Date.now())
-        else if (was && was.watched >= was.total && !before.has(id) && !isSequel(db, who, id))   // back on disk: Jellyfin has forgotten, Up Next hasn't
+        else if (was && was.watched >= was.total && !before.has(id) && !isSequel(db, who, id))   // back on disk: Jellyfin has forgotten, Rankarr hasn't
           run(db, "INSERT INTO tasks (kind, person, title, at) VALUES ('seen', ?, ?, ?)", who, id, Date.now())
         else if (was) run(db, 'DELETE FROM seen WHERE person = ? AND title = ?', who, id)
       }

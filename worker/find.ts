@@ -1,4 +1,4 @@
-// Titles from outside: a search in Seerr, and whole anime seasons. They are only written down as found; they become part of Up Next
+// Titles from outside: a search in Seerr, and whole anime seasons. They are only written down as found; they become part of Rankarr
 // when somebody wants one (LIVE in lib/db.ts). Changes nothing in Seerr.
 import { existsSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'

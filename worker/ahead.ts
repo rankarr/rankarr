@@ -1,5 +1,5 @@
 // Asks Seerr ahead of time, as seerr-admin (README "Requests"). Seerr knows best what has been asked for and what is here, so it is
-// looked at first, every time; the table `coming` only holds what Up Next asked for itself.
+// looked at first, every time; the table `coming` only holds what Rankarr asked for itself.
 import { all, one, run, tx, type DB } from '../lib/db.ts'
 import { askers, decided, inTurns, TOP, type Wish } from '../lib/ahead.ts'
 import { comingOf } from '../lib/lists.ts'
@@ -11,7 +11,7 @@ const DAY = 86_400_000
 const CINEMA_DAYS = 120                // no date for discs or streaming: this long after the cinema it will be out
 
 // ask: it can be asked for now. asked, missing: it has been. part: a season is only partly here, and Seerr takes no request for that.
-// no: Up Next asked once and somebody took it back in Seerr. later: not out yet. new: TheTVDB doesn't have it, so Sonarr can't.
+// no: Rankarr asked once and somebody took it back in Seerr. later: not out yet. new: TheTVDB doesn't have it, so Sonarr can't.
 export type State = 'here' | 'ask' | 'asked' | 'missing' | 'part' | 'no' | 'later' | 'new'
 export interface Row extends Wish { name: string, year: number | null, kind: 'film' | 'series', tmdb: number, state: State, seasons: number[], retry?: number }   // retry: the request that Seerr couldn't pass on
 

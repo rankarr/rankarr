@@ -1,6 +1,7 @@
 // Who gets a notification, and when (README "Notifications"). Each thing is said once, in the daytime, and never repeated.
 import { all, one, run, tx, PARTS, type DB, type Style } from '../lib/db.ts'
 import { cameUp, isSequel, justFinished, lateOnes, membersOf, questions, rankings, reviewsOf, roundOf, takesOf } from '../lib/lists.ts'
+import { APP } from '../lib/name.ts'
 import { canGo, cleans, space } from '../lib/going.ts'
 import { checks } from '../lib/tv.ts'
 import { type Message, type Phone } from './push.ts'
@@ -105,12 +106,12 @@ function spaceMessage(db: DB, who: string, now: number): Message | null {
   const l = canGo(db, now).filter(t => !t.picked); const gb = Math.round(l.reduce((n, t) => n + (t.bytes ?? 0), 0) / 1e9)
   return { title: `${(s.free / 1e12).toFixed(1)} TB left on the disks`, body: l.length ? `You and Connie are done with ${l.length === 1 ? 'one title' : `${l.length} titles`}${gb ? `, ${gb} GB together` : ''}. Pick what can go.` : 'Nothing is on the Going list. Mark what you are done with, to have something to pick from.', url: '/clean', tag: 'space' }
 }
-// Played on the TV without Up Next: whoever can say who watched it hears of it, once it is over.
+// Played on the TV without Rankarr: whoever can say who watched it hears of it, once it is over.
 function tvMessage(db: DB, who: string, now: number): Message | null {
   const c = checks(db, who).filter(c => !c.on).map(c => ({ ...c, what: `tv ${c.plays.at(-1)!.id}` })).find(c => !told(db, who, c.what))
   if (!c) return null
   mark(db, who, c.what, now)
-  return { title: `${c.called} was played on the TV`, body: 'Not from Up Next, so nobody has it as watched yet. Who was it?', url: '/', tag: 'tv' }
+  return { title: `${c.called} was played on the TV`, body: `Not from ${APP}, so nobody has it as watched yet. Who was it?`, url: '/', tag: 'tv' }
 }
 // New in a season they have already swiped in (owner, 2026-12-24). A coming season grows by a few every day, so at most every three days.
 export const SEASON_WAIT = 3 * 24 * 60 * MINUTE

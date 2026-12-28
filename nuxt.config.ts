@@ -8,7 +8,6 @@ export default defineNuxtConfig({
   typescript: { strict: true, tsConfig: { compilerOptions: { allowImportingTsExtensions: true, noEmit: true } } },
   app: {
     head: {
-      title: 'Up Next',
       htmlAttrs: { lang: 'en-GB' },
       meta: [
         { name: 'viewport', content: 'width=device-width, initial-scale=1, viewport-fit=cover' },

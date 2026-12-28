@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// Something was played on the TV without Up Next: whoever decides for the group that is on it, or the house's owner, says who watched it.
+// Something was played on the TV without Rankarr: whoever decides for the group that is on it, or the house's owner, says who watched it.
 type Check = TvView['checks'][number]
 const props = defineProps<{ c: Check, busy: boolean }>()
 const emit = defineEmits<{ act: [body: Record<string, unknown>] }>()
@@ -12,7 +12,7 @@ const what = computed(() => props.c.plays.filter(p => p.name).map(p => `${p.name
 
 <template>
   <section class="panel stack check">
-    <div><p class="tag gold">Not started from Up Next</p><h2>{{ c.called }}</h2>
+    <div><p class="tag gold">Not started from {{ APP }}</p><h2>{{ c.called }}</h2>
       <p class="muted small">{{ c.on ? 'On the TV now' : `Played on the TV, ${when}` }}{{ what.length ? `: ${and(what)}` : '' }}. Who {{ c.on ? 'is watching' : 'watched it' }}?</p></div>
     <div v-if="c.title" class="row"><button v-for="p in c.people" :key="p.id" class="small" :aria-pressed="who.includes(p.id)" :disabled="busy" @click="flip(p.id)">{{ who.includes(p.id) ? '✓ ' : '' }}{{ p.name }}</button></div>
     <div class="row"><button v-if="c.title" class="main" :disabled="busy || !who.length" @click="say(who)">{{ c.on ? 'They are' : 'They watched it' }}</button>

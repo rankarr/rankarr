@@ -17,7 +17,7 @@ const film = (name: string, tmdb: number, more: Partial<Made> = {}): Made => ({ 
 const anime = (name: string, tmdb: number, more: Partial<Made> = {}): Made => ({ ...film(name, tmdb), type: 'Series', genres: ['Animation'], ...more })
 async function world(t: any, away: Made[], here: Made[] = [film('Here', 1), { ...anime('Show', 2), episodes: 12 }]) {
   const f = fakes(here, away, ['casey', 'connie', 'alice', 'cooper', 'jude']); const base = await f.start(); t.after(() => f.server.close())
-  const dir = mkdtempSync(join(tmpdir(), 'upnext-')); const db = open(dir); const jf = jellyfin(base, 'jk'); const sr = seerr(`${base}/api/v1`, 'sk')
+  const dir = mkdtempSync(join(tmpdir(), 'rankarr-')); const db = open(dir); const jf = jellyfin(base, 'jk'); const sr = seerr(`${base}/api/v1`, 'sk')
   const id = (tmdb: number) => one(db, 'SELECT id FROM titles WHERE tmdb = ?', tmdb)!.id as number
   const log: string[] = []; const w = (on: boolean) => new Set(on ? ['stars', 'seen', 'requests', 'ahead'] : ['stars'])
   const star = (who: string, ...tmdb: number[]) => f.stars.set(who, tmdb.map(n => [...here, ...away].find(x => x.tmdb === n)!))
