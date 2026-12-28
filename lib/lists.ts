@@ -309,9 +309,6 @@ function rankPool(db: DB, who: string, pool: number[], want = TOP): Ranking {
   const sure = r.order.slice(0, r.settled)
   return { ...r, order: [...sure, ...wanted, ...r.order.slice(r.settled)].filter((id, i, l) => l.indexOf(id) === i) }
 }
-export function rankingOf(db: DB, who: string, kind: Kind, only?: Style[]): Ranking {
-  return rankPool(db, who, splits(db, who, kind, only).pool)
-}
 // The places somebody's picks have proven, for requests ahead of time. A favourite they never picked for or against doesn't put those in doubt:
 // one new one would, every time. "I really want to watch this" needs no picks.
 export function provenOf(db: DB, who: string, r: Ranking): number[] {
@@ -1335,7 +1332,6 @@ export function doAgain(db: DB, list: string, who: string, id: number) {
     // What the noes did to somebody's own ranking happens again too, where it was put back.
     d.noes = d.noes?.map((n: { person: string, ops: Op[], again?: Op[] }) => n.again ? { person: n.person, ops: putBack(db, n.person, n.again) } : n)
     run(db, 'UPDATE history SET what = ?, detail = ? WHERE id = ?', was, JSON.stringify(d), id)
-    for (const x of [d.with ?? []].flat()) run(db, "UPDATE history SET what = json_extract(detail, '$.was'), detail = json_remove(detail, '$.was') WHERE id = ? AND what = 'undone'", x)
   })
 }
 function putSkip(db: DB, list: string, id: number, until: number | null) {
@@ -1369,8 +1365,6 @@ export function takeBack(db: DB, list: string, who: string, id: number) {
     if (t.kind === 'series') roundOf(db, list, h.style)   // opens the round that belongs to it, as looking at the page would
     Object.assign(d, { was: h.what, undone: Date.now(), left: nowOf(db, list, t.kind, h.style, h.title) })
     run(db, "UPDATE history SET what = 'undone', detail = ? WHERE id = ?", JSON.stringify(d), id)
-    // Until 2026-12-24 one lock-in could fill several places (`with`): those go together.
-    for (const x of [d.with ?? []].flat()) run(db, "UPDATE history SET what = 'undone', detail = json_set(detail, '$.was', what) WHERE id = ?", x)
   })
 }
 

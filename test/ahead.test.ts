@@ -4,7 +4,7 @@ import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { all, one, run } from '../lib/db.ts'
-import { open } from './house.ts'
+import { open, ranking } from './house.ts'
 import * as L from '../lib/lists.ts'
 import { inTurns } from '../lib/ahead.ts'
 import { askDecided, askNightly, favourites, follow } from '../worker/ahead.ts'
@@ -51,7 +51,7 @@ test('a place that is only a guess is no reason to download', async (t) => {
 })
 test('new favourites nobody has picked for yet put no proven place in doubt; "I really want to watch this" comes first', async (t) => {
   const w = await world(t, [1, 2, 3, 4, 5].map(n => film(`F${n}`, 10 + n))); w.star('casey', 11, 12, 13, 14, 15); await w.read(); w.order('casey', 12, 11)
-  assert.equal(L.rankingOf(w.db, 'casey', 'film').settled, 0)   // Pick still has to ask
+  assert.equal(ranking(w.db, 'casey', 'film').settled, 0)   // Pick still has to ask
   const turns = () => inTurns(w.db, 'casey', 'film').map(x => one(w.db, 'SELECT name FROM titles WHERE id = ?', x.title)!.name)
   assert.deepEqual(turns(), ['F2', 'F1']); L.act(w.db, 'casey', w.id(15), 'want'); assert.deepEqual(turns(), ['F5', 'F2', 'F1'])
 })

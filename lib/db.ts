@@ -1,4 +1,4 @@
-// The one SQLite file both containers share. Node's own SQLite: nothing to compile.
+// The one SQLite file the pages, the admin page and the worker share. Node's own SQLite: nothing to compile.
 import { DatabaseSync } from 'node:sqlite'
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
@@ -123,8 +123,6 @@ CREATE TABLE IF NOT EXISTS votes (  -- yes or no to a film on a list's top 5
 CREATE TABLE IF NOT EXISTS noes (   -- how often someone turned down their own favourite; the third time it drops
   person TEXT NOT NULL, title INTEGER NOT NULL, count INTEGER NOT NULL, PRIMARY KEY (person, title)
 );
-DROP TABLE IF EXISTS declines;      -- an hour's first try, 2026-12-24
-DROP TABLE IF EXISTS choices; DROP TABLE IF EXISTS choice_votes;   -- a vote between two, the same day
 CREATE TABLE IF NOT EXISTS reviews (  -- favourites that dropped that way: does this person still want to watch it?
   person TEXT NOT NULL, title INTEGER NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (person, title)
 );
@@ -210,7 +208,6 @@ CREATE TABLE IF NOT EXISTS coming (  -- asked for in Seerr by Rankarr: ahead of 
 CREATE TABLE IF NOT EXISTS lets (  -- "Done with it" (docs/how-it-works.md): go: "Not for me, it can go", from somebody who hasn't seen it; keep: "Keep it here", from anybody
   person TEXT NOT NULL, title INTEGER NOT NULL, answer TEXT NOT NULL CHECK (answer IN ('go', 'keep')), at INTEGER NOT NULL, PRIMARY KEY (person, title)
 );
-DROP TABLE IF EXISTS going;   -- an afternoon's first try, 2026-12-26: titles went by themselves after three days
 CREATE TABLE IF NOT EXISTS removals (title INTEGER PRIMARY KEY, person TEXT NOT NULL, at INTEGER NOT NULL);   -- picked on the Clean up page, by whom and when; off it when something keeps the title after all
 CREATE TABLE IF NOT EXISTS plays (  -- every video that began on the TV (docs/how-it-works.md "Play on TV")
   id INTEGER PRIMARY KEY, item TEXT NOT NULL,   -- Jellyfin's id of the film or episode
@@ -288,32 +285,9 @@ export function open(dir: string, owner: { user?: string, email?: string } = {})
       db.prepare('INSERT INTO people (id, name, admin, main, sort) VALUES (?, ?, 1, 1, 0)').run(id, name)
       db.prepare('INSERT INTO lists (id, name, sort) VALUES (?, ?, 0)').run(id, name); db.prepare('INSERT INTO members VALUES (?, ?)').run(id, id)
     }
-    if (!db.prepare("SELECT 1 FROM pragma_table_info('titles') WHERE name = 'style'").get()) db.exec('ALTER TABLE titles ADD COLUMN style TEXT')
-    if (!db.prepare("SELECT 1 FROM pragma_table_info('titles') WHERE name = 'airing'").get())
-      db.exec('ALTER TABLE titles ADD COLUMN airing INTEGER; ALTER TABLE titles ADD COLUMN air_next TEXT; ALTER TABLE titles ADD COLUMN air_at INTEGER')
-    if (!db.prepare("SELECT 1 FROM pragma_table_info('titles') WHERE name = 'season'").get()) db.exec('ALTER TABLE titles ADD COLUMN season INTEGER; ALTER TABLE titles ADD COLUMN aired TEXT')
-    if (!db.prepare("SELECT 1 FROM pragma_table_info('titles') WHERE name = 'found'").get()) db.exec('ALTER TABLE titles ADD COLUMN found INTEGER')
-    if (!db.prepare("SELECT 1 FROM pragma_table_info('titles') WHERE name = 'ours'").get()) db.exec('ALTER TABLE titles ADD COLUMN ours INTEGER')
-    if (!db.prepare("SELECT 1 FROM pragma_table_info('titles') WHERE name = 'bytes'").get()) db.exec('ALTER TABLE titles ADD COLUMN bytes INTEGER')
-    if (!db.prepare("SELECT 1 FROM pragma_table_info('titles') WHERE name = 'seasons'").get()) db.exec('ALTER TABLE titles ADD COLUMN seasons TEXT')
-    if (!db.prepare("SELECT 1 FROM pragma_table_info('season_titles') WHERE name = 'state'").get()) db.exec('ALTER TABLE season_titles ADD COLUMN state TEXT; ALTER TABLE season_titles ADD COLUMN ends TEXT; UPDATE season_reads SET at = 0')   // read again at once
-    if (!db.prepare("SELECT 1 FROM pragma_table_info('tv_runs') WHERE name = 'start'").get()) db.exec("ALTER TABLE tv_runs ADD COLUMN start TEXT NOT NULL DEFAULT ''")
-    if (!db.prepare("SELECT 1 FROM pragma_table_info('rests') WHERE name = 'times'").get()) db.exec('ALTER TABLE rests ADD COLUMN times INTEGER NOT NULL DEFAULT 1')
-    if (!db.prepare("SELECT 1 FROM pragma_table_info('queue') WHERE name = 'style'").get()) {   // before 2026-12-24: one queue for everything
-      db.exec('ALTER TABLE queue RENAME TO old_queue; DROP TABLE IF EXISTS wins;' + QUEUES + `
-        INSERT INTO queue SELECT q.list, t.style, ROW_NUMBER() OVER (PARTITION BY q.list, t.style ORDER BY q.slot) - 1, q.title, q.at
-          FROM old_queue q JOIN titles t ON t.id = q.title WHERE t.style IS NOT NULL;
-        DROP TABLE old_queue`)
-    }
-    if (!db.prepare("SELECT 1 FROM pragma_table_info('plays') WHERE name = 'paused_by'").get()) db.exec('ALTER TABLE plays ADD COLUMN paused_by TEXT')
-    if (!db.prepare("SELECT 1 FROM pragma_table_info('plays') WHERE name = 'intro'").get()) db.exec('ALTER TABLE plays ADD COLUMN intro INTEGER NOT NULL DEFAULT 0')
-    if (!db.prepare("SELECT 1 FROM pragma_table_info('plays') WHERE name = 'clock'").get()) db.exec("ALTER TABLE plays ADD COLUMN clock TEXT NOT NULL DEFAULT ''")
-    if (!db.prepare("SELECT 1 FROM pragma_table_info('people') WHERE name = 'direct'").get()) db.exec('ALTER TABLE people ADD COLUMN direct INTEGER NOT NULL DEFAULT 0')
     if (!db.prepare("SELECT 1 FROM pragma_table_info('people') WHERE name = 'jellyfin'").get()) db.exec('ALTER TABLE people ADD COLUMN jellyfin TEXT')
     if (!db.prepare("SELECT 1 FROM pragma_table_info('people') WHERE name = 'sound'").get()) db.exec('ALTER TABLE people ADD COLUMN sound TEXT; ALTER TABLE people ADD COLUMN words TEXT; ALTER TABLE people ADD COLUMN given TEXT')
     if (!db.prepare("SELECT 1 FROM pragma_table_info('people') WHERE name = 'main'").get()) db.exec('ALTER TABLE people ADD COLUMN main INTEGER NOT NULL DEFAULT 0; UPDATE people SET main = admin')
-    if (!db.prepare("SELECT 1 FROM pragma_table_info('lists') WHERE name = 'icon'").get()) db.exec('ALTER TABLE lists ADD COLUMN icon TEXT')
-    if (!db.prepare("SELECT 1 FROM pragma_table_info('lists') WHERE name = 'owner'").get()) db.exec('ALTER TABLE lists ADD COLUMN owner TEXT')
     // The house's owner has every group that has none; a list of one person is theirs, and holds one series at a time.
     db.exec(`UPDATE lists SET owner = CASE (SELECT COUNT(*) FROM members m WHERE m.list = lists.id) WHEN 1 THEN (SELECT person FROM members m WHERE m.list = lists.id)
       ELSE (SELECT id FROM people WHERE admin = 1) END WHERE owner IS NULL;

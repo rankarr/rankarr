@@ -1,5 +1,8 @@
 // The made-up house of the tests and the demo: five people, three groups, two who watch alone too, and three categories. A new database only has its owner, and everything together.
+import assert from 'node:assert/strict'
 import { all, open as first, run, type DB } from '../lib/db.ts'
+import { rankings, type Kind } from '../lib/lists.ts'
+import type { Ranking } from '../lib/rank.ts'
 
 const PEOPLE = [['casey', 'Casey'], ['connie', 'Connie'], ['alice', 'Alice'], ['cooper', 'Bea'], ['jude', 'Jude']] as const
 const LISTS: Record<string, [string, string[], string[]]> = {   // members, and the types of series
@@ -19,4 +22,9 @@ export function open(dir: string, email?: string): DB {
   })
   run(db, "INSERT OR REPLACE INTO meta VALUES ('write', ?)", '["tv"]')   // until the worker says what is on
   return db
+}
+// What Pick shows somebody, where all of it is in one category.
+export function ranking(db: DB, who: string, kind: Kind): Ranking {
+  const some = rankings(db, who, kind).filter(f => f.r.order.length); assert.ok(some.length <= 1, `in ${some.length} categories`)
+  return some[0]?.r ?? { order: [], settled: 0, unplaced: [], ask: null, placing: null }
 }

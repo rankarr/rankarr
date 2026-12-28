@@ -128,10 +128,6 @@ test('only what Sonarr and Radarr look after, as Jellyfin says where it is', asy
   const dir = mkdtempSync(join(tmpdir(), 'rankarr-')); const db = open(dir); await sync(db, dir, jellyfin(base, 'jk'), seerr(`${base}/api/v1`, 'sk'))
   assert.deepEqual(all(db, 'SELECT name, ours FROM titles ORDER BY name').map(r => ({ ...r })), [{ name: 'Archive', ours: 0 }, { name: 'Ours', ours: 1 }])
 })
-test('a database from before gets the new columns and an empty list', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'rankarr-')); const db = open(dir); db.exec('ALTER TABLE titles DROP COLUMN ours; ALTER TABLE titles DROP COLUMN bytes; CREATE TABLE going (title INTEGER PRIMARY KEY, at INTEGER NOT NULL)'); db.close()
-  const again = open(dir); assert.ok(one(again, "SELECT 1 FROM pragma_table_info('titles') WHERE name = 'ours'")); assert.ok(one(again, "SELECT 1 FROM pragma_table_info('titles') WHERE name = 'bytes'")); assert.deepEqual(canGo(again), [])
-})
 test('a list and nothing else: the worker has no call that removes anything from Jellyfin, Seerr, Sonarr or Radarr', () => {
   const code = readdirSync('worker').filter(n => n.endsWith('.ts')).map(n => readFileSync(join('worker', n), 'utf8')).join('\n')
   assert.doesNotMatch(code, /deleteFiles|\/api\/v3\/|SONARR|RADARR/); assert.doesNotMatch(readFileSync('lib/going.ts', 'utf8'), /fetch\(|node:fs/)
