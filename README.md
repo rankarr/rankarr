@@ -1,5 +1,8 @@
 # Rankarr
 
+> **Vibe coded, and brand new.** Nearly all of this was written by an AI (Claude), with one person saying what it should do and trying it out. It began in December 2026, and so far one household uses it.
+> It has a lot of automatic tests, and the part that faces the internet holds no keys to your other apps, but no person has checked every line. It starts by only reading, so have a look at what it would do before you let it change anything.
+
 Swipe on films, series and anime, rank your favourites, and settle what to watch together. Works with [Jellyfin](https://jellyfin.org) and [Seerr](https://github.com/seerr-team/seerr).
 
 - **Swipe** through what is on your server, what the others want to see, and every new anime season.
@@ -12,9 +15,6 @@ Swipe on films, series and anime, rank your favourites, and settle what to watch
 Rankarr doesn't download anything itself: it asks Seerr. It can't delete anything from your server either.
 
 It is a website that installs as an app on a phone, with notifications.
-
-> **How finished is it?** One household uses it every week. It is new to everybody else, so expect rough edges, and please say what you run into.
-> It was made with a lot of help from an AI (Claude), tested by people.
 
 ## What you need
 
