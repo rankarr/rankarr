@@ -7,7 +7,7 @@ import { DATA } from './ctx'
 
 export interface UptoAnswer { seasons: Seasons, at: Record<string, At> }
 
-// Asks the worker something and waits for it: this container faces the internet, holds no keys and calls no other app. The question goes
+// Asks the worker something and waits for it: this part faces the internet, is given no keys and calls no other app. The question goes
 // into the database and a touched file wakes the worker. The same question within ten minutes has its answer already.
 export async function ask<T>(db: DB, kind: 'search' | 'season' | 'seasons' | 'play' | 'pause' | 'skip' | 'stop', q: object, seconds: number): Promise<T> {
   const text = JSON.stringify(q); const now = Date.now()

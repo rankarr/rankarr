@@ -1,7 +1,7 @@
 # Rankarr
 
 > **Vibe coded, and brand new.** Nearly all of this was written by an AI (Claude), with one person saying what it should do and trying it out. It began in December 2026, and so far one household uses it.
-> It has a lot of automatic tests, and the part that faces the internet holds no keys to your other apps, but **no person has reviewed the code**. It starts by only reading, so have a look at what it would do before you let it change anything.
+> It has a lot of automatic tests, but **no person has reviewed the code**. It starts by only reading, so have a look at what it would do before you let it change anything.
 
 Swipe on films, series and anime, rank your favourites, and settle what to watch together. Works with [Jellyfin](https://jellyfin.org) and [Seerr](https://github.com/seerr-team/seerr).
 
@@ -26,7 +26,7 @@ It is a website that installs as an app on a phone, with notifications.
 
 ## Installing it
 
-1. In a new folder, save [`compose.example.yml`](compose.example.yml) as `compose.yml` and [`.env.example`](.env.example) as `.env`. Nothing else of this repository is needed.
+1. In a new folder, save [`compose.example.yml`](compose.example.yml) as `compose.yml` and [`.env.example`](.env.example) as `.env`. Nothing else of this repository is needed. It runs in one container; [`compose.hardened.yml`](compose.hardened.yml) is a stricter one with three, see [Safety](#safety).
 2. **Cloudflare:** make a tunnel, with a public hostname such as `rankarr.example.com` that goes to `http://rankarr:8080`. Make an Access application for the same hostname, with a policy that lists the email addresses of your people.
 3. **Keys:** in Jellyfin, Dashboard, API Keys, make one for Rankarr. Seerr's is under Settings, General.
 4. Fill in `.env`. Every setting is explained below.
@@ -36,19 +36,23 @@ It is a website that installs as an app on a phone, with notifications.
 8. Want some things kept apart, such as anime, documentaries or what is for the children? Make categories for them, also on the admin page. Without any, everything is together.
 9. Open Rankarr's own address, sign in, and swipe.
 
-It starts by **only reading**: `WRITE` is empty, and `docker compose logs rankarr-worker` says what it would have changed. Happy with that? Switch things on one at a time.
+It starts by **only reading**: `WRITE` is empty, and `docker compose logs rankarr` says what it would have changed. Happy with that? Switch things on one at a time.
 
 ## Settings
+
+"For" is the part that needs it. That only matters with `compose.hardened.yml`, where each is a container.
 
 | Setting | For | What it is |
 | --- | --- | --- |
 | `OWNER` | all | Your Jellyfin user name. Needed for the first start only: you are the first person, and the owner of the house |
 | `OWNER_EMAIL` | all | The address you sign in with, so that you can get in |
-| `PUBLIC_ORIGIN` | all | The address people type, such as `https://rankarr.example.com`. The admin page has its own |
-| `TRUSTED_PROXY` | web, admin | The address of `cloudflared`, and for the admin page of its reverse proxy. Several with commas. Everything else is refused |
+| `PUBLIC_ORIGIN` | web, worker | The address people type, such as `https://rankarr.example.com` |
+| `TRUSTED_PROXY` | web | The address of `cloudflared`, as the container sees it. Several with commas. Everything else is refused |
 | `ACCESS_ISSUER` | web | `https://<your team>.cloudflareaccess.com` |
 | `ACCESS_AUD` | web | The Access application's "Application Audience (AUD) Tag" |
-| `ADMIN`, `ADMIN_USERNAME`, `ADMIN_PASSWORD` | admin | `ADMIN=1` makes a container the admin page and nothing else; the login is for that page |
+| `ADMIN_ORIGIN`, `ADMIN_PROXY` | admin | The address you type for the admin page, and that of the reverse proxy in front of it |
+| `ADMIN_USERNAME`, `ADMIN_PASSWORD` | admin | The login for the admin page |
+| `ADMIN` | admin | Only with `compose.hardened.yml`: `1` makes a container the admin page and nothing else |
 | `JELLYFIN_URL`, `JELLYFIN_KEY` | worker | Default address: `http://jellyfin:8096` |
 | `SEERR_URL`, `SEERR_KEY` | worker | Default address: `http://seerr:5055/api/v1`; the `/api/v1` is needed |
 | `WRITE` | worker | What it may change, with commas. `stars`: favourites in Seerr's watchlists. `seen`: watched marks in Jellyfin. `requests`: "Get it now". `ahead`: requests ahead of time. `tv`: Play on TV; without it there is nothing about a TV on the pages. `languages`: the sound and subtitles that people choose in Settings, in their own Jellyfin account. Empty: nothing |
@@ -68,9 +72,18 @@ It starts by **only reading**: `WRITE` is empty, and `docker compose logs rankar
 
 ## Safety
 
-- The container people reach from the internet has no keys of your other apps and calls no other app. It writes down what somebody wants; the worker, which nobody can reach, checks that and does it.
-- The admin page is a container of its own, for at home. Don't put it on the internet.
-- All three run without root and without capabilities, and can't change their own program files. The only place they can write is `/data`, the volume with the database and the posters. Your films and series aren't mounted in any of them.
+Rankarr has three parts: the pages people open, the admin page, and a worker that talks to Jellyfin and Seerr. There are two ways to run them, with the same image, the same `.env` and the same data:
+
+| | Containers | Whoever breaks into the pages |
+| --- | --- | --- |
+| [`compose.example.yml`](compose.example.yml) | one | can get at the keys of Jellyfin and Seerr too, as with most apps like this |
+| [`compose.hardened.yml`](compose.hardened.yml) | three | finds no keys: only the worker has them, and nobody can reach that one |
+
+- To change over, put the other file in place of your `compose.yml` and run `docker compose up -d --remove-orphans`. The log to read is then that of `rankarr-worker`.
+- In both, the pages call no other app. They write down what somebody wants; the worker checks that and does it.
+- In both, nobody gets to the pages without signing in with Cloudflare first.
+- The admin page has a port of its own (8081; a container of its own in the hardened one). It is for at home: don't put it on the internet.
+- All of it runs without root and without capabilities, and can't change its own program files. The only place it can write is `/data`, the volume with the database and the posters. Your films and series aren't mounted.
 - Everybody in the house sees everybody's favourites and votes. That is on purpose.
 
 Found a hole? [`SECURITY.md`](SECURITY.md).
@@ -86,7 +99,7 @@ Found a hole? [`SECURITY.md`](SECURITY.md).
 
 A version is only published once all its tests have passed. Rather build it yourself? Clone this repository, put `build: .` in place of the `image:` line in `compose.yml`, and use `docker compose up -d --build`.
 
-Everything is in one folder, `/data`: a database, `rankarr.db`, and posters. Stop the containers before you copy it.
+Everything is in one folder, `/data`: a database, `rankarr.db`, and posters. Stop Rankarr before you copy it.
 
 ## Licence and thanks
 

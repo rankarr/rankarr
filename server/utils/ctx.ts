@@ -8,8 +8,9 @@ const E = process.env
 export const DATA = E.DATA_DIR ?? '/data'
 const ISSUER = E.ACCESS_ISSUER ?? ''          // https://<team>.cloudflareaccess.com
 const AUDIENCE = E.ACCESS_AUD ?? ''           // the Access application's AUD tag (not a secret)
-const PROXY = (E.TRUSTED_PROXY ?? '').split(',').map(s => s.trim()).filter(Boolean)   // addresses of cloudflared, or of the admin page's reverse proxy; none: nobody gets in
-export const ORIGIN = (E.PUBLIC_ORIGIN ?? '').replace(/\/$/, '')   // https://..., as people type it; empty: nothing can be changed
+const [ORIGIN_IS, PROXY_IS] = E.ADMIN === '1' ? [E.ADMIN_ORIGIN, E.ADMIN_PROXY] : [E.PUBLIC_ORIGIN, E.TRUSTED_PROXY]   // the admin page has its own
+const PROXY = (PROXY_IS ?? '').split(',').map(s => s.trim()).filter(Boolean)   // addresses of cloudflared, or of the admin page's reverse proxy; none: nobody gets in
+export const ORIGIN = (ORIGIN_IS ?? '').replace(/\/$/, '')   // https://..., as people type it; empty: nothing can be changed
 
 let db: DB | undefined
 export const useDb = () => db ??= open(DATA, { user: E.OWNER, email: E.OWNER_EMAIL })

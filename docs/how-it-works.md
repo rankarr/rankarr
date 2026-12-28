@@ -137,7 +137,7 @@ What could go from the disk. **Rankarr only makes the list; it can't remove a fi
 ## How it is built
 
 - Vue and Nuxt for the pages and the web server, Node.js for the worker, TypeScript, and SQLite through Node's own module.
-- One image, three containers: the web app, the admin page and the worker. They share one database file.
+- One image with three parts: the web app, the admin page and the worker. They share one database file. `start.ts` runs them side by side in one container, each with only its own settings; `compose.hardened.yml` gives each a container.
 - **The web app calls no other app.** It writes down a task, and the worker does it within seconds, after checking it against limits of its own. The reason: a Seerr or Jellyfin key is an administrator's, and the web app is what the internet can reach.
 - The worker reads Jellyfin and Seerr every 15 minutes (`SYNC_SECONDS`), and looks for new favourites every 15 seconds (`STARS_SECONDS`) while somebody has Rankarr open.
 

@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { amount, clock, hours, reads, whole, within, wrong, yes } from '../lib/settings.ts'
 import { words } from '../lib/tv.ts'
+import { parts } from '../start.ts'
 import { nightOf } from '../worker/ahead.ts'
 
 const from = (env: Record<string, string>) => JSON.parse(execFileSync(process.execPath, ['-e', "import('./lib/settings.ts').then(s => console.log(JSON.stringify(s)))"], { env: { PATH: process.env.PATH, ...env }, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }))
@@ -42,5 +43,17 @@ test('subtitles in another language than English', () => {
 })
 test('every setting is in the README, the example and compose', () => {
   const names = [...readFileSync('lib/settings.ts', 'utf8').matchAll(/\bE(?:, '|\.)([A-Z_]{4,})/g)].map(m => m[1]!).filter(n => n !== 'DEMO_FAST'); assert.ok(names.length >= 12, String(names.length))
-  for (const f of ['README.md', '.env.example', 'compose.example.yml']) { const t = readFileSync(f, 'utf8'); for (const n of names) assert.ok(t.includes(n), `${n} is not in ${f}`) }
+  for (const f of ['README.md', '.env.example', 'compose.example.yml', 'compose.hardened.yml']) { const t = readFileSync(f, 'utf8'); for (const n of names) assert.ok(t.includes(n), `${n} is not in ${f}`) }
+})
+// What each container is given: the names under "environment" of each service.
+const given = (f: string) => { const out: Record<string, Set<string>> = {}; let at = ''
+  for (const l of readFileSync(f, 'utf8').split('\n')) { const s = /^  ([\w-]+):$/.exec(l); if (s) at = s[1]!; const k = /^      ([A-Z_]+): /.exec(l); if (k && at.startsWith('rankarr')) (out[at] ??= new Set()).add(k[1]!) }
+  return out }
+test('one container or three: the same settings, and the same ones for each part', () => {
+  const three = given('compose.hardened.yml'); const one = given('compose.example.yml').rankarr!; assert.deepEqual(Object.keys(three).sort(), ['rankarr', 'rankarr-admin', 'rankarr-worker'])
+  assert.deepEqual([...one].sort(), [...new Set(Object.values(three).flatMap(s => [...s]))].filter(k => k !== 'ADMIN').sort())
+  const got = parts(Object.fromEntries([...one].map(k => [k, k.toLowerCase()]))); const part = (n: string) => Object.keys(got.find(p => p.name === n)!.env).filter(k => k !== 'PORT').sort()
+  for (const [name, service] of [['web', 'rankarr'], ['admin', 'rankarr-admin'], ['worker', 'rankarr-worker']] as const) assert.deepEqual(part(name), [...three[service]!].sort(), name)
+  for (const name of ['web', 'admin']) assert.ok(!part(name).some(k => /JELLYFIN|SEERR/.test(k)))
+  assert.equal(parts({ SOMETHING: 'x', PATH: '/bin' })[0]!.env.SOMETHING, undefined)   // only what is on its list
 })

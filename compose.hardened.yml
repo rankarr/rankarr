@@ -1,5 +1,5 @@
-# Rankarr with its own Cloudflare tunnel, and a small Caddy for the admin page at home. README, "Installing it".
-# Already have a tunnel or a reverse proxy? Leave those two out, and set TRUSTED_PROXY to the address yours has.
+# Rankarr in three containers instead of one, so that what the internet can reach never holds a key. README, "Safety".
+# The same .env and the same data as compose.example.yml: one can take the other's place.
 x-rankarr: &rankarr
   image: ghcr.io/rankarr/rankarr:latest   # or a version of its own, such as :0.1.0
   restart: unless-stopped
@@ -12,6 +12,7 @@ services:
   # What people open. Holds no keys.
   rankarr:
     <<: *rankarr
+    command: ["node", ".output/server/index.mjs"]
     environment:
       TZ: ${TZ}
       OWNER: ${OWNER}
@@ -65,6 +66,7 @@ services:
   # The admin page: people, their email addresses, groups. For at home, never through the tunnel.
   rankarr-admin:
     <<: *rankarr
+    command: ["node", ".output/server/index.mjs"]
     environment:
       TZ: ${TZ}
       OWNER: ${OWNER}
@@ -73,8 +75,8 @@ services:
       APP_NAME: ${APP_NAME:-}
       ADMIN_USERNAME: ${ADMIN_USERNAME}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD}
-      PUBLIC_ORIGIN: https://${ADMIN_HOST}
-      TRUSTED_PROXY: 172.29.80.3   # caddy, below
+      ADMIN_ORIGIN: https://${ADMIN_HOST}
+      ADMIN_PROXY: 172.29.80.3   # caddy, below
     networks: [rankarr]
     healthcheck: *health
 

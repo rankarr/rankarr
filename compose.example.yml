@@ -1,0 +1,107 @@
+# Rankarr with its own Cloudflare tunnel, and a small Caddy for the admin page at home. README, "Installing it".
+# Already have a tunnel or a reverse proxy? Leave those two out, and set TRUSTED_PROXY and ADMIN_PROXY to the addresses yours have.
+# Rather keep the keys away from what the internet can reach? compose.hardened.yml.
+services:
+  rankarr:
+    image: ghcr.io/rankarr/rankarr:latest   # or a version of its own, such as :0.1.0
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    volumes: ["data:/data"]   # the database: on a local disk, not a network share
+    environment:
+      TZ: ${TZ}
+      OWNER: ${OWNER}
+      OWNER_EMAIL: ${OWNER_EMAIL}
+      # The pages, on port 8080
+      PUBLIC_ORIGIN: https://${PUBLIC_HOST}
+      TRUSTED_PROXY: 172.29.80.2   # cloudflared, below
+      ACCESS_ISSUER: ${ACCESS_ISSUER}
+      ACCESS_AUD: ${ACCESS_AUD}
+      # The admin page, on port 8081: for at home, never through the tunnel
+      ADMIN_ORIGIN: https://${ADMIN_HOST}
+      ADMIN_PROXY: 172.29.80.3   # caddy, below
+      ADMIN_USERNAME: ${ADMIN_USERNAME}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD}
+      # Jellyfin and Seerr
+      JELLYFIN_URL: ${JELLYFIN_URL}
+      JELLYFIN_KEY: ${JELLYFIN_KEY}
+      SEERR_URL: ${SEERR_URL}
+      SEERR_KEY: ${SEERR_KEY}
+      WRITE: ${WRITE}
+      MEDIA_DIRS: ${MEDIA_DIRS}
+      HIDE_USERS: ${HIDE_USERS:-}
+      STOP_UNDER_TB: ${STOP_UNDER_TB:-}
+      LOW_UNDER_TB: ${LOW_UNDER_TB:-}
+      AHEAD_AT: ${AHEAD_AT:-}
+      AHEAD_PER_NIGHT: ${AHEAD_PER_NIGHT:-}
+      REQUESTS_PER_PERSON: ${REQUESTS_PER_PERSON:-}
+      REQUESTS_PER_DAY: ${REQUESTS_PER_DAY:-}
+      TV_USER: ${TV_USER:-}
+      TV_APP: ${TV_APP:-}
+      TV_FULLSCREEN: ${TV_FULLSCREEN:-}
+      NOTIFY_HOURS: ${NOTIFY_HOURS:-}
+      WEEKLY_HOURS: ${WEEKLY_HOURS:-}
+      SYNC_SECONDS: ${SYNC_SECONDS:-}
+      STARS_SECONDS: ${STARS_SECONDS:-}
+      APP_NAME: ${APP_NAME:-}   # empty, here and above: the default (README, "Settings")
+      SOURCE_URL: ${SOURCE_URL:-}
+    networks: [rankarr]
+    healthcheck:   # the pages, the admin page and the worker
+      test: ["CMD-SHELL", "for p in 8080 8081 8082; do wget -qO /dev/null http://127.0.0.1:$$p/health || exit 1; done"]
+      interval: 60s
+      start_period: 30s
+
+  cloudflared:
+    image: cloudflare/cloudflared:2026.12.2
+    restart: unless-stopped
+    command: ["tunnel", "--no-autoupdate", "run"]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      TUNNEL_TOKEN: ${TUNNEL_TOKEN}
+    networks:
+      rankarr:
+        ipv4_address: 172.29.80.2
+
+  # https for the admin page, with a certificate of its own: README, "Installing it", says how your computer comes to trust it.
+  # ADMIN_HOST has to lead to this machine.
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports: ["${ADMIN_ADDRESS:?set ADMIN_ADDRESS in .env}:443:443"]   # only on your home address: Docker opens a port past most firewalls
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      ADMIN_HOST: ${ADMIN_HOST}
+    configs:
+      - source: caddyfile
+        target: /etc/caddy/Caddyfile
+    volumes: ["caddy:/data"]
+    networks:
+      rankarr:
+        ipv4_address: 172.29.80.3
+
+configs:
+  caddyfile:
+    content: |
+      https://{$$ADMIN_HOST} {
+        tls internal
+        request_body {
+          max_size 100KB
+        }
+        reverse_proxy rankarr:8081
+      }
+
+volumes:
+  data:
+  caddy:
+
+networks:
+  rankarr:
+    ipam:
+      config:
+        - subnet: 172.29.80.0/24
+          ip_range: 172.29.80.128/25   # the others get an address from here, so the two above stay free

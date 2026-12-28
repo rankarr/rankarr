@@ -1,4 +1,4 @@
-# One image, two commands (compose): the web app (below) and the worker (node worker/index.ts).
+# One image: everything together (below), or each part by itself (compose.hardened.yml).
 # Built once, on whatever machine builds it: what comes out is only JavaScript, the same for a PC and an ARM machine.
 FROM --platform=$BUILDPLATFORM node:26.15.1-alpine AS build
 WORKDIR /app
@@ -18,9 +18,9 @@ ENV NODE_ENV=production PORT=8080
 COPY --from=build /app/.output ./.output
 COPY lib ./lib
 COPY worker ./worker
-COPY package.json ./
+COPY package.json start.ts ./
 COPY --from=build --chown=1000:1000 /data /data
 VOLUME /data
 USER 1000:1000
-EXPOSE 8080
-CMD ["node", ".output/server/index.mjs"]
+EXPOSE 8080 8081
+CMD ["node", "start.ts"]

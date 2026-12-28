@@ -1,4 +1,4 @@
-// The admin page's own sign-in. Only the container rankarr-admin has a login set (compose), and only the reverse proxy reaches
+// The admin page's own sign-in. Only the process with ADMIN=1 has a login set (start.ts, compose.hardened.yml), and only the reverse proxy reaches
 // that one, from home. The app people use from the internet knows no password and answers nothing under /api/admin.
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import type { H3Event } from 'h3'

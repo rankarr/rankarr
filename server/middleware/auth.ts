@@ -29,7 +29,7 @@ export default defineEventHandler(async (event) => {
 function ownPage(event: H3Event) {
   if (!['GET', 'HEAD'].includes(event.method) && getHeader(event, 'origin') !== ORIGIN) throw createError({ statusCode: 403, statusMessage: 'Forbidden' })
 }
-// The container rankarr-admin: the page itself is open to the house, what it shows only after its sign-in, and nothing else is here.
+// With ADMIN=1: the page itself is open to the house, what it shows only after its sign-in, and nothing else is here.
 function admin(event: H3Event) {
   fromProxy(event)
   const path = event.path.split('?')[0]!

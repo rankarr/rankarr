@@ -1,4 +1,4 @@
-// What would be asked for ahead of time, and why. Asks nothing: docker exec rankarr-worker node worker/ahead-list.ts
+// What would be asked for ahead of time, and why. Asks nothing: docker exec rankarr node worker/ahead-list.ts
 import { all, one, open } from '../lib/db.ts'
 import { decided } from '../lib/ahead.ts'
 import { favourites, look, saying, type Row } from './ahead.ts'

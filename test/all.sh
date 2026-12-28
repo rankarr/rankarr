@@ -18,14 +18,16 @@ docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -v "$out/npm":/t -w /t "
 story() { # test file, DEMO ("", 2, 3...)
   local empty=""; [ "$1" != browser-first.mjs ] || empty=1   # that one begins with nobody but the owner
   local u=rankarr$2 name=${1%.mjs}$2 data; data=$(mktemp -d); chmod 777 "$data"
-  local all=("$u-demo" "$u-web" "$u-work" "$u-adm")
-  docker rm -f "${all[@]}" >/dev/null 2>&1
+  # The first two in one container, as most will run it; the others in three (compose.hardened.yml).
+  local split=1 work=$u-work; case $1 in browser.mjs|browser-first.mjs) split="" work=$u-web;; esac
+  local all=("$u-demo" "$u-web"); [ -z "$split" ] || all+=("$u-work" "$u-adm")
+  docker rm -f "$u-demo" "$u-web" "$u-work" "$u-adm" >/dev/null 2>&1
   mkdir -p "$out/$name"
   {
-    EMPTY=$empty DEMO=$2 ORIGIN=http://localhost:8090 ADMIN_ORIGIN=http://localhost:8093 test/demo-up.sh "$data" &&
-    { for _ in $(seq 60); do docker logs "$u-work" 2>&1 | grep -q "read:" && break; sleep 0.5; done; true; } &&
+    SPLIT=$split EMPTY=$empty DEMO=$2 ORIGIN=http://localhost:8090 ADMIN_ORIGIN=http://localhost:8093 test/demo-up.sh "$data" &&
+    { for _ in $(seq 60); do docker logs "$work" 2>&1 | grep -q "read:" && break; sleep 0.5; done; true; } &&
     # The other stories start with everybody's email there; browser.mjs fills them in itself, on the admin page.
-    { [ "$1" = browser.mjs ] || [ -n "$empty" ] || docker exec "$u-adm" node -e "import('/app/lib/db.ts').then(({ open, run }) => run(open('/data'), \"UPDATE people SET email = id || '@example.com' WHERE email IS NULL\"))"; } &&
+    { [ "$1" = browser.mjs ] || [ -n "$empty" ] || docker exec "$work" node -e "import('/app/lib/db.ts').then(({ open, run }) => run(open('/data'), \"UPDATE people SET email = id || '@example.com' WHERE email IS NULL\"))"; } &&
     docker run --rm --ipc host --user "$(id -u):$(id -g)" -e HOME=/tmp -e "PUSH_AT=http://172.31.$((200 - ${2:-1})).2:8092" --network "container:$u-demo" \
       -v "$out/npm/node_modules":/t/node_modules:ro -v "$PWD/test/$1":/t/$1:ro -v "$out/$name":/shots -w /t \
       "mcr.microsoft.com/playwright:v$pw-noble" node "$1" http://localhost:8090 /shots http://localhost:8093
