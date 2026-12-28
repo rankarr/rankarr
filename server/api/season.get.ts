@@ -4,8 +4,8 @@ import { Refused, seasonCards, seasonNow, seasonRead, seasonsOf } from '../../li
 export default route(async ({ db, who, event }) => {
   const q = getQuery(event); const now = seasonNow()
   const year = q.year ? int(Number(q.year)) : now.year; const season = q.season ? oneOf(q.season, ...SEASONS) : now.season
-  if (!seasonsOf(db).some(y => y.year === year && y.seasons.includes(season))) throw new Refused('Nothing is known about that season yet.', 404)
-  const at = seasonRead(db, year, season)
+  const at = seasonRead(db, year, season)   // looked at and empty: no longer offered, but whoever is there gets an empty deck, not an error
+  if (at === null && !seasonsOf(db).some(y => y.year === year && y.seasons.includes(season))) throw new Refused('Nothing is known about that season yet.', 404)
   if (at === null) await ask(db, 'season', { year, season }, 40)
   else if (Date.now() - at > 60 * 86_400_000) ask(db, 'season', { year, season }, 1).catch(() => {})   // an old one hardly changes: what is here now, the news next time
   return { ...seasonCards(db, who, year, season), year, season, years: seasonsOf(db) }

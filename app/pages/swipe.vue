@@ -86,7 +86,7 @@ async function load(): Promise<number> {   // how many fewer are left than befor
   const was = left.value; cards.value = [...got.asks, ...got.cards]; left.value = got.left; more.value = got.more; return was - got.left
 }
 let flying: Promise<unknown> = Promise.resolve()   // every swipe so far, saved and counted
-function go(way: Way, score?: number) { const p = fly(way, score); flying = Promise.allSettled([flying, p]); return p }
+function go(way: Way, score?: number) { const p = fly(way, score).catch(e => say(e.message)); flying = Promise.allSettled([flying, p]); return p }
 async function fly(way: Way, score?: number) {
   const c = top.value
   if (!c || drag.out) return
@@ -95,19 +95,20 @@ async function fly(way: Way, score?: number) {
   if (way === 'up' && deck.value !== 'watched' && !c.ask && c.partway && !confirm(`You are partway through ${c.name}. Mark every episode as watched?`)) { Object.assign(drag, { x: 0, y: 0 }); return }
   rating.value = false
   const sent = c.ask ? api('ask', { title: c.id, way }) : deck.value === 'season' ? api('season', { title: c.id, ...season.value, way }) : api('swipe', { title: c.id, deck: deck.value, way, score })   // send while the card flies off
-  swipes++; last = sent
+  swipes++; last = sent; const here = place.value
   if (score) { try { await sent; c.score = score; say(`${c.name}: ${score}. Now keep it for a rewatch, or done?`) } catch (e) { say((e as Error).message) } return }
   show(way, `${c.ask ? labels.value[way] : DID[deck.value][way]}: ${c.name}`)
   drag.out = way; useToast().value = ''   // what was said about the last card
   await new Promise(r => setTimeout(r, 180))
+  if (place.value !== here) { Object.assign(drag, { x: 0, y: 0, out: '' }); await sent; return }   // already on another deck: that has its own cards
   // Skipped: behind all the others, those that aren't loaded yet included, and it doesn't count for the ten.
   if (c.ask) { cards.value = cards.value!.slice(1); if (way === 'down') say('It comes back tomorrow.') }
   else if (way === 'down') cards.value = [...cards.value!.slice(1), ...left.value === cards.value!.length ? [c] : []]
   else { cards.value = cards.value!.slice(1); left.value--; done.value++ }
   Object.assign(drag, { x: 0, y: 0, out: '' })
-  try { await sent } catch (e) { did.value = null; say((e as Error).message); return reload() }
+  try { await sent } catch (e) { did.value = null; say((e as Error).message); if (place.value === here) await reload(); return }
   if (c.ask) refreshMe().catch(() => {})   // the dot
-  if (!top.value) await load()   // the next ones, or what else there is
+  if (!top.value && place.value === here) await load()   // the next ones, or what else there is
 }
 async function rest() {
   const c = top.value
