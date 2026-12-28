@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// A poster with the same marks everywhere (owner, 2026-12-24, chosen from mockups): a ribbon with your place (#3), or a heart for a favourite
+// A poster with the same marks everywhere: a ribbon with your place (#3), or a heart for a favourite
 // without one, a red one with a devil for a hate watch; a tick for watched; ★ 9 your own rating. A star is only ever a rating. Vote knows the last two, Browse all of them.
 // open: pressing it shows the title's own window. bare: Swipe's big card, which has the name and the rest written over the picture.
 interface Marked { id: number, name: string, seen?: boolean, score?: number | null, star?: boolean, hate?: boolean, place?: number | null, passed?: boolean }

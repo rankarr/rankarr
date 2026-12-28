@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// "What is the last one you saw?" (owner, 2026-12-27, from a mockup): a season is all of it in one tap, an episode in it is less.
+// "What is the last one you saw?": a season is all of it in one tap, an episode in it is less.
 const props = defineProps<{ seasons: [season: number, episodes: number][], at: { season: number, episode: number } | null, said: boolean, ask: string, note?: string, busy: boolean }>()
 const emit = defineEmits<{ save: [at: { season: number, episode: number }], clear: [], cancel: [] }>()
 const last = computed(() => props.seasons.at(-1))

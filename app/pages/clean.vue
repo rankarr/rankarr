@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// The disks are filling up: the owner picks what goes, from what all main users are done with (README "Done with it"). Nothing goes by itself.
+// The disks are filling up: the owner picks what goes, from what all main users are done with (docs/how-it-works.md "Done with it"). Nothing goes by itself.
 type Going = Card & { since: number, picked: { by: string, due: number } | null, bytes: number | null }
 const d = ref<{ space: { free: number, low: boolean } | null, under: number, titles: Going[] } | null>(null); const trouble = ref(''); const busy = ref(false)
 const me = useMe()

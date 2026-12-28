@@ -8,15 +8,15 @@ const E = process.env
 export const DATA = E.DATA_DIR ?? '/data'
 const ISSUER = E.ACCESS_ISSUER ?? ''          // https://<team>.cloudflareaccess.com
 const AUDIENCE = E.ACCESS_AUD ?? ''           // the Access application's AUD tag (not a secret)
-const PROXY = E.TRUSTED_PROXY ?? '172.28.0.51'   // cloudflared
-export const ORIGIN = E.PUBLIC_ORIGIN ?? 'https://rankarr.example.com'
+const PROXY = (E.TRUSTED_PROXY ?? '').split(',').map(s => s.trim()).filter(Boolean)   // addresses of cloudflared, or of the admin page's reverse proxy; none: nobody gets in
+export const ORIGIN = (E.PUBLIC_ORIGIN ?? '').replace(/\/$/, '')   // https://..., as people type it; empty: nothing can be changed
 
 let db: DB | undefined
 export const useDb = () => db ??= open(DATA, { user: E.OWNER, email: E.OWNER_EMAIL })
 
 let keys: ReturnType<typeof createRemoteJWKSet> | undefined
 export function fromProxy(event: H3Event) {
-  if ((event.node.req.socket.remoteAddress ?? '').replace(/^::ffff:/, '') !== PROXY) throw createError({ statusCode: 403, statusMessage: 'Forbidden' })
+  if (!PROXY.includes((event.node.req.socket.remoteAddress ?? '').replace(/^::ffff:/, ''))) throw createError({ statusCode: 403, statusMessage: 'Forbidden' })
 }
 export async function signedIn(event: H3Event): Promise<string> {
   fromProxy(event)

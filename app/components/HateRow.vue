@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// One hate watch of a group (owner, 2026-12-25): who is in, who isn't, and for the owner of the group the way to start it, or to get it first.
+// One hate watch of a group: who is in, who isn't, and for the owner of the group the way to start it, or to get it first.
 type Hate = ListView['hate'][number]
 const props = defineProps<{ c: Hate, decides: boolean, group: boolean, busy: boolean }>()
 const emit = defineEmits<{ act: [body: Record<string, unknown>] }>()

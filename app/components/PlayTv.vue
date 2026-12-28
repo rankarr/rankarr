@@ -9,7 +9,7 @@ const later = computed(() => props.seenTo?.next && !next.value ? props.seenTo.ne
 const pressed = ref(false)   // the answer comes when the TV has been told; a disk that sleeps takes a little longer
 watch(() => props.busy, (b) => { if (!b) pressed.value = false })
 const state = computed(() => !on.value ? '' : on.value.state === 'starting' ? 'Starting on the TV…' : on.value.paused ? on.value.pausedBy ? `Paused by ${on.value.pausedBy}` : 'Paused on the TV' : 'On the TV now')
-// Skip intro: 5 s before it begins, counting down (owner, 2026-12-25). In between two answers of the server the phone counts itself.
+// Skip intro: 5 s before it begins, counting down. In between two answers of the server the phone counts itself.
 const now = ref(Date.now()); const got = ref(now.value)
 watch(() => on.value?.intro, () => { got.value = now.value = Date.now() })
 const intro = computed(() => {

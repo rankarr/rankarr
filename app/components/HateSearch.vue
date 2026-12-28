@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// Hate watch: find something particular (owner, 2026-12-25). While somebody types, what is found is all there is on the page: what is here
+// Hate watch: find something particular. While somebody types, what is found is all there is on the page: what is here
 // first, then everything in Seerr. The devil on a row marks it, and takes it back.
 const emit = defineEmits<{ marked: [t: Title, on: boolean] }>()
 const all = useState<Title[] | null>('library', () => null)

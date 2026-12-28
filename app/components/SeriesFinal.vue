@@ -12,7 +12,7 @@ function strong(id: number) { order.value = order.value.filter(x => x !== id); n
 const send = () => { emit('act', { do: 'vote', style: props.r.style, order: order.value, no: no.value }); voting.value = false }
 const rank = (id: number) => order.value.indexOf(id) + 1
 const nth = (n: number) => ['1st', '2nd', '3rd'][n - 1] ?? `${n}th`
-// Yours come to the top in your order; untapped, one goes back to where it was (owner, 2026-12-24).
+// Yours come to the top in your order; untapped, one goes back to where it was.
 const shown = computed(() => [...order.value.map(id => props.r.field.find(c => c.id === id)).filter(c => !!c), ...props.r.field.filter(c => !order.value.includes(c.id))])
 const placed = computed(() => [...props.r.field].sort((a, b) => a.place - b.place))
 const name = (id: number) => props.r.field.find(c => c.id === id)?.name ?? ''

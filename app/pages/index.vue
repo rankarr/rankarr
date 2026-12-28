@@ -1,7 +1,7 @@
 <script setup lang="ts">
 const me = useMe()
 const chosen = useState('list', () => localStorage.getItem('list') ?? '')
-// Hate watches are apart from everything else, like a private window in a browser (owner, 2026-12-25): a button beside the groups turns the
+// Hate watches are apart from everything else, like a private window in a browser: a button beside the groups turns the
 // page red and shows only those, until it is pressed again, on this phone.
 const hating = useState('hating', () => localStorage.getItem('hating') === '1')
 watch(hating, (on) => { localStorage.setItem('hating', on ? '1' : ''); red(on) }, { immediate: true })
@@ -69,7 +69,7 @@ const beside = computed(() => { const d = v.value?.tv.done; const x = v.value?.t
 const waiting = ref<string[]>([]); watch(v, (x) => { if (x) waiting.value = x.waiting })   // stays while another group loads
 const group = computed(() => (v.value?.members.length ?? 0) > 1)
 
-// One thing at a time (owner, 2026-12-24): each type of series, the films, the rewatches. The dot: your vote is still missing.
+// One thing at a time: each type of series, the films, the rewatches. The dot: your vote is still missing.
 const sections = computed(() => v.value ? [
   ...v.value.queues.map(q => ({ id: q.style as string, dot: group.value && !!q.round?.waiting.includes(me.value!.name) })),
   ...(v.value.films.length ? [{ id: 'films', dot: false }] : []),
@@ -167,7 +167,7 @@ const reason = (o: Out) => ({
             <RateIt :score="c.score" :name="c.name" :busy="busy" @rate="n => act({ do: 'rate', title: c.id, score: n })" />
             <button v-if="v.decides && c.kind === 'film'" class="main start" :disabled="busy" @click="act({ do: 'choose', title: c.id })">Watch this</button></div></li></ul>
       </section>
-      <!-- First what you can bring back yourself, in plain sight; the rest, with the reasons, only for who wants to know (owner, 2026-12-25). -->
+      <!-- First what you can bring back yourself, in plain sight; the rest, with the reasons, only for who wants to know. -->
       <section v-if="leftOut.mine.length" class="panel stack left-out" aria-label="Left out by you">
         <h2>Left out by you</h2>
         <ul><li v-for="o in allMine ? leftOut.mine : leftOut.mine.slice(0, FEW)" :key="o.id" class="row spread"><span><strong>{{ o.name }}</strong><br><span class="muted small">{{ reason(o) }}</span></span>

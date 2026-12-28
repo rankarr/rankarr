@@ -1,5 +1,5 @@
 <script setup lang="ts" generic="K extends string">
-// Films or series, and which kind of them, the same on every page (owner, 2026-12-24, from mockups): a square switch that turns white, and
+// Films or series, and which kind of them, the same on every page: a square switch that turns white, and
 // beside it the kinds in an outline of their own, the chosen one gold. `ask`: a dot, something is waiting there. `any`: one more choice, for all kinds.
 const props = defineProps<{ kind: K, part: PartName | '', kinds?: { id: K, name: string, ask?: boolean }[], parts: { part: PartName, ask?: boolean }[], any?: boolean }>()
 const emit = defineEmits<{ 'update:kind': [k: K], 'update:part': [p: PartName | ''] }>()

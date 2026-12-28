@@ -1,5 +1,5 @@
 // The lounge TV: starts what somebody pressed in Rankarr, follows what plays there, and keeps the TV's own marks in order.
-// The TV is signed in to Jellyfin as a user of its own (TV_USER). README "Who is watching".
+// The TV is signed in to Jellyfin as a user of its own (TV_USER). docs/how-it-works.md "Who is watching".
 import { all, one, run, TV_USER, type DB } from '../lib/db.ts'
 import { APP } from '../lib/name.ts'
 import { membersOf, Refused } from '../lib/lists.ts'
@@ -195,7 +195,7 @@ export function tv(db: DB, jf: Jellyfin, write: Set<string>, log: (m: string) =>
     await jf.stop(session)
     for (const end = Date.now() + 6000; ;) { const s = await screen(); if (!s?.NowPlayingItem) return; if (Date.now() > end) throw new Refused('The TV did not stop. Try again.'); await new Promise(r => setTimeout(r, 250)) }
   }
-  // Stop from a phone (owner, 2026-12-25): by whoever may pause it.
+  // Stop from a phone: by whoever may pause it.
   async function halt(list: string, who: string, id: number) {
     const p = mayPause(db, list, who, id); const u = await me(); const s = await screen()
     if (!write.has('tv')) throw new Refused('Playing on the TV is switched off.')

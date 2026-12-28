@@ -24,10 +24,10 @@ export interface Me {
   reviews: number, pick: Record<Kind, boolean>,
   late: boolean, asks: boolean, mayRequest: boolean, mayPlay: boolean, cleans: boolean, low: boolean,
   failed: { id: number, kind: string, name: string }[], synced: number, pushKey: string | null,
-  boss: string, mains: { id: string, name: string }[]   // the owner of the house; whose "Done with it" counts
+  source: string, boss: string, mains: { id: string, name: string }[]   // the owner of the house; whose "Done with it" counts
 }
 
-// One set of words (owner, 2026-12-24): anime, Asian, and English for the rest (not "live action": Encanto and Vox Machina are in it).
+// One set of words: anime, Asian, and English for the rest (not "live action": Encanto and Vox Machina are in it).
 export const PART_NAMES = { anime: 'Anime', asian: 'Asian', western: 'English', live: 'English' } as const
 export const inText = (p: PartName) => p === 'anime' ? 'anime' : PART_NAMES[p]   // in a sentence
 export type PartName = keyof typeof PART_NAMES   // 'anime' | 'asian' | 'western' | 'live'
@@ -80,7 +80,7 @@ export const useTitleChanged = () => useState('title-changed', () => 0)
 // and people close it before the answer is in.
 export async function titleChanged() { useTitleChanged().value++; await loadLibrary().catch(e => say(e.message)) }
 export const until = (at: number | string) => new Date(at).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })
-// Carry on, or watch it now? (owner, 2026-12-25) The words of the card in Swipe and of the title's window.
+// Carry on, or watch it now? The words of the card in Swipe and of the title's window.
 export const askText = (a: { back: boolean, next: string | null, half?: boolean, anime?: boolean, label?: string | null }) => [
   a.back ? `You have watched the rest, and ${a.half ? 'the first half of a new season' : 'a new season'} ${a.anime === false ? 'is out' : 'has finished airing'}.` : a.half ? 'The first half of the season is out.' : 'Finished for now.',
   a.next && `${a.half ? 'The second half' : 'More'} starts on ${until(a.next)}${a.label ? `: ${a.label}` : ''}.`].filter(Boolean).join(' ')

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// "Put forward" in a title's window, for everybody (owner, 2026-12-25): straight into your five for that group and type, without swiping or ranking.
+// "Put forward" in a title's window, for everybody: straight into your five for that group and type, without swiping or ranking.
 const props = defineProps<{ t: Title }>()
 const groups = ref<Forward[]>([])
 const busy = ref(false)

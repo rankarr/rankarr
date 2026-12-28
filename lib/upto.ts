@@ -1,4 +1,4 @@
-// "Seen part of it" (owner, 2026-12-27; README): how far somebody has seen a series, wherever that was. Jellyfin can't mark what it
+// "Seen part of it": how far somebody has seen a series, wherever that was. Jellyfin can't mark what it
 // doesn't have, so it is remembered here; the worker marks what is here now, and the rest once it arrives.
 import { all, one, run, tx, type DB } from './db.ts'
 import { hadOf, membersOf, Refused, saveUndo, seenBy, setHad, setReturn, task, title, unmark, type Op } from './lists.ts'

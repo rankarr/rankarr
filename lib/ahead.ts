@@ -1,4 +1,4 @@
-// What Rankarr would like to have here before anybody wants to watch it (README "Requests"). Only wishes: the worker looks at Seerr,
+// What Rankarr would like to have here before anybody wants to watch it (docs/how-it-works.md "Requests"). Only wishes: the worker looks at Seerr,
 // and asks. Nothing here takes anything back: a favourite less, or a place lower, leaves a request and its files alone.
 import { all, type DB } from './db.ts'
 import { together, uptoOf, type At } from './upto.ts'
@@ -25,7 +25,7 @@ export function inTurns(db: DB, who: string, kind: Kind): Wish[] {
   return Array.from({ length: Math.max(0, ...parts.map(p => p.length)) }, (_, i) => parts.flatMap(p => p[i] ?? []).map(title => ({ title, i }))).flat()
     .map(({ title, i }) => ({ title, why: 'favourite', who, place: i + 1, whole: false, sequel: isSequel(db, who, title), seen: uptoOf(db, who, title) ?? null }))
 }
-// Whose: who watches alone here too (owner, 2026-12-24), as long as Seerr lets them request.
+// Whose: who watches alone here too, as long as Seerr lets them request.
 export const askers = (db: DB, may: string[]) => all(db, 'SELECT id FROM people ORDER BY sort').map(p => p.id as string)
   .filter(who => may.includes(who) && listsOf(db, who).some(l => membersOf(db, l.id).length === 1))
 export { TOP }

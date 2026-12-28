@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// Watching alone (owner, 2026-12-24): no queue and no vote, just your best five and "Watch this", like the films.
+// Watching alone: no queue and no vote, just your best five and "Watch this", like the films.
 const props = defineProps<{ q: Queue, tv: TvView, busy: boolean }>()
 const emit = defineEmits<{ act: [body: Record<string, unknown>] }>()
 const now = computed(() => props.q.queue[0])

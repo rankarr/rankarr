@@ -15,7 +15,7 @@ const find = ref('')
 const behind = computed(() => (p.value?.backlog ?? []).filter(c => c.name.toLowerCase().includes(find.value.trim().toLowerCase())))
 const p = computed(() => all.value?.find(x => x.part === part.value))
 // A title that is asked about again never stays where it was, and nothing looks chosen already: it has to be plain that this is a new
-// question (owner, 2026-12-24). The same question, asked for again, stays as it is.
+// question. The same question, asked for again, stays as it is.
 const asked = ref<Card[]>([])
 const spot = (i: number, of: number) => of === 2 ? i * 2 : i   // left, middle, right
 watch(() => p.value?.ask ?? [], (now) => {

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// "Done with it" (README): the other main user is done with something this person hasn't seen. Can it go?
+// "Done with it" (docs/how-it-works.md): the other main user is done with something this person hasn't seen. Can it go?
 const emit = defineEmits<{ changed: [] }>()
 const asked = ref<(Card & { by: string[] })[]>([]); const busy = ref(false)
 const load = async () => { asked.value = await api<(Card & { by: string[] })[]>('going') }

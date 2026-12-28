@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// The admin page, for a computer: https://rankarr-admin.example.com, at home only, with the shared admin login (server/utils/admin.ts).
+// The admin page, for a computer: at home only, with a login of its own (server/utils/admin.ts).
 interface Person { id: string, name: string, email: string | null, solo: boolean, direct: boolean, main: boolean, jellyfin: boolean, phones: number, trouble: string | null }
 interface Group { id: string, name: string, icon: string, owner: string, members: string[], series: PartName[], film: PartName[] }
 interface All { people: Person[], groups: Group[], unknown: string[] }
@@ -12,7 +12,7 @@ const person = reactive({ id: '', name: '', email: '', solo: false, direct: fals
 const fresh = (): Group => ({ id: '', name: '', icon: '', owner: '', members: [], series: [...PARTS_OF.series], film: [...PARTS_OF.film] })
 const group = ref(fresh())
 
-// Tabs (owner, 2026-12-27). The one that is open is in the address, so a reload stays there; what is typed in the others stays too.
+// Tabs. The one that is open is in the address, so a reload stays there; what is typed in the others stays too.
 const TABS = [{ id: 'people', name: 'People' }, { id: 'groups', name: 'Groups' }, { id: 'elsewhere', name: 'Watched elsewhere' }]
 const tab = ref(TABS.find(t => `#${t.id}` === location.hash)?.id ?? 'people')
 const open = (id: string) => { tab.value = id; note.value = ''; history.replaceState(history.state, '', `#${id}`) }
@@ -44,14 +44,14 @@ load().catch((e) => { if (state.value !== 'out') note.value = e.message; state.v
 const signIn = () => run(async () => { await call('login', { ...login }); login.password = ''; await load() })
 const signOut = () => run(async () => { await call('logout', {}); state.value = 'out'; d.value = { people: [], groups: [], unknown: [] } })
 const savePerson = (p: Person) => run(async () => show(await call<All>('save', { do: 'person', id: p.id, name: p.name, email: p.email, solo: p.solo, direct: p.direct, main: p.main }), `p ${p.id}`), `${p.name} saved`)
-const addPerson = () => run(async () => { show(await call<All>('save', { do: 'new-person', ...person })); Object.assign(person, { id: '', name: '', email: '', solo: false, direct: false, main: false }) }, `${person.name} added. Their address also goes on Cloudflare's list and Google's test users.`)
+const addPerson = () => run(async () => { show(await call<All>('save', { do: 'new-person', ...person })); Object.assign(person, { id: '', name: '', email: '', solo: false, direct: false, main: false }) }, `${person.name} added. Their address also has to be in the policy of your Cloudflare Access application.`)
 const saveGroup = (g: Group) => run(async () => show(await call<All>('save', { do: 'group', ...g }), `g ${g.id}`), `${g.name} saved`)
 const addGroup = () => run(async () => { show(await call<All>('save', { do: 'new-group', ...group.value })); group.value = fresh() }, `${group.value.name} made`)
 const moveGroup = (g: Group, way: 'up' | 'down') => run(async () => show(await call<All>('save', { do: 'move-group', id: g.id, way })), `${g.name} moved ${way}`)
 function removeGroup(g: Group) {
   if (confirm(`Remove the group ${g.name}? Its queue, votes and history go. Everybody keeps their own favourites and rankings.`)) run(async () => show(await call<All>('save', { do: 'remove-group', id: g.id }), `g ${g.id}`), `${g.name} removed`)
 }
-// Watched elsewhere (owner, 2026-12-27): who, which series, how far; for everybody ticked at once, and on to the next series.
+// Watched elsewhere: who, which series, how far; for everybody ticked at once, and on to the next series.
 interface Far { seasons: [number, number][], people: { id: string, said: boolean, at: { season: number, episode: number } | null }[] }
 const who = ref<string[]>([]); const words = ref(''); const found = ref<{ id: number, name: string, year: number | null, on_disk: number }[] | null>(null)
 const series = ref<{ id: number, name: string } | null>(null); const far = ref<Far | null>(null)
@@ -82,7 +82,7 @@ const flip = <T,>(l: T[], x: T) => l.includes(x) ? l.splice(l.indexOf(x), 1) : l
     <header><h1>{{ APP }} admin</h1><p role="status" :class="bad ? 'names no' : 'names'">{{ note }}</p><button class="plain" :disabled="busy" @click="signOut">Sign out</button></header>
     <div class="tabs" role="tablist" aria-label="Which part"><button v-for="t in TABS" :key="t.id" role="tab" :aria-selected="t.id === tab" @click="open(t.id)">{{ t.name }}<i v-if="unsaved(t.id)" aria-label="something here isn't saved yet" /></button></div>
     <section v-show="tab === 'people'" aria-label="People">
-      <p class="muted small">The email address is the one they sign in with. It also has to be on Cloudflare's list and among Google's test users.
+      <p class="muted small">The email address is the one they sign in with. It also has to be in the policy of your Cloudflare Access application.
         Plays from Browse: may start anything that is downloaded on the TV, for themselves (needs "Watches alone too"). Everybody in a group can already start what that group is on.
         Has to be done with it: a title can only go from the disks once everybody ticked here has said "Done with it".</p>
       <table>

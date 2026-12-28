@@ -4,7 +4,7 @@ import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 
 export type DB = DatabaseSync
-export const TV_USER = 'tv'   // the lounge TV's own Jellyfin user: nobody's marks, and nobody to add
+export const TV_USER = (process.env.TV_USER ?? 'tv').trim().toLowerCase()   // the TV's own Jellyfin user: nobody's marks, and nobody to add
 
 // One queue per list and style (anime, asian, western): each has its own current series, vote and turns.
 const QUEUES = `
@@ -68,7 +68,7 @@ CREATE TABLE IF NOT EXISTS titles (
   airing INTEGER,                 -- anime series only: 1 while episodes still come out; empty until the worker has asked Seerr
   air_next TEXT, air_at INTEGER,  -- the date of the next episode, if one is known; when Seerr was last asked
   season INTEGER, aired TEXT,     -- series: the newest season with an episode out, and the date of the last one, as TMDB counts
-  ours INTEGER,                   -- on disk: 1 when all of it is under /data/media, Sonarr's and Radarr's folders (README "Done with it")
+  ours INTEGER,                   -- on disk: 1 when all of it is in Sonarr's and Radarr's folders, MEDIA_DIRS (docs/how-it-works.md "Done with it")
   seasons TEXT,                   -- series: [season, episodes out] for each, once somebody asked for "Seen part of it"
   bytes INTEGER,                  -- how big it is on disk; only for what is on the Going list
   found INTEGER                   -- when a search or a season's list brought it here; it isn't part of Rankarr until somebody wants it (LIVE)
@@ -197,12 +197,12 @@ CREATE TABLE IF NOT EXISTS coming (  -- asked for in Seerr by Rankarr: ahead of 
   at INTEGER NOT NULL, got INTEGER,                  -- got: it has been here. Never asked for twice by itself, unless it had been
   PRIMARY KEY (title, season)
 );
-CREATE TABLE IF NOT EXISTS lets (  -- "Done with it" (README): go: "Not for me, it can go", from somebody who hasn't seen it; keep: "Keep it here", from anybody
+CREATE TABLE IF NOT EXISTS lets (  -- "Done with it" (docs/how-it-works.md): go: "Not for me, it can go", from somebody who hasn't seen it; keep: "Keep it here", from anybody
   person TEXT NOT NULL, title INTEGER NOT NULL, answer TEXT NOT NULL CHECK (answer IN ('go', 'keep')), at INTEGER NOT NULL, PRIMARY KEY (person, title)
 );
 DROP TABLE IF EXISTS going;   -- an afternoon's first try, 2026-12-26: titles went by themselves after three days
 CREATE TABLE IF NOT EXISTS removals (title INTEGER PRIMARY KEY, person TEXT NOT NULL, at INTEGER NOT NULL);   -- picked on the Clean up page, by whom and when; off it when something keeps the title after all
-CREATE TABLE IF NOT EXISTS plays (  -- every video that began on the TV (README "Who is watching")
+CREATE TABLE IF NOT EXISTS plays (  -- every video that began on the TV (docs/how-it-works.md "Who is watching")
   id INTEGER PRIMARY KEY, item TEXT NOT NULL,   -- Jellyfin's id of the film or episode
   title INTEGER NOT NULL, name TEXT NOT NULL,   -- 0: Rankarr doesn't know it; 'S1 E4', empty for a film
   list TEXT, person TEXT,                       -- who it is for and who pressed Play; empty: nobody did, or they said it was not a group's
@@ -251,13 +251,13 @@ export const LIVE = `(t.found IS NULL OR t.on_disk = 1 OR EXISTS (SELECT 1 FROM 
 // All of it, and no new season since that they are carrying on with. (s: the row in `seen`)
 export const SEEN = `(EXISTS (SELECT 1 FROM returns b WHERE b.person = s.person AND b.title = s.title)
   OR (s.watched >= s.total AND s.total > 0 AND NOT EXISTS (SELECT 1 FROM sequels q WHERE q.person = s.person AND q.title = s.title)))`
-// The main users: a title can go once each of them is done with it (README "Done with it"). The owner to begin with, then the admin page.
+// The main users: a title can go once each of them is done with it (docs/how-it-works.md "Done with it"). The owner to begin with, then the admin page.
 export const mains = (db: DB) => all(db, 'SELECT id FROM people WHERE main = 1 ORDER BY sort').map(p => p.id as string)
 export const SEASONS = ['winter', 'spring', 'summer', 'autumn'] as const
 export type Season = typeof SEASONS[number]
 export const STYLES = ['anime', 'asian', 'western'] as const
 export type Style = typeof STYLES[number]   // the type is exactly those three words
-// How the lists are split: three ways, films too (owner, 2026-12-24). On the screen `western` and `live`, its name for films, are both "English".
+// How the lists are split: three ways, films too. On the screen `western` and `live`, its name for films, are both "English".
 export type Part = Style | 'live'
 export const PARTS: Record<'film' | 'series', { id: Part, styles: Style[] }[]> = {
   series: STYLES.map(s => ({ id: s, styles: [s] })),

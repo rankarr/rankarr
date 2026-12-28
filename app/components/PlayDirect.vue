@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// Play on TV in a title's window, for who has that on the admin page (owner, 2026-12-25): only for yourself, a group has its vote.
+// Play on TV in a title's window, for who has that on the admin page: only for yourself, a group has its vote.
 const props = defineProps<{ t: Title }>()
 const d = ref<DirectView | null>(null)
 const busy = ref(false); const starting = ref(false)

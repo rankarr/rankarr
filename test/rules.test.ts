@@ -511,7 +511,7 @@ test('wrong type: chosen by hand, for everybody, and it can be undone; not while
 test('a new season: back for whoever had seen it all, not for who disliked it; seen again, and undone', () => {
   const db = world(); star(db, 'casey', 11, 13); for (const p of ['casey', 'connie', 'alice']) L.act(db, p, 12, 'seen'); L.act(db, 'casey', 12, 'done'); L.act(db, 'connie', 12, 'rewatch'); L.act(db, 'alice', 12, 'rate', 3); rankAll(db, 'casey', 'series')
   L.newSeason(db, 12); const of = (p: string) => { const x = L.library(db, p).find(x => x.id === 12)!; return [x.star, x.seen, x.shelf, !!x.sequel] }
-  // nothing changes until they answer (owner, 2026-12-25)
+  // nothing changes until they answer
   assert.deepEqual(['casey', 'connie', 'alice', 'jude'].map(of), [[false, true, 'done', true], [false, true, 'rewatch', true], [false, true, null, false], [false, false, null, false]])
   const asks = (p: string) => L.askCards(db, p).map(c => [c.id, c.ask.back, c.ask.next]); assert.deepEqual(['casey', 'connie', 'alice', 'jude'].map(asks), [[[12, true, null]], [[12, true, null]], [], []])
   L.answer(db, 'connie', 12, 'up'); assert.deepEqual([asks('connie'), of('connie')], [[], [false, true, 'rewatch', true]]); L.undo(db, 'connie'); assert.equal(asks('connie').length, 1); L.answer(db, 'connie', 12, 'down'); assert.deepEqual(asks('connie'), []); run(db, 'UPDATE passes SET at = at - 86400000'); assert.equal(asks('connie').length, 1)   // tomorrow again
@@ -583,7 +583,7 @@ test('what somebody has seen counts by how much they liked it, next to what othe
 test('not for a while, everywhere: that person doesn\'t put it forward, the others still can, and it comes back by itself', () => {
   const db = world(); star(db, 'connie', 1); star(db, 'casey', 1, 2); star(db, 'alice', 1); L.act(db, 'casey', 1, 'seen')
   assert.throws(() => L.act(db, 'casey', 1, 'rest', undefined, 2), refused(400)); L.act(db, 'casey', 1, 'rest')
-  for (const l of ['us', 'office', 'connie']) assert.ok(L.groupOrder(db, l, 'film').includes(1))   // connie and alice want it: casey can say no (owner, 2026-12-27)
+  for (const l of ['us', 'office', 'connie']) assert.ok(L.groupOrder(db, l, 'film').includes(1))   // connie and alice want it: casey can say no
   assert.deepEqual([L.view(db, 'us', 'connie').leftOut, L.view(db, 'us', 'casey').leftOut.map(o => [o.id, o.why, o.mine, !!o.until])], [[], [[1, 'not now anywhere', true, true]]]); assert.equal(L.cards(db, 'casey', 'watched', 'film').left, 0)
   assert.deepEqual([all(db, 'SELECT * FROM noes').length, L.rankingOf(db, 'connie', 'film').order], [0, [1]])
   run(db, 'UPDATE rests SET until = ?', Date.now() - 1); assert.ok(L.groupOrder(db, 'us', 'film').includes(1)); assert.equal(L.fancy(db, 'casey', 'film')[0]!.card.id, 1)   // asked again

@@ -1,4 +1,4 @@
-// "Done with it" (README): what goes on the Going list, what keeps a title off it, what the owner picks, and that nothing is ever removed.
+// "Done with it" (docs/how-it-works.md): what goes on the Going list, what keeps a title off it, what the owner picks, and that nothing is ever removed.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtempSync, readdirSync, readFileSync } from 'node:fs'
@@ -121,7 +121,8 @@ test('keep: anybody can, for as long as they like; your own "Done with it" ends 
 })
 test('only what Sonarr and Radarr look after, as Jellyfin says where it is', async (t) => {
   for (const [p, ok] of [['/data/media/anime/A (2020)', true], ['/data/media/movies/B/B.mkv', true], ['/data/media', false], ['/data/media/tv', false], ['/data/media/tv/', false], ['/anime/A', false],
-    ['/data/media/../Anime/A', false], ['/data/mediax/tv/A', false], [undefined, false]] as const) assert.equal(isOurs(p), ok, String(p))
+    ['/data/media/../Anime/A', false], ['/data/mediax/tv/A', false], [undefined, false]] as const) assert.equal(isOurs(p, ['/data/media/anime', '/data/media/movies', '/data/media/tv']), ok, String(p))
+  assert.deepEqual([isOurs('/anywhere/A', []), isOurs('/x/../A', []), isOurs(undefined, [])], [true, false, false])   // no folders given: all of it
   const F = (name: string, tmdb: number, path?: string): Made => ({ type: 'Movie', name, tmdb, year: 2020, rating: 7, genres: [], path })
   const f = fakes([F('Ours', 1), F('Archive', 2, '/anime-archive/Archive')], [], ['casey', 'connie']); const base = await f.start(); t.after(() => f.server.close())
   const dir = mkdtempSync(join(tmpdir(), 'rankarr-')); const db = open(dir); await sync(db, dir, jellyfin(base, 'jk'), seerr(`${base}/api/v1`, 'sk'))

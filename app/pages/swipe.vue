@@ -33,7 +33,7 @@ const trouble = ref('')
 const cards = ref<Shown[] | null>(null)
 const left = ref(0)
 const more = ref<Cards['more']>([])
-// Ten at a time (owner, 2026-12-24: "136 films left to swipe is VERY daunting"), then a pat on the back, and ten more for who wants them. Each deck counts for itself.
+// Ten at a time ("136 films left to swipe is VERY daunting"), then a pat on the back, and ten more for who wants them. Each deck counts for itself.
 const ROUND = 10
 const rounds = useState<Record<string, number>>('deck-rounds', () => ({}))
 const place = computed(() => deck.value === 'season' ? `season ${season.value?.year} ${season.value?.season}` : `${deck.value} ${kind.value} ${part.value}`)
@@ -47,7 +47,7 @@ async function reload() { done.value += await load() }
 async function back() { await flying; did.value = null; await turnBack('undo', reload) }
 const goTo = (m: Cards['more'][number]) => { deck.value = m.deck; kind.value = m.kind; parts.value = { ...parts.value, [m.kind]: '' } }
 const rating = ref(false)
-// Which way did it go? (owner, 2026-12-25) The card takes on the colour of where it is going, the edge it left by glows for a moment with its button, and a line says what
+// Which way did it go? The card takes on the colour of where it is going, the edge it left by glows for a moment with its button, and a line says what
 // happened to it until the next one.
 const did = ref<{ way: Way, text: string } | null>(null)
 const glow = ref<{ way: Way, n: number } | null>(null); let count = 0; let fade: ReturnType<typeof setTimeout> | undefined
@@ -56,7 +56,7 @@ onUnmounted(() => clearTimeout(fade))
 const drag = reactive({ on: false, x: 0, y: 0, out: '' as '' | Way })
 // What has to be decided (a show that is back, or stopped halfway) lies on top of Everything, films or series, and doesn't count for the ten.
 const top = computed(() => cards.value?.[0]?.ask || done.value < ROUND ? cards.value?.[0] : undefined)
-// Nothing under the last of the ten (owner, 2026-12-27): the deck is empty until ten more are asked for.
+// Nothing under the last of the ten: the deck is empty until ten more are asked for.
 const pile = computed(() => { const [c, next] = cards.value ?? []; return next && (next.ask || done.value + (c!.ask ? 0 : 1) < ROUND) ? [next, c!] : c ? [c] : [] })
 const labels = computed(() => top.value?.ask ? askWays(top.value.ask) : LABELS[deck.value])
 
@@ -188,7 +188,7 @@ watch([deck, kind, part, season], () => { if (quiet) { quiet = false; return } l
         <div v-if="more.length" class="others"><button v-for="m in more" :key="m.deck + m.kind" @click="goTo(m)">{{ NAMES[m.deck] }}<span class="small muted">{{ m.left <= ROUND ? `${m.left} ` : '' }}{{ m.kind === 'film' ? (m.left === 1 ? 'film' : 'films') : 'series' }}</span></button></div>
         <button v-if="!left && deck !== 'watched'" class="plain" @click="again">Go through these again</button>
       </div>
-      <!-- Two rows of three (owner, 2026-12-25), the lower one quieter. Undo is enough here: one swipe, one step back. -->
+      <!-- Two rows of three, the lower one quieter. Undo is enough here: one swipe, one step back. -->
       <div class="grid lower" :class="{ one: !top || rating }">
         <template v-if="top && !rating">
           <button class="to-down" :class="lit('down')" :disabled="!!drag.out || (!top.ask && left < 2)" @click="go('down')">Skip</button>

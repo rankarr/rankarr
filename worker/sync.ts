@@ -7,7 +7,9 @@ import { counted, type Ep } from '../lib/upto.ts'
 import { airingOf, isNewSeason, list, num, styleOf, text, tmdbPoster, withSaid, type Jellyfin, type Json, type Said, type Seerr } from './apps.ts'
 
 // Where Sonarr and Radarr keep what is theirs. Anything else (the Anime archive, the media share) never goes through "Done with it".
-export const isOurs = (path: unknown) => typeof path === 'string' && /^\/data\/media\/[^/]+\/[^/]/.test(path) && !path.split('/').includes('..')
+const hidden = new Set([TV_USER, ...(process.env.HIDE_USERS ?? '').split(',').map(s => s.trim().toLowerCase())])   // Jellyfin users the admin page doesn't offer
+const folders = (process.env.MEDIA_DIRS ?? '').split(',').map(s => s.trim().replace(/\/+$/, '')).filter(Boolean)
+export const isOurs = (path: unknown, dirs = folders) => typeof path === 'string' && !path.split('/').includes('..') && (!dirs.length || dirs.some(d => path.startsWith(`${d}/`) && path.length > d.length + 1))
 
 // What AniList says about the newest season of an anime that has begun, from the season lists (find.ts); null when it isn't in one that was read these days.
 export const saidOf = (db: DB, id: number, now = Date.now()) => one<Said>(db, `SELECT x.state, x.ends FROM season_titles x JOIN season_reads r ON r.year = x.year AND r.season = x.season
@@ -95,7 +97,7 @@ export async function sync(db: DB, dir: string, jf: Jellyfin, sr: Seerr) {
 
   // --- Jellyfin: who has watched what
   const users = new Map((await jf.users()).map(u => [u.name.toLowerCase(), u.id]))
-  run(db, "INSERT OR REPLACE INTO meta VALUES ('jellyfin-users', ?)", JSON.stringify([...users.keys()].filter(n => n !== 'seerr-admin' && n !== TV_USER).sort()))   // for the admin page
+  run(db, "INSERT OR REPLACE INTO meta VALUES ('jellyfin-users', ?)", JSON.stringify([...users.keys()].filter(n => !hidden.has(n)).sort()))   // for the admin page
   const more: { who: string, had: number, id: number }[] = []   // had seen it all, and now there is a season they haven't begun
   for (const who of people) {
     const user = users.get(who)

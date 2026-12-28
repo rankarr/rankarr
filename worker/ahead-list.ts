@@ -5,7 +5,7 @@ import { favourites, look, saying, A_NIGHT, ROOM, type Row } from './ahead.ts'
 import { seerr } from './apps.ts'
 
 const E = process.env
-const db = open(E.DATA_DIR ?? '/data'); const sr = seerr(E.SEERR_URL ?? 'http://172.28.0.23:5055/api/v1', E.SEERR_KEY ?? '')
+const db = open(E.DATA_DIR ?? '/data'); const sr = seerr(E.SEERR_URL ?? 'http://seerr:5055/api/v1', E.SEERR_KEY ?? '')
 const WORDS = { here: 'here already', ask: 'TO ASK FOR', asked: 'asked for', missing: 'asked for, not found yet', part: 'a season is only partly here', no: 'taken back in Seerr', later: 'not out yet', new: 'too new for Sonarr' }
 const show = (rows: Row[]) => { for (const r of rows) console.log(`  ${WORDS[r.state].padEnd(28)} ${r.kind.padEnd(6)} ${saying(db, r)}`); if (!rows.length) console.log('  nothing') }
 const now: Row[] = []

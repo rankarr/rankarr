@@ -17,14 +17,16 @@ import { tv } from './tv.ts'
 const E = process.env
 const dir = E.DATA_DIR ?? '/data'
 const db = open(dir, { user: E.OWNER, email: E.OWNER_EMAIL })
-const jf = jellyfin(E.JELLYFIN_URL ?? 'http://172.28.0.20:8096', E.JELLYFIN_KEY ?? '')
-const sr = seerr(E.SEERR_URL ?? 'http://172.28.0.23:5055/api/v1', E.SEERR_KEY ?? '')
+const jf = jellyfin(E.JELLYFIN_URL ?? 'http://jellyfin:8096', E.JELLYFIN_KEY ?? '')
+const sr = seerr(E.SEERR_URL ?? 'http://seerr:5055/api/v1', E.SEERR_KEY ?? '')
 const al = anilist(E.ANILIST_URL ?? 'https://graphql.anilist.co', E.ANIME_LIST_URL ?? 'https://raw.githubusercontent.com/Fribb/anime-lists/master/anime-list-full.json')
 const write = new Set((E.WRITE ?? '').split(',').map(s => s.trim()).filter(Boolean))   // e.g. "stars,seen"; empty: only reads
 const every = Number(E.SYNC_SECONDS ?? 900) * 1000
 const starsEvery = Number(E.STARS_SECONDS ?? 15) * 1000
 const log = (m: string) => console.log(new Date().toISOString().slice(0, 19).replace('T', ' '), m)
 
+for (const k of ['JELLYFIN_KEY', 'SEERR_KEY', 'PUBLIC_ORIGIN']) if (!E[k]) log(`not set: ${k} (README "Settings")`)
+if (!write.size) log('WRITE is empty: only reading, and logging what would be changed')
 let syncError: string | null = null
 let stop = false
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms))
@@ -41,7 +43,7 @@ async function syncLoop() {
   }
 }
 // Something starred in Seerr itself: read everything at once. The same news only once, should a read not settle it. Seerr is asked
-// only while somebody has Rankarr open (owner, 2026-12-24), and straight away when they open it.
+// only while somebody has Rankarr open, and straight away when they open it.
 async function starLoop() {
   let last: string | null = null; let asked = 0
   while (!stop) {
@@ -53,7 +55,7 @@ async function starLoop() {
   }
 }
 const keys = pushKeys(db)
-const subject = E.PUBLIC_ORIGIN ?? 'https://rankarr.example.com'   // whom a push service can ask; the site, not somebody's address
+const subject = E.PUBLIC_ORIGIN || 'https://github.com/rankarr/rankarr'   // whom a push service can ask; the site, not somebody's address
 // Somebody is searching and waits for the answer. The web app touches a file, which wakes the worker at once without looking all the
 // time; the task loop asks too, should a touch get lost.
 const answering = new Set<number>()
@@ -106,7 +108,7 @@ async function aheadLoop() {
     } catch (e) { const m = e instanceof Error ? e.message : String(e); if (m !== aheadError) log(`ahead: ${m}`); aheadError = m; looked = Date.now() - often + Math.min(often, 120_000); await sleep(Math.min(often, 120_000)) }
   }
 }
-// "Done with it" (README): room on the disks every hour, sizes once a day. Nothing is removed.
+// "Done with it" (docs/how-it-works.md): room on the disks every hour, sizes once a day. Nothing is removed.
 async function goingLoop() {
   let room = 0; let sizes = 0; let wrong = ''; const quick = E.SYNC_SECONDS ? 20 : 1
   while (!stop) {

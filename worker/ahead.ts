@@ -1,4 +1,4 @@
-// Asks Seerr ahead of time, as seerr-admin (README "Requests"). Seerr knows best what has been asked for and what is here, so it is
+// Asks Seerr ahead of time, as the user its key belongs to (docs/how-it-works.md "Requests"). Seerr knows best what has been asked for and what is here, so it is
 // looked at first, every time; the table `coming` only holds what Rankarr asked for itself.
 import { all, one, run, tx, type DB } from '../lib/db.ts'
 import { askers, decided, inTurns, TOP, type Wish } from '../lib/ahead.ts'
@@ -6,7 +6,7 @@ import { comingOf } from '../lib/lists.ts'
 import { airingOf, list, num, text, type Json, type Seerr } from './apps.ts'
 
 export const A_NIGHT = 4               // favourites, titles in one night
-export const ROOM = 2e12               // bytes: with less than this free nothing is asked for
+export const ROOM = (Number(process.env.STOP_UNDER_TB) || 2) * 1e12   // bytes: with less than this free nothing is asked for
 const DAY = 86_400_000
 const CINEMA_DAYS = 120                // no date for discs or streaming: this long after the cinema it will be out
 

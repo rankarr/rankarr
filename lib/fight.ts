@@ -1,4 +1,4 @@
-// The final (owner, 2026-12-24): everybody puts the titles in order once, and every title meets every other one. In each
+// The final: everybody puts the titles in order once, and every title meets every other one. In each
 // meeting a person sides with the one they put higher. What wins most meetings comes first, so something everybody has
 // high up beats something one person has at the top.
 export interface Ballot { order: number[], no: number[] }   // no: "strong no", below everything else

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// Step 1 of a round: your own favourites come up one at a time, best first; five of them go to the final (owner, 2026-12-24).
+// Step 1 of a round: your own favourites come up one at a time, best first; five of them go to the final.
 const props = defineProps<{ v: ListView, r: Round, busy: boolean, me: string }>()
 const emit = defineEmits<{ act: [body: Record<string, unknown>] }>()
 const MOST = 5

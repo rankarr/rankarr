@@ -86,7 +86,7 @@ export function addGroup(db: DB, c: GroupChange) {
   })
 }
 export const saveGroup = (db: DB, id: unknown, c: GroupChange) => tx(db, () => change(db, group(db, id), c))
-// One place up or down among the groups, for everybody (owner, 2026-12-27). People's own lists have a place too, not shown: stepped over.
+// One place up or down among the groups, for everybody. People's own lists have a place too, not shown: stepped over.
 export function moveGroup(db: DB, id: unknown, way: unknown) {
   if (way !== 'up' && way !== 'down') throw new Refused('Up or down.')
   tx(db, () => {

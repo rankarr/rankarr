@@ -1,4 +1,4 @@
-// One person's order, worked out from their picks alone (README "Ranking"). Nothing here is stored.
+// One person's order, worked out from their picks alone (docs/how-it-works.md "Ranking"). Nothing here is stored.
 // A fact is [winner, loser]. Titles no longer in the pool keep their facts, so A > gone > C still says A > C.
 export type Fact = [number, number]
 

@@ -1,4 +1,4 @@
-// The rules of Rankarr (README "Decisions"), on the database: decks, picks, film votes, the series queue.
+// The rules of Rankarr (docs/how-it-works.md "Decisions"), on the database: decks, picks, film votes, the series queue.
 import { all, one, run, tx, LIVE, mains, PARTS, SEASONS, SEEN, STYLES, type DB, type Part, type Season, type Style } from './db.ts'
 import { called, nextAfter, outOf, setUpto, together, uptoOf, type At } from './upto.ts'
 import { fight, type Ballot } from './fight.ts'
@@ -12,7 +12,7 @@ export class Refused extends Error { code: number; constructor(m: string, code =
 const DAY = 86_400_000
 export const SKIP_DAYS = 3
 export const NOES = 3
-export const EXTRA = 4         // titles in a final: one for each person, and this many more (owner, 2026-12-24)
+export const EXTRA = 4         // titles in a final: one for each person, and this many more
 export const TOP = 5
 const LOW = 4                  // rated this or less: they didn't like it
 export const SHORT = 20        // favourites of one type that somebody ranks at a time; the rest wait in the backlog
@@ -112,7 +112,7 @@ function setDeck(db: DB, who: string, id: number, choice: string | null, ops?: O
   else run(db, 'DELETE FROM deck WHERE person = ? AND title = ?', who, id)
   ops?.push({ t: 'deck', title: id, choice: was })
 }
-// "It can go" and "Keep it here" (README "Done with it").
+// "It can go" and "Keep it here" (docs/how-it-works.md "Done with it").
 type Let = { answer: 'go' | 'keep', at: number }
 const letOf = (db: DB, who: string, id: number) => one<Let>(db, 'SELECT answer, at FROM lets WHERE person = ? AND title = ?', who, id)
 function setLet(db: DB, who: string, id: number, to: Let | null, ops?: Op[]) {
@@ -197,7 +197,7 @@ function splits(db: DB, who: string, kind: Kind, only: Style[] = [...STYLES]) {
   const pool = [...new Set(s.flatMap(x => x.pool))]
   return { pool, backlog: [...new Set(s.flatMap(x => x.backlog))].filter(id => !pool.includes(id)) }
 }
-// "I really want to watch this" (owner, 2026-12-24): until it has been picked for or against once, the newest first.
+// "I really want to watch this": until it has been picked for or against once, the newest first.
 function wantedOf(db: DB, who: string): number[] {
   const known = new Set(factsOf(db, who).flat())
   return ids(all(db, 'SELECT w.title AS id FROM wants w JOIN stars s ON s.person = w.person AND s.title = w.title WHERE w.person = ? ORDER BY w.at DESC, w.title', who)).filter(id => !known.has(id))
@@ -207,7 +207,7 @@ function finishedOf(db: DB, who: string): number[] {
   const known = new Set(factsOf(db, who).flat())
   return ids(all(db, 'SELECT f.title AS id FROM finished f JOIN stars s ON s.person = f.person AND s.title = f.title WHERE f.person = ? ORDER BY f.at, f.title', who)).filter(id => !known.has(id))
 }
-// The worker calls this, once, when the last episode is out (owner, 2026-12-24).
+// The worker calls this, once, when the last episode is out.
 export function finishedAiring(db: DB, id: number, now = Date.now()) {
   if (stopped(db, id)) return   // with more to come: first whether to start now (questions)
   for (const { person: who } of all(db, 'SELECT person FROM stars WHERE title = ?', id)) askPlace(db, who, id, now)
@@ -219,7 +219,7 @@ function askPlace(db: DB, who: string, id: number, now: number, ops?: Op[]) {
   if (ops) run(db, 'INSERT OR REPLACE INTO told VALUES (?, ?, ?)', who, `finished ${id} ${now}`, now)   // they are doing it now, that needs no notification
   bring(db, who, t.kind, partOf(t), [id], 'in', ops)
 }
-// A new season is out: whoever had seen everything is asked whether they carry on (owner, 2026-12-25), for anime once it has finished
+// A new season is out: whoever had seen everything is asked whether they carry on, for anime once it has finished
 // airing; until they answer nothing changes for them. "Done with it" was about what there was, so they are asked too; a rating
 // of 4 or less was about the series. Called by the worker, with the person when it is their new episodes on disk that gave it away.
 export function newSeason(db: DB, id: number, them?: { who: string, had: number }[], now = Date.now()) {
@@ -245,7 +245,7 @@ export function setReturn(db: DB, who: string, id: number, to: { at: number, don
   else run(db, 'DELETE FROM returns WHERE person = ? AND title = ?', who, id)
   ops?.push({ t: 'back', title: id, was: was && { ...was } })
 }
-// ---- An anime that has stopped, with a date for more (owner, 2026-12-25): half a season, or a season before the next. Somebody has to say
+// ---- An anime that has stopped, with a date for more: half a season, or a season before the next. Somebody has to say
 // "Watch now" before it comes up in a vote. Whoever waits for the rest just doesn't put it forward: one "now" in a group is enough.
 const STOPPED = "(t.kind = 'series' AND t.style = 'anime' AND t.airing = 0 AND t.air_next IS NOT NULL)"
 const stopped = (db: DB, id: number) => !!one(db, `SELECT 1 FROM titles t WHERE t.id = ? AND ${STOPPED}`, id)
@@ -334,14 +334,14 @@ function weights(db: DB, who: string, kind: Kind, only: Style[]) {
   for (const id of backlog) out.set(id, tried.has(id) ? 0.05 : 0.25)
   return out
 }
-// What somebody has seen is their recommendation by itself (owner, 2026-12-24): high, unless they rated it low, and not while they said "Not now" or are done with it.
+// What somebody has seen is their recommendation by itself: high, unless they rated it low, and not while they said "Not now" or are done with it.
 function recommends(db: DB, who: string, kind: Kind, only: Style[]): Map<number, number> {
   return new Map(all(db, `SELECT t.id, t.style, d.choice, r.score FROM seen s JOIN titles t ON t.id = s.title
     LEFT JOIN deck d ON d.person = s.person AND d.title = t.id LEFT JOIN ratings r ON r.person = s.person AND r.title = t.id
     WHERE s.person = ? AND t.kind = ? AND ${SEEN} AND NOT EXISTS (SELECT 1 FROM rests z WHERE z.person = s.person AND z.title = t.id AND z.until > ?)`, who, kind, Date.now()).filter(t => fits(t.style, only) && t.choice !== 'hate' && t.choice !== 'done' && (t.choice === 'rewatch' || t.score === null || t.score > LOW))   // a hate watch is no recommendation
     .map(t => [t.id as number, t.choice === 'rewatch' ? 1 : t.score === null ? 0.75 : t.score / 10]))
 }
-// Nobody keeps a title from the others (owner, 2026-12-27): "Not now", "Not for this group" and "Done with it" say what somebody doesn't put forward themselves.
+// Nobody keeps a title from the others: "Not now", "Not for this group" and "Done with it" say what somebody doesn't put forward themselves.
 // The others still can, and whoever doesn't fancy it ranks it last.
 // Your own "Not now", said here or for everywhere, and "Done with it" (no until): others can still want it, so it may well be in the vote. Only you see it, to change your mind (owner,
 // 2026-12-25). What you have seen only while it could be your recommendation here. Not what you put forward yourself all the same.
@@ -352,10 +352,10 @@ const resting = (db: DB, list: string, who: string) => all<{ id: number, until: 
   WHERE NOT EXISTS (SELECT 1 FROM proposals x WHERE x.person = :p AND x.list = :l AND x.title = t.id) AND ((f.person IS NOT NULL AND (s.person IS NULL OR NOT ${SEEN})) OR (s.person IS NOT NULL AND ${SEEN} AND COALESCE(g.score, 10) > ${LOW}
     AND EXISTS (SELECT 1 FROM members m WHERE m.list = :l AND NOT EXISTS (SELECT 1 FROM seen s WHERE s.person = m.person AND s.title = t.id AND ${SEEN}))))
   ORDER BY t.name, r.here`, { p: who, l: list, now: Date.now() }).filter((t: any) => fits(t.style, takesOf(db, list, t.kind)))
-// "Not for this group" (owner, 2026-12-24): somebody doesn't put this forward there, now or later. It says nothing about the
+// "Not for this group": somebody doesn't put this forward there, now or later. It says nothing about the
 // title itself: their ranking and their other groups stay as they are, and anybody else can still put it forward.
 const notHere = (db: DB, list: string, who: string) => new Set(all(db, 'SELECT title FROM not_here WHERE person = ? AND list = ?', who, list).map(r => r.title as number))
-// "Not now" on Vote (owner, 2026-12-27): the same for a while, in that group only. Somebody fancies other things with other people.
+// "Not now" on Vote: the same for a while, in that group only. Somebody fancies other things with other people.
 const notNowHere = (db: DB, list: string, who: string) => all(db, 'SELECT title FROM not_now WHERE person = ? AND list = ? AND until > ?', who, list, Date.now()).map(r => r.title as number)
 function here(db: DB, list: string, who: string, m: Map<number, number>) { const no = new Set([...notHere(db, list, who), ...notNowHere(db, list, who)]); return no.size ? new Map([...m].filter(([id]) => !no.has(id))) : m }
 function setNotHere(db: DB, who: string, list: string, id: number, on: boolean, ops: Op[]) {
@@ -533,7 +533,7 @@ function deckOf(db: DB, who: string, deck: Deck, kind: Kind, part: Part | null =
     LEFT JOIN stars f ON f.person = :p AND f.title = t.id`
   const awake = `NOT EXISTS (SELECT 1 FROM rests r WHERE r.person = :p AND r.title = t.id AND r.until > ${Date.now()})`
   const mate = (person: string) => `${person} <> :p AND ${person} IN (SELECT b.person FROM members a JOIN members b ON a.list = b.list WHERE a.person = :p)`
-  // Favourites of the people in your groups; and what one of them has seen, their recommendation, by the rule of recommends() (owner, 2026-12-25).
+  // Favourites of the people in your groups; and what one of them has seen, their recommendation, by the rule of recommends().
   const mates = `(SELECT COUNT(DISTINCT o.person) FROM stars o LEFT JOIN seen s ON s.person = o.person AND s.title = o.title
     WHERE o.title = t.id AND (s.person IS NULL OR NOT ${SEEN}) AND ${mate('o.person')})`
   const advised = `EXISTS (SELECT 1 FROM seen s LEFT JOIN deck c ON c.person = s.person AND c.title = s.title LEFT JOIN ratings r ON r.person = s.person AND r.title = s.title
@@ -560,7 +560,7 @@ export function swipe(db: DB, who: string, id: number, deck: Deck, way: Way, sco
   tx(db, () => {
     const t = title(db, id)
     const ops: Op[] = []
-    if (way === 'down') return setPass(db, who, id, Date.now(), ops), saveUndo(db, who, t.name, ops)   // skip (owner, 2026-12-24): nothing decided
+    if (way === 'down') return setPass(db, who, id, Date.now(), ops), saveUndo(db, who, t.name, ops)   // skip: nothing decided
     setPass(db, who, id, null)   // undone, it is back in its own place
     if (way === 'hate') {
       if (deck === 'watched') throw new Refused('You have seen that one.', 409)
@@ -578,7 +578,7 @@ export function swipe(db: DB, who: string, id: number, deck: Deck, way: Way, sco
     saveUndo(db, who, t.name, ops)
   })
 }
-// "Hate watch" (owner, 2026-12-25): so bad you want to see it. Not a favourite: not ranked, no star in Seerr, a vote of its own.
+// "Hate watch": so bad you want to see it. Not a favourite: not ranked, no star in Seerr, a vote of its own.
 function setHate(db: DB, who: string, id: number, ops: Op[]) {
   run(db, 'DELETE FROM proposals WHERE person = ? AND title = ?', who, id)
   setStar(db, who, id, false, ops); endRest(db, who, id, ops); setDeck(db, who, id, 'hate', ops)
@@ -601,7 +601,7 @@ export function startAgain(db: DB, who: string, deck: Deck, kind: Kind, part: Pa
 }
 
 // ---------------------------------------------------------------- anime seasons
-// A season as a deck (owner, 2026-12-24): new shows first, then returning ones, the most popular first; what joined the list later is on
+// A season as a deck: new shows first, then returning ones, the most popular first; what joined the list later is on
 // top. A yes is a favourite like any other. A no is only this person's, and stays a no when the next season of the same show comes round.
 // What they have watched isn't in it: that comes back by itself (newSeason).
 const OPEN = `d.choice IS NULL AND f.person IS NULL AND (s.person IS NULL OR NOT ${SEEN})
@@ -625,7 +625,7 @@ export function swipeSeason(db: DB, who: string, id: number, year: number, seaso
 // What joined a season after this person had begun on it, not answered yet: a dot in Swipe, and a notification.
 export const lateOnes = (db: DB, who: string) => db.prepare(`SELECT t.id, t.name, x.year, x.season, x.late ${FROM_SEASON} WHERE x.late > w.at AND ${OPEN} ORDER BY x.year, x.season, x.place`)
   .all({ p: who }) as { id: number, name: string, year: number, season: Season, late: number }[]
-// The seasons to choose from, the newest year first. An empty one isn't offered (owner, 2026-12-24): one still to come only once something
+// The seasons to choose from, the newest year first. An empty one isn't offered: one still to come only once something
 // is known about it, an older one until it turns out to have nothing.
 export const FIRST_YEAR = 1990
 export const seasonNow = (now = new Date()): { year: number, season: Season } => ({ year: now.getFullYear(), season: SEASONS[Math.floor(now.getMonth() / 3)]! })
@@ -640,7 +640,7 @@ export function seasonAgain(db: DB, who: string, year: number, season: Season) {
 }
 
 // ---------------------------------------------------------------- asking for a title
-// "Get it now": a request in Seerr by this person, for a series its first season (owner, 2026-12-24). Seerr decides who may; the button is
+// "Get it now": a request in Seerr by this person, for a series its first season. Seerr decides who may; the button is
 // only shown to them. It is a favourite from then on too.
 export const mayRequest = (db: DB, who: string): boolean => (JSON.parse(one(db, "SELECT value FROM meta WHERE key = 'requesters'")?.value ?? '[]') as string[]).includes(who)
 const ASKED_DAYS = 30
@@ -680,10 +680,10 @@ export function act(db: DB, who: string, id: number, what: typeof ACTS[number], 
     const ops: Op[] = []
     const choice = choiceOf(db, who, id)
     let hasSeen = seenBy(db, id).includes(who)
-    if (hasSeen && (what === 'star' || what === 'hate')) { notSeen(db, who, id, ops); hasSeen = false }   // a favourite, a hate watch or watched: one of them (owner, 2026-12-27)
+    if (hasSeen && (what === 'star' || what === 'hate')) { notSeen(db, who, id, ops); hasSeen = false }   // a favourite, a hate watch or watched: one of them
     const favourite = () => { setStar(db, who, id, true, ops); if (!hasSeen) setDeck(db, who, id, 'keep', ops) }
     const back = returnOf(db, who, id); if (what === 'done' && back) setReturn(db, who, id, { at: back.at, done: 1 }, ops)   // no to the new season too
-    if (['unstar', 'rest'].includes(what)) run(db, 'DELETE FROM proposals WHERE person = ? AND title = ?', who, id)   // no longer what you put forward. Done with it: what you did put forward is still your choice (owner, 2026-12-27)
+    if (['unstar', 'rest'].includes(what)) run(db, 'DELETE FROM proposals WHERE person = ? AND title = ?', who, id)   // no longer what you put forward. Done with it: what you did put forward is still your choice
     if (['star', 'want', 'rank', 'rewatch', 'done', 'unseen'].includes(what)) endRest(db, who, id, ops); else if (what === 'wake') setRest(db, who, id, null, ops)
     if (what === 'star') favourite()
     else if (what === 'unstar') { setStar(db, who, id, false, ops); if (!hasSeen) setDeck(db, who, id, 'leave', ops) }
@@ -719,7 +719,7 @@ export function act(db: DB, who: string, id: number, what: typeof ACTS[number], 
     return (one(db, 'SELECT until FROM rests WHERE person = ? AND title = ? AND until > ?', who, id, Date.now())?.until ?? null) as number | null
   })
 }
-// "Wrong type?" (owner, 2026-12-24): what Seerr's language and keywords say isn't always right. The worker only fills in a type that is
+// "Wrong type?": what Seerr's language and keywords say isn't always right. The worker only fills in a type that is
 // still empty, so what somebody chose here stays. It counts for everybody: the groups vote by type.
 export function setType(db: DB, who: string, id: number, part: unknown) {
   tx(db, () => {
@@ -917,7 +917,7 @@ export const canRedo = (db: DB, who: string) => !!one(db, 'SELECT 1 FROM redo WH
 
 // ---------------------------------------------------------------- a group's order
 // With a part: the order of those alone. withLeftOut: also what can't be watched yet.
-// An anime that is still airing waits for its last episode (owner, 2026-12-24): a favourite like any other, only not in a vote yet.
+// An anime that is still airing waits for its last episode: a favourite like any other, only not in a vote yet.
 export function groupOrder(db: DB, list: string, kind: Kind, part?: Part, withLeftOut = false): number[] {
   const m = membersOf(db, list)
   const total = new Map<number, number>()
@@ -983,7 +983,7 @@ export function voteFilm(db: DB, list: string, who: string, id: number, yes: boo
   })
 }
 // Someone says no to a title when it is time to watch it. If it is a favourite of theirs, the third no drops it below their
-// top 5 and puts it up for review: do they still want to watch it? (owner, 2026-12-24). Only in their own ranking.
+// top 5 and puts it up for review: do they still want to watch it?. Only in their own ranking.
 function turnDown(db: DB, who: string, id: number): Op[] {
   if (!starred(db, who, id) || seenBy(db, id).includes(who)) return []   // seen: a recommendation, dismissed without penalty
   const was = (one(db, 'SELECT count FROM noes WHERE person = ? AND title = ?', who, id)?.count ?? null) as number | null
@@ -1053,9 +1053,9 @@ function record(db: DB, list: string, id: number, what: string, detail: object) 
 }
 
 // ---------------------------------------------------------------- hate watches: a vote of their own
-// Films and series together (owner, 2026-12-25): what somebody here marked and hasn't watched yet. A mark is a yes, the others can join in or
+// Films and series together: what somebody here marked and hasn't watched yet. A mark is a yes, the others can join in or
 // say no; most yeses first, then the worst rated. A no costs nobody's ranking anything. `later`: marked, but still airing;
-// the page says so, or it looks as if nobody marked anything (owner, 2026-12-25: all three were still airing).
+// the page says so, or it looks as if nobody marked anything (all three were still airing).
 interface Hated { id: number, yes: string[], no: string[], later: boolean }
 function hated(db: DB, list: string): Hated[] {
   const m = membersOf(db, list); const by = new Map<number, Map<string, boolean>>()
@@ -1068,7 +1068,7 @@ function hated(db: DB, list: string): Hated[] {
     .map(({ id, t, yes, no }) => ({ id, yes, no, later: t.airing === 1 }))
 }
 export const hateWatches = (db: DB, list: string) => hated(db, list).filter(h => !h.later)
-// Suggestions on that page (owner, 2026-12-25): what is here and nobody in the group has begun on, wants or has marked, the worst rated first,
+// Suggestions on that page: what is here and nobody in the group has begun on, wants or has marked, the worst rated first,
 // one at a time. Swiped away by somebody counts for nothing here: that is where the bad ones are. From BAD on it isn't bad any more (Claude's proposal).
 const BAD = 7
 function hateNext(db: DB, list: string, who: string, kind: Kind) {
@@ -1113,7 +1113,7 @@ export function setCurrent(db: DB, list: string, who: string, id: number) {
     record(db, list, id, 'current', { by: who, before })
   })
 }
-// Two groups never watch the same series at the same time (owner, 2026-12-25): the TV keeps one place in it. Somebody's own list is free.
+// Two groups never watch the same series at the same time: the TV keeps one place in it. Somebody's own list is free.
 const elsewhere = (db: DB, list: string) => membersOf(db, list).length === 1 ? new Map<number, string>()
   : new Map(all(db, 'SELECT title, list FROM queue WHERE slot = 0 AND list <> ? AND (SELECT COUNT(*) FROM members m WHERE m.list = queue.list) > 1', list).map(r => [r.title as number, r.list as string]))
 const canChoose = (db: DB, list: string, style: Style) => { const q = new Set([...queueOf(db, list, style).values(), ...elsewhere(db, list).keys()]); return groupOrder(db, list, 'series', style).filter(id => !q.has(id)) }
@@ -1152,7 +1152,7 @@ const isNew = (db: DB, who: string, style: Style) => !one(db, "SELECT 1 FROM sta
 export function roundOf(db: DB, list: string, style: Style) {
   return tx(db, () => {
     if (membersOf(db, list).length === 1) return null   // alone there is nothing to vote on: they just start one
-    const q = queueOf(db, list, style); const place = [0, 1, 2].find(s => !q.has(s))   // nothing on yet: the first one is voted for too (owner, 2026-12-24)
+    const q = queueOf(db, list, style); const place = [0, 1, 2].find(s => !q.has(s))   // nothing on yet: the first one is voted for too
     if (place === undefined) return null
     const can = canChoose(db, list, style); if (!can.length) return null
     run(db, 'INSERT OR IGNORE INTO rounds VALUES (?, ?, ?, NULL)', list, style, Date.now())
@@ -1167,7 +1167,7 @@ export function roundOf(db: DB, list: string, style: Style) {
     for (const v of rows) { const b = ballots.get(v.person) ?? { order: [], no: [] }; (v.place === null ? b.no : b.order).push(v.title); ballots.set(v.person, b) }
     const entered = new Set(all(db, 'SELECT person FROM entered WHERE list = ? AND style = ?', list, style).map(r => r.person as string))
     // Nobody waits for somebody whose favourites can't be put forward now, but for somebody with no favourites of this type yet they do: they are new,
-    // and the final began without them (owner, 2026-12-27). `empty`: those. In the final everybody has a vote.
+    // and the final began without them. `empty`: those. In the final everybody has a vote.
     const open = final === null ? members.filter(p => !entered.has(p)) : []; const has = open.filter(p => put.some(x => x.person === p) || candidates(db, list, p, style).length > 0)   // slow: once each
     const empty = open.filter(p => !has.includes(p) && isNew(db, p, style))
     const waiting = final === null ? open.filter(p => has.includes(p) || empty.includes(p)) : members.filter(p => !ballots.has(p))
@@ -1191,7 +1191,7 @@ export function propose(db: DB, list: string, who: string, style: Style, titles:
     if (done && now && !now.waiting.length && now.put.length) begin(db, list, who, style)
   })
 }
-// "Put forward" in a title's window (owner, 2026-12-25): straight into your own five for that group and type, past the favourites and the
+// "Put forward" in a title's window: straight into your own five for that group and type, past the favourites and the
 // ranking. It says nothing about either. While a final is on, or the queue is full, it is there for the next round.
 export function forwards(db: DB, who: string, id: number) {
   const t = title(db, id); if (t.kind !== 'series' || !t.style) return []
@@ -1252,7 +1252,7 @@ export function vote(db: DB, list: string, who: string, style: Style, { order, n
     for (const id of no) run(db, 'INSERT INTO ballots VALUES (?, ?, ?, ?, NULL, ?)', list, style, who, id, Date.now())
   })
 }
-// Locks one title of the final in, for the place this round is about and no other (owner, 2026-12-24). The next place gets a round of its own.
+// Locks one title of the final in, for the place this round is about and no other. The next place gets a round of its own.
 export function confirm(db: DB, list: string, who: string, id: number) {
   tx(db, () => {
     mustDecide(db, list, who)
@@ -1280,7 +1280,7 @@ export function endCurrent(db: DB, list: string, who: string, style: Style, how:
 }
 
 // ---------------------------------------------------------------- taking a group's decisions back
-// Every decision keeps how its queue stood before it, so they can be undone one by one, last first (owner, 2026-12-24).
+// Every decision keeps how its queue stood before it, so they can be undone one by one, last first.
 const QUEUE_TABLES = ['queue', 'rounds', 'proposals', 'entered', 'finalists', 'ballots', 'wins'] as const
 interface Standing { rows: Partial<Record<typeof QUEUE_TABLES[number], Record<string, string | number | null>[]>>, skip: number | null }
 function standing(db: DB, list: string, style: Style, id: number): Standing {
@@ -1425,7 +1425,7 @@ export function view(db: DB, list: string, who: string) {
       const next = r && r.final === null ? candidates(db, list, who, style).filter(id => !mine.includes(id)) : []
       return {
         style, undo: undoable(db, list, who, 'series', style), redo: redoable(db, list, who, 'series', style),
-        // Alone: your best five, to start one of (owner, 2026-12-24).
+        // Alone: your best five, to start one of.
         top: membersOf(db, list).length === 1 ? candidates(db, list, who, style).slice(0, TOP).map(id => card(db, id, who, list)) : [],
         queue: [0, 1, 2].map(s => q.has(s) ? card(db, q.get(s)!, who, list) : null),
         seenTo: q.has(0) ? seenTo(db, list, q.get(0)!) : null,

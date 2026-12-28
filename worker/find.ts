@@ -165,7 +165,7 @@ export async function answer(db: DB, dir: string, sr: Seerr, al: AniList, log: (
   }))
 }
 // This season and everything after it, once a day: new shows are announced and linked all the time. And two before it, for which shows are
-// over (owner, 2026-12-27): one of 26 episodes that began in July ends around New Year.
+// over: one of 26 episodes that began in July ends around New Year.
 const BACK = 2
 export function dueSeasons(db: DB, now = new Date()): { year: number, season: Season, past: boolean }[] {
   const y = now.getFullYear(); const q = y * 4 + Math.floor(now.getMonth() / 3); const h = now.getHours()

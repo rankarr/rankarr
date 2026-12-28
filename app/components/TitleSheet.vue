@@ -30,7 +30,7 @@ async function act(what: string, done: string, extra: object = {}, back?: () => 
   try { await api('title', { title: props.t.id, do: what, ...extra }); if (done) say(done, back); titleChanged(); refreshMe().catch(() => {}); return true }
   catch (e) { say((e as Error).message); return false } finally { busy.value = false }
 }
-// The owner of the house picks what goes, here or on the Clean up page, whenever they like (owner, 2026-12-26).
+// The owner of the house picks what goes, here or on the Clean up page, whenever they like.
 async function remove(on: boolean) {
   busy.value = true
   try { await api('clean', { title: props.t.id, on }); say(on ? `${props.t.name} goes in three days` : `${props.t.name} stays for now`, on ? () => { remove(false) } : undefined); titleChanged() }
@@ -38,7 +38,7 @@ async function remove(on: boolean) {
 }
 const undo = () => turnBack('undo', titleChanged)
 // Watched: a film in one tap, a series asks how much, all of it unless you change it. A favourite, a hate watch or watched: one of
-// them, except that a series you have seen part of can be a favourite as well (owner, 2026-12-27).
+// them, except that a series you have seen part of can be a favourite as well.
 const picking = ref(false)
 function watched() {
   if (props.t.kind === 'series') picking.value = !picking.value
@@ -141,7 +141,7 @@ onUnmounted(() => { removeEventListener('keydown', key); document.body.style.ove
 .head { display: grid; grid-template-columns: 110px 1fr auto; gap: 1rem; align-items: start; } .head .stack { gap: .35rem; }
 h1 { font-size: 1.3rem; line-height: 1.2; }
 .gold { color: var(--gold); } .seen-to { color: var(--yes); }
-/* Every button in a row has the same size (owner, 2026-12-27), and its words stay on one line: two that don't fit beside each other go below each other. */
+/* Every button in a row has the same size, and its words stay on one line: two that don't fit beside each other go below each other. */
 .wide, .pair button { display: flex; align-items: center; gap: .55rem; border-radius: 14px; } .wide { justify-content: center; } .pair { display: flex; flex-wrap: wrap; gap: .5rem; } .pair button { flex: 1 1 0; min-width: max-content; white-space: nowrap; gap: .4rem; padding: .3rem .5rem .3rem .6rem; font-size: .9rem; } @media (min-width: 420px) { .pair button { gap: .55rem; padding-inline: .8rem; font-size: 1rem; } }
 .one { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 3px; padding: 3px; border: 1px solid var(--line); border-radius: 14px; background: var(--ink); } .one button { border: 0; background: none; border-radius: 11px; color: var(--muted); display: grid; justify-items: center; align-content: center; gap: .15rem; padding: .3rem .2rem; min-height: 50px; font-size: .84rem; line-height: 1.15; }
 .one [aria-pressed="true"] { background: var(--yes); color: #06281a; } .one .no[aria-pressed="true"] { background: var(--no); color: #350c05; } .one [aria-pressed="mixed"] { color: var(--yes); box-shadow: inset 0 0 0 1px var(--yes); }

@@ -1,4 +1,4 @@
-// Who gets a notification, and when (README "Notifications"). Each thing is said once, in the daytime, and never repeated.
+// Who gets a notification, and when (docs/how-it-works.md "Notifications"). Each thing is said once, in the daytime, and never repeated.
 import { all, mains, one, run, tx, PARTS, type DB, type Style } from '../lib/db.ts'
 import { cameUp, isSequel, justFinished, lateOnes, membersOf, questions, rankings, reviewsOf, roundOf, takesOf } from '../lib/lists.ts'
 import { APP } from '../lib/name.ts'
@@ -11,7 +11,8 @@ export const SETTLE = 10 * MINUTE          // a vote that has just opened may st
 const WEEK = 6.5 * 24 * 60 * MINUTE        // so that "once a week" stays on the same evening
 const WORDS: Record<Style, string> = { anime: 'anime', asian: 'Asian', western: 'English' }
 const and = (n: string[]) => n.length < 2 ? n.join('') : `${n.slice(0, -1).join(', ')} and ${n.at(-1)}`
-const hour = (now: number) => Number(new Intl.DateTimeFormat('en-GB', { hour: 'numeric', hourCycle: 'h23', timeZone: 'Europe/London' }).format(now))
+// in the time zone of TZ
+const hour = (now: number) => Number(new Intl.DateTimeFormat('en-GB', { hour: 'numeric', hourCycle: 'h23' }).format(now))
 
 export type Send = (phone: Phone, m: Message) => Promise<string | null>
 export async function notify(db: DB, send: Send, log: (m: string) => void, now = Date.now()) {
@@ -84,7 +85,7 @@ function finishedMessage(db: DB, who: string, now: number): Message | null {
   return { title: `${names} ${t.length > 1 ? 'have' : 'has'} finished airing`,
     body: `Where ${t.length > 1 ? 'do they' : 'does it'} belong in your ranking? From now on ${t.length > 1 ? 'they' : 'it'} can come up in the votes.`, url, tag: 'finished' }
 }
-// Carry on with a new season? Watch what is out, or wait for the rest? (owner, 2026-12-25) Once for each season or break. Not for a favourite
+// Carry on with a new season? Watch what is out, or wait for the rest? Once for each season or break. Not for a favourite
 // somebody only made one during the break: they know, and the dot on Swipe says it.
 const DAYS = 24 * 60 * MINUTE
 function askMessage(db: DB, who: string, now: number): Message | null {
@@ -98,7 +99,7 @@ function askMessage(db: DB, who: string, now: number): Message | null {
   if (q.back !== null) return { title: `${name(q.id)}: ${q.half ? 'half a new season' : 'a new season'} ${q.anime ? 'has finished airing' : 'is out'}`, body: `You have watched the rest.${rest} Carry on with it?`, ...m }
   return { title: `${name(q.id)}: ${q.half ? 'the first half has finished' : 'finished for now'}`, body: `${rest.trim()} Watch it now, or wait for the rest?`, ...m }
 }
-// The disks are filling up: the owner of the house picks what goes (owner, 2026-12-26). Once a week for as long as it lasts.
+// The disks are filling up: the owner of the house picks what goes. Once a week for as long as it lasts.
 function spaceMessage(db: DB, who: string, now: number): Message | null {
   const s = cleans(db, who) ? space(db, now) : null
   if (!s?.low || now - (told(db, who, 'space') ?? 0) < WEEK) return null
@@ -115,7 +116,7 @@ function tvMessage(db: DB, who: string, now: number): Message | null {
   mark(db, who, c.what, now)
   return { title: `${c.called} was played on the TV`, body: `Not from ${APP}, so nobody has it as watched yet. Who was it?`, url: '/', tag: 'tv' }
 }
-// New in a season they have already swiped in (owner, 2026-12-24). A coming season grows by a few every day, so at most every three days.
+// New in a season they have already swiped in. A coming season grows by a few every day, so at most every three days.
 export const SEASON_WAIT = 3 * 24 * 60 * MINUTE
 function seasonMessage(db: DB, who: string, now: number): Message | null {
   const news = lateOnes(db, who).map(x => ({ ...x, what: `late ${x.id} ${x.year} ${x.season}` })).filter(x => !told(db, who, x.what))

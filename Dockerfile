@@ -18,6 +18,8 @@ COPY --from=build /app/.output ./.output
 COPY lib ./lib
 COPY worker ./worker
 COPY package.json ./
-USER 99:100
+RUN mkdir /data && chown 1000:1000 /data
+VOLUME /data
+USER 1000:1000
 EXPOSE 8080
 CMD ["node", ".output/server/index.mjs"]

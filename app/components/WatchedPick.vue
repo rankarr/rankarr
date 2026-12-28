@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// "How much of it have you watched?" for a series (owner, 2026-12-27): all of it unless you change it. In a title's window, and over the search results.
+// "How much of it have you watched?" for a series: all of it unless you change it. In a title's window, and over the search results.
 const props = defineProps<{ t: Title }>()
 const emit = defineEmits<{ done: [], cancel: [] }>()
 const busy = ref(false); const far = ref<{ seasons: [number, number][], at: { season: number, episode: number } | null, said: boolean } | null>(null); const box = ref<HTMLElement>()

@@ -1,4 +1,4 @@
-// "Seen part of it": how far somebody has seen a series, wherever that was (README).
+// "Seen part of it": how far somebody has seen a series, wherever that was (docs/how-it-works.md "Decisions").
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtempSync } from 'node:fs'

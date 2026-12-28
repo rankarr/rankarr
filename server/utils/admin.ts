@@ -5,7 +5,7 @@ import type { H3Event } from 'h3'
 import { Refused } from '../../lib/lists.ts'
 import { route } from './ctx'
 
-const NAME = process.env.MEDIA_ADMIN_USERNAME ?? ''; const PASSWORD = process.env.MEDIA_ADMIN_PASSWORD ?? ''
+const NAME = process.env.ADMIN_USERNAME ?? ''; const PASSWORD = process.env.ADMIN_PASSWORD ?? ''
 export const ADMIN = process.env.ADMIN === '1'
 const COOKIE = 'rankarr-admin'; const HOURS = 12
 const sessions = new Map<string, number>()   // in memory: a restart signs everybody out

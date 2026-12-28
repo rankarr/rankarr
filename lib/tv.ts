@@ -1,4 +1,4 @@
-// The lounge TV: who may play what there, whose evening it is, and who gets it marked as watched (README "Who is watching").
+// The lounge TV: who may play what there, whose evening it is, and who gets it marked as watched (docs/how-it-works.md "Who is watching").
 // Only the database; the worker does what is decided here (worker/tv.ts).
 import { all, one, run, tx, type DB } from './db.ts'
 import { decides, membersOf, person, Refused } from './lists.ts'
@@ -39,7 +39,7 @@ export function isReady(db: DB, list: string, title: number) { const r = tvRun(d
 
 // ---------------------------------------------------------------- Play on TV
 // Anybody on the list may press it, for the series it is on or for tonight's choice. Checked by the web app and once more by the worker.
-// From Browse (owner, 2026-12-25): anything that is downloaded, only for themselves, by whoever has that on the admin page.
+// From Browse: anything that is downloaded, only for themselves, by whoever has that on the admin page.
 export function mayPlay(db: DB, list: string, who: string, title: number, browse = false) {
   if (browse && (list !== who || membersOf(db, who).join() !== who)) throw new Refused('From Browse you play for yourself, and that needs "Watches alone too" on the admin page.', 403)
   if (!membersOf(db, list).includes(who)) throw new Refused('You are not in this group.', 403)
@@ -68,12 +68,12 @@ export function introOf(p: Play, now = Date.now()) {
   const c = JSON.parse(p.clock) as Clock; const pos = place(c, now); const left = c.to - LEAST - pos
   return left > 0 && c.from - pos < SOON ? { in: Math.max(0, c.from - pos), left, still: c.still } : null
 }
-// Skip intro (owner, 2026-12-25): only whoever decides for the group; from Browse that is whoever plays it, their list being their own.
+// Skip intro: only whoever decides for the group; from Browse that is whoever plays it, their list being their own.
 export function maySkip(db: DB, list: string, who: string, id: number) {
   const p = mayPause(db, list, who, id); if (!decides(db, list, who)) throw new Refused('Only the group\'s owner skips the intro.', 403)
   return p
 }
-// Pause and Resume: everybody in the group whose evening it is (owner, 2026-12-25), also who isn't there.
+// Pause and Resume: everybody in the group whose evening it is, also who isn't there.
 export function mayPause(db: DB, list: string, who: string, id: number) {
   if (!membersOf(db, list).includes(who)) throw new Refused('You are not in this group.', 403)
   const p = playing(db)
@@ -85,7 +85,7 @@ export function awayTonight(db: DB, list: string, now = Date.now()) {
   return p ? names(p.away) : []
 }
 
-// ---------------------------------------------------------------- which sound (owner, 2026-12-25)
+// ---------------------------------------------------------------- which sound
 // The TV's user has "Original language" and English subtitles set in Jellyfin. That still takes a commentary that comes first (7 films in the
 // house), or stereo beside surround: here it is the language it was made in, no commentary, the most channels. null: Jellyfin's own choice is right.
 const EXTRA = /comment|descri|\bAD\b|isolated|impaired|karaoke|\bmusic only\b/i
@@ -100,7 +100,7 @@ export function sound(tracks: Track[], made: string | null, chosen: number | nul
   return best && best.index !== cur.index ? best.index : null
 }
 
-// Subtitles (owner, 2026-12-25: "just signs and songs, not the full subs"): not spoken in English, then the whole of it in English. Jellyfin takes the
+// Subtitles ("just signs and songs, not the full subs"): not spoken in English, then the whole of it in English. Jellyfin takes the
 // track the file calls its default, which in a release with a dub is the one for the dub: signs and songs only. null: leave it as it is.
 // fresh: started here from the beginning; else no subtitles, or another language, is somebody's own choice.
 export interface Words { index: number, language: string, title: string, forced: boolean }
@@ -129,7 +129,7 @@ export function settle(db: DB, id: number) {
       if (h.state === 'waiting') run(db, "UPDATE tasks SET state = 'dropped' WHERE id = ?", h.id)
       else run(db, "INSERT INTO tasks (kind, person, title, ref, at) VALUES ('unwatched', ?, ?, ?, ?)", h.person, p.title, h.id, Date.now())
     }
-    // Watched, so no longer tonight's film (found by the owner, 2026-12-25). Chosen again since: that one stays. A series is on for longer than one episode.
+    // Watched, so no longer tonight's film. Chosen again since: that one stays. A series is on for longer than one episode.
     if (p.state === 'done' && !p.asked && p.list) run(db, "DELETE FROM tonight WHERE list = ? AND title = ? AND at <= ? AND title IN (SELECT id FROM titles WHERE kind = 'film')", p.list, p.title, p.at)
   })
 }

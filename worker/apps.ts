@@ -104,7 +104,7 @@ export function seerr(base: string, key: string) {
       for (const app of ['radarr', 'sonarr']) for (const s of list(await get(`/service/${app}`))) for (const f of list((await get(`/service/${app}/${num(s.id)}`))?.rootFolders)) rooms.push(num(f.freeSpace))
       return rooms.length && !rooms.includes(null) ? Math.min(...rooms as number[]) : null
     },
-    // A request by that person, with their own rights, or without one by the key's own user, seerr-admin. true: it is new, false: it
+    // A request by that person, with their own rights, or without one by the key's own user. true: it is new, false: it
     // had been asked for or is here already. No tags: Seerr would then leave out its own for anime.
     async request(user: number | null, kind: string, tmdb: number, seasons: number[]) {
       try {
@@ -147,7 +147,7 @@ export function airingOf(d: Json, now = Date.now()): Airs {
   if (next !== null) return { airing: next - last <= GAP * DAY, next: when, ...out }
   return { airing: !['Ended', 'Canceled'].includes(d.status) && now - last < QUIET * DAY, next: null, ...out }
 }
-// AniList says outright whether a season is over (owner, 2026-12-27: the ten days above were too long), so it goes first; without its word
+// AniList says outright whether a season is over (the ten days above were too long), so it goes first; without its word
 // it stays as Seerr had it. Seerr wins when it has a later episode dated. Its date for today's last episode is no "more to come".
 // An earlier part that ended says nothing about what airs now: what has been on since then can only be a little later (the two differ
 // by up to a week, one counts the first showing), so LAG.

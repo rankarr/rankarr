@@ -1,4 +1,4 @@
-// The lounge TV: Play on TV, following what plays, who gets it marked (README "Who is watching").
+// The lounge TV: Play on TV, following what plays, who gets it marked (docs/how-it-works.md "Who is watching").
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtempSync } from 'node:fs'

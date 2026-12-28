@@ -4,7 +4,7 @@
   --edges: calc(env(safe-area-inset-top) + env(safe-area-inset-bottom));   /* the clock and the home bar of an iPhone, when installed: 100dvh has them in it */
   color-scheme: dark; font: 16px/1.45 ui-rounded, "SF Pro Rounded", system-ui, "Segoe UI", Roboto, sans-serif;
 }
-/* Vote switched to hate watches (owner, 2026-12-25): the whole screen says so. */
+/* Vote switched to hate watches: the whole screen says so. */
 :root.hate { --ink: #250d14; --panel: #3a1620; --raised: #4d1f2c; --line: #6b3040; --muted: #d3a3ae; --gold: #ff8a78; --nav: #30111a; }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 html, body, #__nuxt { height: 100%; }

@@ -1,4 +1,4 @@
-// The worker's part of "Done with it" (README): how much room there is, how big what can go is, and picks that something keeps after all.
+// The worker's part of "Done with it" (docs/how-it-works.md): how much room there is, how big what can go is, and picks that something keeps after all.
 // Reads only, and writes only in Rankarr's own database.
 import { all, one, run, type DB } from '../lib/db.ts'
 import { canGo, dropPicks } from '../lib/going.ts'
