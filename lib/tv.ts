@@ -1,8 +1,8 @@
-// The lounge TV: who may play what there, whose evening it is, and who gets it marked as watched (docs/how-it-works.md "Who is watching").
+// The lounge TV: who may play what there, whose evening it is, and who gets it marked as watched (docs/how-it-works.md "Play on TV").
 // Only the database; the worker does what is decided here (worker/tv.ts).
-import { all, one, run, tx, type DB } from './db.ts'
+import { all, can, one, run, tx, type DB } from './db.ts'
 import { decides, membersOf, person, Refused } from './lists.ts'
-import { READS, THREE, type Reads } from './settings.ts'
+import { THREE, type Reads } from './settings.ts'
 
 const DAY = 86_400_000
 export const EVENING = 4 * 3_600_000   // who isn't there stays so for what the same list plays next, this long
@@ -42,6 +42,7 @@ export function isReady(db: DB, list: string, title: number) { const r = tvRun(d
 // Anybody on the list may press it, for the series it is on or for tonight's choice. Checked by the web app and once more by the worker.
 // From Browse: anything that is downloaded, only for themselves, by whoever has that on the admin page.
 export function mayPlay(db: DB, list: string, who: string, title: number, browse = false) {
+  if (!can(db, 'tv')) throw new Refused('Playing on the TV is switched off.', 409)
   if (browse && (list !== who || membersOf(db, who).join() !== who)) throw new Refused('From Browse you play for yourself, and that needs "Watches alone too" on the admin page.', 403)
   if (!membersOf(db, list).includes(who)) throw new Refused('You are not in this group.', 403)
   const t = one(db, 'SELECT id, kind, name, on_disk, jellyfin FROM titles WHERE id = ?', title)
@@ -87,25 +88,26 @@ export function awayTonight(db: DB, list: string, now = Date.now()) {
 }
 
 // ---------------------------------------------------------------- which sound
-// The TV's user has "Original language" and subtitles in the house's language set in Jellyfin. That still takes a commentary that comes first (7 films in the
-// house), or stereo beside surround: here it is the language it was made in, no commentary, the most channels. null: Jellyfin's own choice is right.
+// Jellyfin's own choice can be a commentary that comes first, or stereo beside surround. Here it is the language the owner of the house likes (likes; null: the
+// original), else the one it was made in, no commentary, the most channels. null: Jellyfin's own choice is right.
 const EXTRA = /comment|descri|\bAD\b|isolated|impaired|karaoke|\bmusic only\b/i
 export interface Track { index: number, language: string, title: string, channels: number }
-export function sound(tracks: Track[], made: string | null, chosen: number | null) {
+export function sound(tracks: Track[], made: string | null, chosen: number | null, likes: string | null = null) {
   const cur = tracks.find(t => t.index === chosen) ?? tracks[0]; if (!cur) return null
   const speaks = (l: string[]) => tracks.filter(t => l.includes(t.language) && !EXTRA.test(t.title))
-  const own = speaks(made ? THREE[made] ?? [made] : []); const l = own.length ? own : speaks([cur.language])
+  const l = [likes, made].map(k => speaks(k ? THREE[k] ?? [k] : [])).find(x => x.length) ?? speaks([cur.language])
   const best = l.reduce<Track | null>((a, t) => !a || t.channels > a.channels || (t.channels === a.channels && t.index === cur.index) ? t : a, null)
   return best && best.index !== cur.index ? best.index : null
 }
 
-// Subtitles ("just signs and songs, not the full subs"): not spoken in the language the house reads (SUBTITLES), then the whole of it in that. Jellyfin takes the
-// track the file calls its default, which in a release with a dub is the one for the dub: signs and songs only. null: leave it as it is.
+// Subtitles ("just signs and songs, not the full subs"): not spoken in the language the owner of the house reads, then the whole of it in that. Jellyfin takes the
+// track the file calls its default, which in a release with a dub is the one for the dub: signs and songs only. null: leave it as it is; -1: none.
+// reads: null when they want no subtitles.
 // fresh: started here from the beginning; else no subtitles, or another language, is somebody's own choice.
 export interface Words { index: number, language: string, title: string, forced: boolean }
 const PART = /sign|song|forced|karaoke|lyric|comment|\bs ?& ?s\b|dubtitle/i; const WHOLE = /\bfull\b|dialog/i; const DEAF = /\bsdh\b|\bcc\b|hearing|impaired/i
-export function words(subs: Words[], spoken: string, chosen: number | null, fresh: boolean, reads: Reads | null = READS) {
-  if (!reads) return null
+export function words(subs: Words[], spoken: string, chosen: number | null, fresh: boolean, reads: Reads | null) {
+  if (!reads) return fresh && subs.some(t => t.index === chosen) ? -1 : null
   const ours = (t: Words) => reads.codes.includes(t.language) || (['', 'und'].includes(t.language) && reads.names.some(n => t.title.toLowerCase().includes(n)))
   if (!spoken || reads.codes.includes(spoken) || spoken === 'und') return null
   const cur = subs.find(t => t.index === chosen); if (!fresh && (!cur || !ours(cur))) return null
@@ -185,8 +187,9 @@ export function tvView(db: DB, list: string, who: string) {
   const on = playing(db); const mine = on?.list === list
   const last = one<Play>(db, 'SELECT * FROM plays WHERE list = ? AND at > ? ORDER BY id DESC LIMIT 1', list, now - DAY)
   const done = one<Play>(db, "SELECT * FROM plays WHERE list = ? AND state = 'done' AND ended > ? ORDER BY id DESC LIMIT 1", list, now - DAY / 2)
+  const off = !can(db, 'tv'); if (off) return { off, on: null, busy: false, failed: null, done: null, next: {} as Record<number, string>, checks: [] }   // no TV here: nothing about it on the page
   return {
-    on: on && mine ? show(on) : null, busy: !!on && !mine,   // what other people watch is theirs
+    off, on: on && mine ? show(on) : null, busy: !!on && !mine,   // what other people watch is theirs
     failed: last?.state === 'failed' && now - (last.ended ?? 0) < 120_000 ? last.title : null,
     done: done ? show(done) : null,
     next: Object.fromEntries(all(db, 'SELECT title, next FROM tv_runs WHERE list = ? AND saved IS NULL AND next IS NOT NULL', list).map(r => [r.title, r.next as string])) as Record<number, string>,

@@ -22,13 +22,12 @@ export const THREE: Record<string, string[]> = { ja: ['jpn'], en: ['eng'], ko: [
   da: ['dan'], sv: ['swe'], no: ['nor', 'nob'], fi: ['fin'], nl: ['nld', 'dut'], pl: ['pol'], hi: ['hin'], th: ['tha'], tr: ['tur'], is: ['isl', 'ice'],
   ar: ['ara'], bg: ['bul'], ca: ['cat'], cs: ['ces', 'cze'], cy: ['cym', 'wel'], el: ['ell', 'gre'], et: ['est'], eu: ['eus', 'baq'], fa: ['fas', 'per'], he: ['heb'], hr: ['hrv'], hu: ['hun'], id: ['ind'], lt: ['lit'], lv: ['lav'],
   ms: ['msa', 'may'], ro: ['ron', 'rum'], sk: ['slk', 'slo'], sl: ['slv'], sr: ['srp'], ta: ['tam'], te: ['tel'], uk: ['ukr'], vi: ['vie'] }
-// The language the house reads: how its tracks are marked, and what they are called where the mark is missing. null: Rankarr leaves subtitles alone.
+// A language somebody reads: how its tracks are marked, and what they are called where the mark is missing.
 export interface Reads { codes: string[], names: string[] }
-export const language = (env: Env, name: string, otherwise: Reads) => read<Reads | 'off'>(env, name, otherwise, `two letters, one of ${Object.keys(THREE).filter(k => k !== 'cn').join(' ')}, or off`, (v) => {
-  const k = v.toLowerCase(); if (k === 'off') return 'off'
-  if (!Object.hasOwn(THREE, k) || k === 'cn') return null
+export function reads(k: string): Reads | null {
+  if (!Object.hasOwn(THREE, k)) return null
   return { codes: THREE[k]!, names: [...new Set([new Intl.DisplayNames(['en'], { type: 'language' }).of(k)!, new Intl.DisplayNames([k], { type: 'language' }).of(k)!].map(n => n.toLowerCase()))] }
-})
+}
 
 export const STOP_UNDER = amount(E, 'STOP_UNDER_TB', 2) * 1e12     // bytes free: with less nothing is asked for ahead of time. 0: never mind the room
 export const LOW_UNDER = amount(E, 'LOW_UNDER_TB', 3) * 1e12       // bytes free: under this the owner is asked to clean up. 0: never
@@ -39,8 +38,6 @@ export const AHEAD_AT = clock(E, 'AHEAD_AT', 3 * 60 + 45)          // after Seer
 export const A_NIGHT = whole(E, 'AHEAD_PER_NIGHT', 4)              // favourites, titles in one night
 export const REQUESTS = whole(E, 'REQUESTS_PER_PERSON', 20, 1)     // "Get it now", in a day
 export const A_DAY = whole(E, 'REQUESTS_PER_DAY', 60, 1)           // everything together
-const reads = language(E, 'SUBTITLES', { codes: ['eng'], names: ['english'] })
-export const READS: Reads | null = reads === 'off' ? null : reads
 const JELLIUM = 'Jellium Desktop'
 export const TV_APP = E.TV_APP?.trim() || JELLIUM                  // as Jellyfin's dashboard calls it
 export const FULL_SCREEN = yes(E, 'TV_FULLSCREEN', TV_APP === JELLIUM)   // a switch: an app that begins full screen would leave it

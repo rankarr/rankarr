@@ -1,4 +1,4 @@
-// The lounge TV: Play on TV, following what plays, who gets it marked (docs/how-it-works.md "Who is watching").
+// The lounge TV: Play on TV, following what plays, who gets it marked (docs/how-it-works.md "Play on TV").
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtempSync } from 'node:fs'
@@ -12,9 +12,12 @@ import { jellyfin, seerr } from '../worker/apps.ts'
 import { answer } from '../worker/find.ts'
 import { sync } from '../worker/sync.ts'
 import { doTasks } from '../worker/tasks.ts'
+import { languagesFor, setHouseLanguage, setLanguages } from '../lib/languages.ts'
+import { reads } from '../lib/settings.ts'
 import { tv } from '../worker/tv.ts'
 import { fakes, type Made } from './fakes.ts'
 
+const EN = reads('en')
 const film = (name: string, tmdb: number): Made => ({ type: 'Movie', name, tmdb, year: 2020, rating: 7, genres: ['Action'] })
 const MIN = 60 * 1e7
 async function world(t: any, writes = 'stars,seen,requests,tv') {
@@ -22,6 +25,7 @@ async function world(t: any, writes = 'stars,seen,requests,tv') {
   const base = await f.start(); t.after(() => f.server.close())
   const dir = mkdtempSync(join(tmpdir(), 'rankarr-tv-')); const db = open(dir); const log: string[] = []
   const jf = jellyfin(base, 'jk'); const sr = seerr(`${base}/api/v1`, 'sk'); const w = new Set(writes.split(','))
+  run(db, "INSERT OR REPLACE INTO meta VALUES ('write', ?), ('language', 'en')", JSON.stringify([...w]))
   const told: any[] = []; const make = () => tv(db, jf, w, m => log.push(m), 0, (who, m) => told.push({ who, ...m })); let lounge = make()
   await sync(db, dir, jf, sr); const id = (n: number) => one(db, 'SELECT id FROM titles WHERE tmdb = ?', n)!.id as number
   const work = () => doTasks(db, jf, sr, w, () => {}); const read = () => sync(db, dir, jf, sr)
@@ -133,10 +137,10 @@ test('a promo clip opened on the TV is nobody\'s episode', async (t) => {
 })
 test('subtitles: the whole of it when it is not spoken in English, also for the next episode', async (t) => {
   const W = (l: [string, string?, boolean?][]) => l.map(([language, title = '', forced = false], n) => ({ index: n + 3, language, title, forced }))
-  const lost = W([['eng', 'Signs & Songs', true], ['eng', 'Full Subtitles [Lazy]']]); assert.equal(T.words(lost, 'jpn', 3, true), 4); assert.equal(T.words(lost, 'jpn', 3, false), 4); assert.equal(T.words(lost, 'eng', 3, true), null); assert.equal(T.words(lost, 'jpn', 4, true), null)
-  assert.equal(T.words(lost, 'jpn', null, true), 4); assert.equal(T.words(lost, 'jpn', -1, false), null); assert.equal(T.words(lost, '', 3, true), null)   // switched off by somebody; a language nobody wrote down
-  assert.equal(T.words(W([['ara'], ['eng', 'S&S'], ['eng', 'English SDH'], ['eng', 'English']]), 'jpn', 3, true), 6); assert.equal(T.words(W([['spa'], ['eng']]), 'jpn', 3, false), null); assert.equal(T.words(W([['eng', 'Signs']]), 'jpn', 3, true), null)
-  assert.equal(T.words(W([['eng', 'Signs'], ['eng', 'Full (Dialogue + Signs)']]), 'jpn', 3, true), 4)
+  const lost = W([['eng', 'Signs & Songs', true], ['eng', 'Full Subtitles [Lazy]']]); assert.equal(T.words(lost, 'jpn', 3, true, EN), 4); assert.equal(T.words(lost, 'jpn', 3, false, EN), 4); assert.equal(T.words(lost, 'eng', 3, true, EN), null); assert.equal(T.words(lost, 'jpn', 4, true, EN), null)
+  assert.equal(T.words(lost, 'jpn', null, true, EN), 4); assert.equal(T.words(lost, 'jpn', -1, false, EN), null); assert.equal(T.words(lost, '', 3, true, EN), null)   // switched off by somebody; a language nobody wrote down
+  assert.equal(T.words(W([['ara'], ['eng', 'S&S'], ['eng', 'English SDH'], ['eng', 'English']]), 'jpn', 3, true, EN), 6); assert.equal(T.words(W([['spa'], ['eng']]), 'jpn', 3, false, EN), null); assert.equal(T.words(W([['eng', 'Signs']]), 'jpn', 3, true, EN), null)
+  assert.equal(T.words(W([['eng', 'Signs'], ['eng', 'Full (Dialogue + Signs)']]), 'jpn', 3, true, EN), 4)
   const { f, db, id, ask, watch, look } = await world(t); const s = id(3); votedIn(db, 'us', s); const both = { subbed: 3, subs: [['eng', 'Signs & Songs', true], ['eng', 'Full Subtitles']] as [string, string, boolean?][] }
   f.sounds.set('i1', { made: 'ja', chosen: 0, tracks: [] }); for (const e of ['i1e0', 'i1e1', 'i1e2']) f.sounds.set(e, { chosen: 2, tracks: [['eng', 2], ['jpn', 2]], ...both })
   await ask('us', 'casey', s); assert.equal(f.tv.words, 4); await look(); await look(); f.tv.words = null; await watch(1, 'i1e1'); await look(); assert.equal(f.tv.words, 4)   // asked for with Play; put right for the next one
@@ -286,4 +290,20 @@ test('from Browse: not what a group is on, and it gives way to a vote', async (t
   const o = id(4); assert.equal((await browse('casey', 'casey', o)).name, 'S1 E1'); await look(); votedIn(db, 'office', o); await look(); assert.equal(T.tvRun(db, o)!.list, 'casey')   // not while it plays
   await watch(0.5); await look(); assert.equal(T.tvRun(db, o)!.list, 'office'); assert.equal(all(db, 'SELECT * FROM direct').length, 0); assert.match((await browse('connie', 'connie', o)).no, /is watching/)
   assert.equal((await ask('office', 'alice', o)).name, 'S1 E1')
+})
+test('sound and subtitles: the owner of the house chooses, else the original, with subtitles in the language of the house', async (t) => {
+  const { f, db, id, ask, look } = await world(t); const s = id(3); votedIn(db, 'us', s)
+  f.sounds.set('i1', { made: 'ja', chosen: 0, tracks: [] }); f.sounds.set('i1e0', { chosen: 1, tracks: [['eng', 2], ['jpn', 2], ['deu', 2]], subbed: 5, subs: [['eng', 'Full'], ['deu', 'Voll'], ['fra', 'Complet']] })
+  const plays = async () => { await ask('us', 'casey', s); const got = [f.tv.sound, f.tv.words]; await look(); f.show(null); await look(); return got }
+  assert.deepEqual(await plays(), [2, 4])                                                            // Japanese, with the house's English
+  setHouseLanguage(db, null); assert.deepEqual(await plays(), [2, -1])                                // no language: none, though Jellyfin would show some
+  setLanguages(db, 'connie', { sound: 'fr', words: 'fr' }); assert.deepEqual(await plays(), [2, -1])   // it isn't Connie's house
+  setLanguages(db, 'casey', { sound: 'de', words: 'en' }); assert.deepEqual(await plays(), [3, 4])
+  setLanguages(db, 'casey', { sound: 'it', words: 'none' }); setHouseLanguage(db, 'en'); assert.deepEqual(await plays(), [2, -1])   // no Italian here: the original; none is none
+  for (const b of [{ sound: 'klingon', words: null }, { sound: null, words: 'original' }, { sound: 'cn', words: null }, {}]) assert.throws(() => setLanguages(db, 'casey', b), L.Refused)
+})
+test('without the TV there is nothing about it on the pages', async (t) => {
+  const { db, id } = await world(t, 'stars,seen'); const s = id(3); votedIn(db, 'us', s)
+  assert.deepEqual([T.tvView(db, 'us', 'casey').off, T.tvView(db, 'us', 'casey').checks], [true, []]); assert.throws(() => T.mayPlay(db, 'us', 'casey', s), /switched off/)
+  assert.equal(languagesFor(db, 'casey'), null); run(db, "UPDATE meta SET value = '[\"tv\"]' WHERE key = 'write'"); assert.equal(languagesFor(db, 'connie'), null); assert.equal(languagesFor(db, 'casey')!.account, false)
 })

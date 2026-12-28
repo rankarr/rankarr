@@ -31,7 +31,7 @@ onMounted(() => { tick = setInterval(() => { if (on.value?.intro) now.value = Da
     </template>
     <template v-else-if="!beside">
       <p v-if="later" class="small">{{ later }} isn't here yet<template v-if="away && away !== 'not downloaded yet'">: {{ away }}</template></p>
-      <button v-else class="main" :disabled="busy" @click="pressed = true; emit('act', { do: 'play', title })">{{ pressed && busy ? 'Starting on the TV…' : 'Play on TV' }}</button>
+      <button v-else-if="!tv.off" class="main" :disabled="busy" @click="pressed = true; emit('act', { do: 'play', title })">{{ pressed && busy ? 'Starting on the TV…' : 'Play on TV' }}</button>
       <p v-if="tv.failed === title" class="small">It didn't start. Is the TV on?</p>
       <p v-else-if="next" class="muted small">Next: {{ next }}</p>
       <p v-if="seenTo" class="muted small">You have {{ seenTo.many > 2 ? 'all ' : seenTo.many === 2 ? 'both ' : '' }}seen up to {{ seenTo.at }}</p>

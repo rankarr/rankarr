@@ -28,6 +28,7 @@ export function fakes(made: Made[], notOnDisk: Made[], people: string[]) {
   }
   let clip = ''   // an episode that has no number: a promo
   const intros = new Map<string, [from: number, to: number]>()   // item -> where its intro is, in ticks
+  const conf = new Map<string, Record<string, unknown>>()   // what people have set in Jellyfin
   const sounds = new Map<string, { made?: string, chosen: number, tracks: [lang: string, channels: number, title?: string][], subbed?: number, subs?: [lang: string, title?: string, forced?: boolean][] }>()   // item -> its sound tracks, the first is number 1
   const data = (u: string, i: string) => played.get(`${u}/${i}`) ?? { Played: false, PlaybackPositionTicks: 0 }
   const server = createServer(async (req, res) => {
@@ -72,6 +73,8 @@ export function fakes(made: Made[], notOnDisk: Made[], people: string[]) {
     if (req.headers.authorization !== 'MediaBrowser Token="jk"') return send({}, 401)
     let m
     if (p === '/Users') return send(['seerr-admin', 'tv', ...people].map(n => ({ Name: renamed.get(n) ?? n, Id: `u-${n}` })))
+    if ((m = p.match(/^\/Users\/u-(.+)$/)) && req.method === 'GET') return send({ Id: `u-${m[1]}`, Configuration: conf.get(m[1]!) ?? { SubtitleMode: 'Default', MyMediaExcludes: ['kept'] } })
+    if (p === '/Users/Configuration') { conf.set(q.get('userId')!.slice(2), JSON.parse(raw)); res.writeHead(204).end(); return }
     if (p === '/Sessions') { const i = playing(); return send([{ Id: 'web', UserName: 'casey', Client: 'Jellyfin Web', SupportsRemoteControl: true }, { Id: 'key', UserName: 'tv', Client: 'jellyfin-key-rankarr', DeviceName: 'Jellyfin Server', SupportsRemoteControl: false }, ...(tv.on ? [{ Id: 'lounge', UserName: tv.user, Client: 'Jellium Desktop', SupportsRemoteControl: tv.hears, NowPlayingItem: i ?? undefined, PlayState: { PositionTicks: Math.round(where()), IsPaused: tv.paused, ...(tv.item && { AudioStreamIndex: tv.sound ?? sounds.get(tv.item)?.chosen, SubtitleStreamIndex: tv.words ?? sounds.get(tv.item)?.subbed }) } }] : [])]) }
     if (p === '/Sessions/Capabilities') { if (q.get('id') !== 'lounge') return send({}, 404); tv.hears = tv.connected && q.get('supportsMediaControl') === 'true'; res.writeHead(204).end(); return }
     if ((m = p.match(/^\/Sessions\/lounge\/(.+)$/))) {
@@ -99,7 +102,7 @@ export function fakes(made: Made[], notOnDisk: Made[], people: string[]) {
     }
     return send({}, 404)   // posters too: the pages then draw their own
   })
-  return { set clip(v: string) { clip = v }, tv, sounds, intros, show, RUN, requests, media, setRoom: (n: number | null) => { room = n }, seasons, setMay: (m: string[]) => { may = m }, server, played, renamed, stars, calls, items, known: notOnDisk, setDown: (v: boolean) => { down = v }, remove: (id: string) => items.splice(items.findIndex(i => i.id === id), 1)[0]!, putBack: (i: typeof items[0]) => items.push(i),
+  return { set clip(v: string) { clip = v }, tv, conf, sounds, intros, show, RUN, requests, media, setRoom: (n: number | null) => { room = n }, seasons, setMay: (m: string[]) => { may = m }, server, played, renamed, stars, calls, items, known: notOnDisk, setDown: (v: boolean) => { down = v }, remove: (id: string) => items.splice(items.findIndex(i => i.id === id), 1)[0]!, putBack: (i: typeof items[0]) => items.push(i),
     start: (port = 0, host = '127.0.0.1') => new Promise<string>(r => server.listen(port, host, () => r(`http://127.0.0.1:${(server.address() as any).port}`))) }
 }
 

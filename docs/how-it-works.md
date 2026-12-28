@@ -93,14 +93,25 @@ Web push, encrypted for each browser. On an iPhone they only work in the app on 
 
 Only the push services of Google, Mozilla, Apple and Microsoft are ever called, whatever address a browser sends.
 
-## Who is watching
+## Watching apart
+
+A group doesn't need a TV here. Its people vote, and then watch in a Jellyfin watch party (SyncPlay), or each when it suits them. Jellyfin marks what somebody has seen on their own account, and Rankarr goes by that: a film leaves the vote once everybody has seen it. In a watch party everybody can have their own sound and subtitles. Choose them before it starts: when the sound is changed halfway, Jellyfin's web player loses the subtitles (seen in 12.4).
+
+## Sound and subtitles
+
+- Everybody chooses their own in Settings. Subtitles come when the sound is in another language than they are. With `languages` in `WRITE` it is set in their own Jellyfin account, once for every choice, so what they change in Jellyfin afterwards stays.
+- **The TV** goes by what the owner of the house chose. Did they choose nothing: the original language, with subtitles in the language of the house (admin page) when that is another one.
+- On the TV it takes the full subtitles, not the track with only signs and songs, and no commentary.
+
+## Play on TV
+
+For people on the couch, at the TV of the owner of the house. Off until `tv` is in `WRITE`.
 
 The TV is signed in to Jellyfin as a user of its own, `TV_USER`. Rankarr knows which list pressed Play, and marks for its people.
 
 - **Play on TV** goes on in a half-watched episode, a little before where it was, or plays the next one. It refuses when the TV isn't there or plays something else. A press that couldn't be done within 20 seconds is dropped, so nothing starts by itself later.
 - Watched to the end, an episode is marked for everybody in the group on their own Jellyfin user. Was somebody not there? Untick them under "Watching", also afterwards.
 - Everybody in the group can pause, resume and stop. Only the group's owner gets "Skip intro".
-- **Sound and subtitles:** the original language, and full subtitles in the language you read (`SUBTITLES`) when that is another one, not the track with only signs and songs.
 - **Started with the TV's own remote?** Then it marks nobody, and asks the owner who watched.
 
 ## Requests

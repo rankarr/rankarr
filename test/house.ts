@@ -17,5 +17,6 @@ export function open(dir: string, email?: string): DB {
     for (const p of who) run(db, 'INSERT INTO members VALUES (?, ?)', id, p)
     for (const s of styles) run(db, "INSERT INTO takes VALUES (?, 'series', ?)", id, s)
   })
+  run(db, "INSERT OR REPLACE INTO meta VALUES ('write', ?)", '["tv"]')   // until the worker says what is on
   return db
 }

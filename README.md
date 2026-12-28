@@ -9,7 +9,8 @@ Swipe on films, series and anime, rank your favourites, and settle what to watch
 - **Pick** the best of three, a few times. Rankarr works out your own top 5 from that, and keeps it right when you add something.
 - **Vote** with each group you watch with: everybody puts their five forward, the best meet in a final, and the winner is next.
 - **Get it now**, or ahead of time: what is wanted is asked for in Seerr.
-- **Play on TV** from a phone. It goes on where that group was, and marks the episode as watched for everybody who was there.
+- **Play on TV** from a phone, if you like: for people on the couch, at the TV of whoever's house it is. It goes on where that group was, and marks the episode as watched for everybody who was there.
+- **Not on the same couch?** Settle it here, and watch in a Jellyfin watch party (SyncPlay) or each on your own. What Jellyfin marks as watched for each of you, Rankarr knows.
 - **Hate watches** have a page of their own.
 
 Rankarr doesn't download anything itself: it asks Seerr. It can't delete anything from your server either.
@@ -21,7 +22,7 @@ It is a website that installs as an app on a phone, with notifications.
 - Docker with Compose.
 - Jellyfin (built against 12.4), and Seerr signed in to it, so that each person has the same user in both.
 - A domain on Cloudflare, with a [tunnel](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/) and [Access](https://developers.cloudflare.com/cloudflare-one/policies/access/). **For now this is the only way to sign in**, at home too: Rankarr has no passwords for people, and trusts nothing but Cloudflare's signed answer about who somebody is.
-- For Play on TV: a TV or computer with a Jellyfin app that can be controlled from outside, signed in as a Jellyfin user of its own. Skip intro also needs Jellyfin's Intro Skipper plugin.
+- Only for Play on TV, which is off until you switch it on (`tv` in `WRITE`): a TV or computer with a Jellyfin app that can be controlled from outside, signed in as a Jellyfin user of its own. Skip intro also needs Jellyfin's Intro Skipper plugin.
 
 ## Installing it
 

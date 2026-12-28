@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// For whoever owns a group: who is in it and what it votes on. Email addresses, new groups and owners: the admin page.
+// Your own sound and subtitles; and for whoever owns a group: who is in it and what it votes on. Email addresses, new groups and owners: the admin page.
 interface Group { id: string, name: string, icon: string, owner: string, members: string[], series: PartName[], film: PartName[] }
 interface Owned { people: { id: string, name: string }[], groups: Group[] }
 const s = ref<Owned | null>(null)
@@ -20,7 +20,9 @@ const auto = (name: string) => [...new Intl.Segmenter('en').segment(name)][0]?.s
 
 <template>
   <main class="page">
-    <header><h1>Your groups</h1><p class="muted">You own these, so you say who is in them{{ allTypes().length > 1 ? ' and what they vote on' : '' }}. "Circle" is what stands for the group on Vote: an emoji, or one or two letters.</p></header>
+    <h1 class="title">Settings</h1>
+    <LanguageChoice v-if="me!.languages" />
+    <header v-if="me!.owns"><h2>Your groups</h2><p class="muted">You own these, so you say who is in them{{ allTypes().length > 1 ? ' and what they vote on' : '' }}. "Circle" is what stands for the group on Vote: an emoji, or one or two letters.</p></header>
     <section v-for="l in s?.groups" :key="l.id" class="panel stack" :aria-label="l.id">
       <form :class="['name', { own: l.id === me!.id }]" @submit.prevent="save(l.id, { name: l.name, icon: l.icon })"><label v-if="l.id !== me!.id"><span class="small muted">Circle</span><input v-model="l.icon" class="icon" maxlength="30" :placeholder="auto(l.name)" autocomplete="off"></label><label><span class="small muted">Name</span><input v-model="l.name" maxlength="30"></label><button :disabled="busy">Save</button></form>
       <p class="small muted">Who is in it</p>
@@ -30,7 +32,7 @@ const auto = (name: string) => [...new Intl.Segmenter('en').segment(name)][0]?.s
         <div class="row"><button v-for="x in allTypes()" :key="x.id" class="yes" :aria-label="`${l.name}, ${label}: ${x.name}`" :aria-pressed="l[kind].includes(x.id)" :disabled="busy" @click="save(l.id, { [kind]: flip(l[kind], x.id) })">{{ x.name }}</button></div>
       </template></template>
     </section>
-    <p class="muted small">Somebody missing here? {{ me!.boss }} adds new people.</p>
+    <p v-if="me!.owns" class="muted small">Somebody missing here? {{ me!.boss }} adds new people.</p>
   </main>
 </template>
 

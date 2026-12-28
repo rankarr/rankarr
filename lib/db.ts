@@ -42,6 +42,8 @@ CREATE TABLE IF NOT EXISTS people (
   admin INTEGER NOT NULL DEFAULT 0,
   sort INTEGER NOT NULL DEFAULT 0,
   direct INTEGER NOT NULL DEFAULT 0,  -- 1: may play anything on the TV from Browse (admin page)
+  sound TEXT, words TEXT,             -- the languages they like (lib/languages.ts); empty: not chosen
+  given TEXT,                         -- which of those their Jellyfin account has been given
   main INTEGER NOT NULL DEFAULT 0     -- 1: nothing goes from the disks before they are done with it (admin page)
 );
 CREATE TABLE IF NOT EXISTS lists (  -- the groups, and the lists of people who also watch alone
@@ -210,7 +212,7 @@ CREATE TABLE IF NOT EXISTS lets (  -- "Done with it" (docs/how-it-works.md): go:
 );
 DROP TABLE IF EXISTS going;   -- an afternoon's first try, 2026-12-26: titles went by themselves after three days
 CREATE TABLE IF NOT EXISTS removals (title INTEGER PRIMARY KEY, person TEXT NOT NULL, at INTEGER NOT NULL);   -- picked on the Clean up page, by whom and when; off it when something keeps the title after all
-CREATE TABLE IF NOT EXISTS plays (  -- every video that began on the TV (docs/how-it-works.md "Who is watching")
+CREATE TABLE IF NOT EXISTS plays (  -- every video that began on the TV (docs/how-it-works.md "Play on TV")
   id INTEGER PRIMARY KEY, item TEXT NOT NULL,   -- Jellyfin's id of the film or episode
   title INTEGER NOT NULL, name TEXT NOT NULL,   -- 0: Rankarr doesn't know it; 'S1 E4', empty for a film
   list TEXT, person TEXT,                       -- who it is for and who pressed Play; empty: nobody did, or they said it was not a group's
@@ -261,6 +263,8 @@ export const SEEN = `(EXISTS (SELECT 1 FROM returns b WHERE b.person = s.person 
   OR (s.watched >= s.total AND s.total > 0 AND NOT EXISTS (SELECT 1 FROM sequels q WHERE q.person = s.person AND q.title = s.title)))`
 // The main users: a title can go once each of them is done with it (docs/how-it-works.md "Done with it"). The owner to begin with, then the admin page.
 export const mains = (db: DB) => all(db, 'SELECT id FROM people WHERE main = 1 ORDER BY sort').map(p => p.id as string)
+// What the worker may change (WRITE), as it said when it started: what is off isn't offered.
+export const can = (db: DB, kind: string) => (JSON.parse(one(db, "SELECT value FROM meta WHERE key = 'write'")?.value ?? '[]') as string[]).includes(kind)
 export const SEASONS = ['winter', 'spring', 'summer', 'autumn'] as const
 export type Season = typeof SEASONS[number]
 // The categories, films and series alike, by id and in the order people see them: Anime first, if it is on, and last what fits nowhere else.
@@ -306,6 +310,7 @@ export function open(dir: string, owner: { user?: string, email?: string } = {})
     if (!db.prepare("SELECT 1 FROM pragma_table_info('plays') WHERE name = 'clock'").get()) db.exec("ALTER TABLE plays ADD COLUMN clock TEXT NOT NULL DEFAULT ''")
     if (!db.prepare("SELECT 1 FROM pragma_table_info('people') WHERE name = 'direct'").get()) db.exec('ALTER TABLE people ADD COLUMN direct INTEGER NOT NULL DEFAULT 0')
     if (!db.prepare("SELECT 1 FROM pragma_table_info('people') WHERE name = 'jellyfin'").get()) db.exec('ALTER TABLE people ADD COLUMN jellyfin TEXT')
+    if (!db.prepare("SELECT 1 FROM pragma_table_info('people') WHERE name = 'sound'").get()) db.exec('ALTER TABLE people ADD COLUMN sound TEXT; ALTER TABLE people ADD COLUMN words TEXT; ALTER TABLE people ADD COLUMN given TEXT')
     if (!db.prepare("SELECT 1 FROM pragma_table_info('people') WHERE name = 'main'").get()) db.exec('ALTER TABLE people ADD COLUMN main INTEGER NOT NULL DEFAULT 0; UPDATE people SET main = admin')
     if (!db.prepare("SELECT 1 FROM pragma_table_info('lists') WHERE name = 'icon'").get()) db.exec('ALTER TABLE lists ADD COLUMN icon TEXT')
     if (!db.prepare("SELECT 1 FROM pragma_table_info('lists') WHERE name = 'owner'").get()) db.exec('ALTER TABLE lists ADD COLUMN owner TEXT')

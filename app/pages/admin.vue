@@ -4,9 +4,9 @@ import type { Rules } from '~/components/CategoryRules.vue'
 interface Person { id: string, account: string, name: string, email: string | null, solo: boolean, direct: boolean, main: boolean, jellyfin: boolean, phones: number, trouble: string | null }
 interface Group { id: string, name: string, icon: string, owner: string, members: string[], series: PartName[], film: PartName[] }
 interface Category { id: string, name: string, rules: Rules, film: number, series: number }
-interface All { people: Person[], groups: Group[], categories: Category[], genres: { id: string, name: string }[], unknown: string[] }
+interface All { people: Person[], groups: Group[], categories: Category[], genres: { id: string, name: string }[], unknown: string[], tv: boolean, language: string | null, languages: string[] }
 const state = ref<'loading' | 'out' | 'in'>('loading')
-const nothing = (): All => ({ people: [], groups: [], categories: [], genres: [], unknown: [] })
+const nothing = (): All => ({ people: [], groups: [], categories: [], genres: [], unknown: [], tv: false, language: null, languages: [] })
 const d = ref(nothing())
 const was = ref<Record<string, string>>({})   // as saved, to see what has been changed since
 const note = ref(''); const bad = ref(false); const busy = ref(false)
@@ -32,7 +32,7 @@ async function call<T>(path: string, body?: object): Promise<T> {
 // What is typed in other rows and not saved yet stays.
 function show(got: All, saved?: string) {
   const keep = <T extends { id: string }>(kind: string, now: T[], old: T[]) => now.map((x) => { const o = old.find(y => y.id === x.id); return o && `${kind} ${x.id}` !== saved && changed(kind, o) ? o : x })
-  const next = { people: keep('p', got.people, d.value.people), groups: keep('g', got.groups, d.value.groups), genres: got.genres, unknown: got.unknown,
+  const next = { people: keep('p', got.people, d.value.people), groups: keep('g', got.groups, d.value.groups), genres: got.genres, unknown: got.unknown, tv: got.tv, language: got.language, languages: got.languages,
     categories: keep('c', got.categories, d.value.categories).map(c => ({ ...c, ...((({ film, series }) => ({ film, series }))(got.categories.find(x => x.id === c.id)!)) })) }
   was.value = Object.fromEntries([...got.people.map(p => [`p ${p.id}`, JSON.stringify(p)]), ...got.groups.map(g => [`g ${g.id}`, key(g)]), ...got.categories.map(c => [`c ${c.id}`, ruled(c)])])
   const all = d.value.categories.map(c => c.id).join() !== got.categories.map(c => c.id).join()
@@ -109,18 +109,21 @@ const flip = <T,>(l: T[], x: T) => l.includes(x) ? l.splice(l.indexOf(x), 1) : l
     <header><h1>{{ APP }} admin</h1><p role="status" :class="bad ? 'names no' : 'names'">{{ note }}</p><button class="plain" :disabled="busy" @click="signOut">Sign out</button></header>
     <div class="tabs" role="tablist" aria-label="Which part"><button v-for="t in TABS" :key="t.id" role="tab" :aria-selected="t.id === tab" @click="open(t.id)">{{ t.name }}<i v-if="unsaved(t.id)" aria-label="something here isn't saved yet" /></button></div>
     <section v-show="tab === 'people'" aria-label="People">
+      <p v-if="d.tv" class="house"><label><span class="nowrap">Language of the house</span> <select :value="d.language ?? ''" :disabled="busy" @change="run(async () => show(await call<All>('save', { do: 'language', language: ($event.target as HTMLSelectElement).value || null })), 'Saved')">
+        <option value="">Not set</option><option v-for="x in languageNames(d.languages)" :key="x.id" :value="x.id">{{ x.name }}</option></select></label>
+        <span class="muted small">What is spoken in another one gets subtitles in this on the TV, unless you choose otherwise in Rankarr's own Settings. Not set: no subtitles.</span></p>
       <p class="muted small">The email address is the one they sign in with. It also has to be in the policy of your Cloudflare Access application.
-        Plays from Browse: may start anything that is downloaded on the TV, for themselves (needs "Watches alone too"). Everybody in a group can already start what that group is on.
+        <template v-if="d.tv">Plays from Browse: may start anything that is downloaded on the TV, for themselves (needs "Watches alone too"). Everybody in a group can already start what that group is on.</template>
         Has to be done with it: a title can only go from the disks once everybody ticked here has said "Done with it".</p>
       <table>
-        <thead><tr><th>Jellyfin user</th><th>Name</th><th>Email</th><th>Watches alone too</th><th>Plays from Browse</th><th>Has to be done with it</th><th>Notifications</th><th /></tr></thead>
+        <thead><tr><th>Jellyfin user</th><th>Name</th><th>Email</th><th>Watches alone too</th><th v-if="d.tv">Plays from Browse</th><th>Has to be done with it</th><th>Notifications</th><th /></tr></thead>
         <tbody>
           <tr v-for="p in d.people" :key="p.id" :data-person="p.id" :class="{ changed: changed('p', p) }">
             <td>{{ p.account }}<span v-if="!p.jellyfin" class="tag">not in Jellyfin</span></td>
             <td><input v-model="p.name" maxlength="30" :aria-label="`Name of ${p.id}`"></td>
             <td><input v-model="p.email" type="email" autocomplete="off" placeholder="not known yet" :aria-label="`Email of ${p.id}`"></td>
             <td class="mid"><input v-model="p.solo" type="checkbox" :aria-label="`${p.id} watches alone too`"></td>
-            <td class="mid"><input v-model="p.direct" type="checkbox" :aria-label="`${p.id} plays from Browse`"></td>
+            <td v-if="d.tv" class="mid"><input v-model="p.direct" type="checkbox" :aria-label="`${p.id} plays from Browse`"></td>
             <td class="mid"><input v-model="p.main" type="checkbox" :aria-label="`${p.id} has to be done with it`"></td>
             <td class="small">{{ p.phones ? `on, ${p.phones} device${p.phones > 1 ? 's' : ''}` : 'off' }}<span v-if="p.trouble" class="muted trouble">{{ p.trouble }}</span></td>
             <td><button :class="{ main: changed('p', p) }" :disabled="busy || !changed('p', p)" @click="savePerson(p)">Save</button></td>
@@ -130,7 +133,7 @@ const flip = <T,>(l: T[], x: T) => l.includes(x) ? l.splice(l.indexOf(x), 1) : l
             <td><input v-model="person.name" maxlength="30" placeholder="Name" aria-label="New name"></td>
             <td><input v-model="person.email" type="email" autocomplete="off" placeholder="Email" aria-label="New email"></td>
             <td class="mid"><input v-model="person.solo" type="checkbox" aria-label="New person watches alone too"></td>
-            <td class="mid"><input v-model="person.direct" type="checkbox" aria-label="New person plays from Browse"></td>
+            <td v-if="d.tv" class="mid"><input v-model="person.direct" type="checkbox" aria-label="New person plays from Browse"></td>
             <td class="mid"><input v-model="person.main" type="checkbox" aria-label="New person has to be done with it"></td><td />
             <td><button :disabled="busy || !person.id || !person.name" @click="addPerson">Add</button></td>
           </tr>
@@ -195,6 +198,7 @@ const flip = <T,>(l: T[], x: T) => l.includes(x) ? l.splice(l.indexOf(x), 1) : l
 <style scoped>
 .login { min-height: 100%; display: grid; place-items: center; padding: 1rem; } .login form { width: min(100%, 360px); padding: 1.6rem; gap: 1rem; } label { display: grid; gap: .3rem; }
 .admin { max-width: 1320px; margin: 0 auto; padding: 2rem; display: grid; gap: 1.5rem; font-size: .95rem; } .admin section { display: grid; gap: .8rem; overflow-x: auto; }
+.nowrap { white-space: nowrap; } .house { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1rem; margin: 0; } .house label { display: flex; align-items: center; gap: .6rem; } .house select { min-height: 38px; padding: .35rem .6rem; }
 .tabs { margin: 0; padding: 3px 0; } .tabs button { position: relative; } .tabs i { position: absolute; top: 3px; right: 6px; width: 9px; height: 9px; border-radius: 50%; background: var(--gold); }
 header { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 1.5rem; }
 table { border-collapse: collapse; width: 100%; min-width: 980px; } th { text-align: left; color: var(--muted); font-size: .8rem; font-weight: 600; padding: .4rem .6rem; } td { padding: .5rem .6rem; border-top: 1px solid var(--line); vertical-align: middle; }

@@ -2,7 +2,7 @@
 // nothing about them: what we use is checked here (list, text, num) before it goes into the database.
 import { plainId } from './accounts.ts'
 import type { Traits } from '../lib/categories.ts'
-import { A_DAY } from '../lib/settings.ts'
+import { A_DAY, THREE } from '../lib/settings.ts'
 export type Json = Record<string, any>
 
 export const list = (v: unknown): Json[] => Array.isArray(v) ? v.filter(x => x && typeof x === 'object') : []
@@ -33,6 +33,13 @@ export function jellyfin(base: string, key: string) {
   const get = async (path: string) => json(await call(`Jellyfin ${path.split('?')[0]}`, base + path, { headers }))
   return {
     async users() { return list(await get('/Users')).map(u => ({ id: String(u.Id), name: String(u.Name) })) },
+    // The rest of their settings stays: Jellyfin wants all of them back at once. "Smart": subtitles when the sound is in another language.
+    async setLanguages(user: string, c: { sound: string | null, words: string | null }) {
+      const conf = (await get(`/Users/${safe(user)}`))?.Configuration as Json | undefined; if (!conf) throw new Error('Jellyfin did not say what is set now')
+      if (c.sound) Object.assign(conf, { AudioLanguagePreference: c.sound === 'original' ? 'OriginalLanguage' : THREE[c.sound]![0], PlayDefaultAudioTrack: false })
+      if (c.words) Object.assign(conf, c.words === 'none' ? { SubtitleMode: 'None' } : { SubtitleMode: 'Smart', SubtitleLanguagePreference: THREE[c.words]![0] })
+      await call('Jellyfin languages', `${base}/Users/Configuration?userId=${safe(user)}`, { method: 'POST', headers, body: JSON.stringify(conf) })
+    },
     async titles() {
       return list((await get('/Items?Recursive=true&IncludeItemTypes=Movie,Series&Fields=ProviderIds,Genres,Overview,DateCreated,Path&EnableUserData=false'))?.Items)
     },

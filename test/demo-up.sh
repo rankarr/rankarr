@@ -20,5 +20,5 @@ docker run -d --name "$u"-web --ip $net.3 "${common[@]}" -e TRUSTED_PROXY=$net.2
 docker run -d --name "$u"-adm --ip $net.5 "${common[@]}" -e TRUSTED_PROXY=$net.2 -e ADMIN=1 -e ADMIN_USERNAME=demo-admin -e ADMIN_PASSWORD=demo \
   -e PUBLIC_ORIGIN="${ADMIN_ORIGIN:-http://localhost:8193}" rankarr:test >/dev/null
 docker run -d --name "$u"-work --ip $net.4 "${common[@]}" -e JELLYFIN_URL=http://$net.2:8091 -e JELLYFIN_KEY=jk \
-  -e SEERR_URL=http://$net.2:8091/api/v1 -e SEERR_KEY=sk -e WRITE=stars,seen,requests,tv -e ANILIST_URL=http://$net.2:8091/anilist -e ANIME_LIST_URL=http://$net.2:8091/animelist -e HIDE_USERS=seerr-admin -e SYNC_SECONDS=30 -e DEMO_FAST=1 rankarr:test node worker/index.ts >/dev/null
+  -e SEERR_URL=http://$net.2:8091/api/v1 -e SEERR_KEY=sk -e WRITE=stars,seen,requests,tv,languages -e ANILIST_URL=http://$net.2:8091/anilist -e ANIME_LIST_URL=http://$net.2:8091/animelist -e HIDE_USERS=seerr-admin -e SYNC_SECONDS=30 -e DEMO_FAST=1 rankarr:test node worker/index.ts >/dev/null
 echo "http://localhost:8190"

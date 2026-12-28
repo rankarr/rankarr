@@ -1,11 +1,12 @@
 // The lounge TV: starts what somebody pressed in Rankarr, follows what plays there, and keeps the TV's own marks in order.
-// The TV is signed in to Jellyfin as a user of its own (TV_USER). docs/how-it-works.md "Who is watching".
+// The TV is signed in to Jellyfin as a user of its own (TV_USER). docs/how-it-works.md "Play on TV".
 import { inJellyfin } from './accounts.ts'
 import { all, one, run, TV_USER, type DB } from '../lib/db.ts'
 import { APP } from '../lib/name.ts'
 import { FULL_SCREEN, TV_APP } from '../lib/settings.ts'
 import { membersOf, Refused } from '../lib/lists.ts'
 import type { Message } from './push.ts'
+import { forTv } from '../lib/languages.ts'
 import { introOf, LEAST, SOON, place, type Clock, awayTonight, endDirect, isDirect, isOn, isReady, mayPause, mayPlay, maySkip, names, playing, runOf, settle, sound, startDirect, words, toPrepare, tvRun, type Play, type Run } from '../lib/tv.ts'
 import { called, nextAfter, outOf, together, upTo } from '../lib/upto.ts'
 import { num, text, type Jellyfin, type Json } from './apps.ts'
@@ -45,9 +46,9 @@ export function tv(db: DB, jf: Jellyfin, write: Set<string>, log: (m: string) =>
   // Which sound and subtitles; null: as Jellyfin has it. Never a reason not to play. on: what the TV has now, else what it would take.
   async function tracksOf(u: string, item: string, fresh: boolean, on?: { sound: number, words: number | null }) {
     try {
-      const s = await jf.sounds(u, item); const best = on || !fresh ? null : sound(s.tracks, s.made, s.chosen)   // going on: the sound they had
+      const s = await jf.sounds(u, item); const likes = forTv(db); const best = on || !fresh ? null : sound(s.tracks, s.made, s.chosen, likes.sound)   // going on: the sound they had
       const spoken = s.tracks.find(t => t.index === (best ?? on?.sound ?? s.chosen))?.language ?? ''
-      return { sound: best, words: words(s.subs, spoken, on ? on.words : s.subbed, fresh) }
+      return { sound: best, words: words(s.subs, spoken, on ? on.words : s.subbed, fresh, likes.reads) }
     } catch (e) { log(`tv: which sound: ${e instanceof Error ? e.message : e}`); return { sound: null, words: null } }
   }
   // Asked for with Play; should the TV not have listened to that, once more when it plays. After that whoever sits there decides.

@@ -58,6 +58,9 @@ await step('the admin page wants its login, and the app itself has no such page'
   await adm.getByLabel('Password').fill('demo'); await adm.getByRole('button', { name: 'Sign in' }).click(); await adm.getByRole('tab', { name: 'People', selected: true }).waitFor(); assert.deepEqual(await adm.getByRole('tab').allInnerTexts(), ['People', 'Groups', 'Categories', 'Watched elsewhere']); assert.equal(await adm.getByRole('region').count(), 1)
   assert.equal(problems.length, 4); assert.ok(problems.splice(0).every(x => x.includes('404')))   // the ones just asked for
 })
+await step('the language of the house', async () => {
+  const s = adm.getByLabel('Language of the house'); await s.selectOption('en'); await adm.getByText('Saved').waitFor(); assert.equal(await s.inputValue(), 'en')
+})
 await step('the emails go in there', async () => {
   const mail = id => adm.getByLabel(`Email of ${id}`)
   // Typed all at once and saved one by one: what isn't saved yet stays.
@@ -198,9 +201,11 @@ step('long names stay on one line, nine groups get arrows', async () => {
 }),
 ])
 beside.catch(() => {})   // reported at the end
-await step('friends see only their own groups and no settings', async () => {
+await step('friends see only their own groups, and in Settings their own sound and subtitles', async () => {
   assert.deepEqual(await alice.getByRole('tablist', { name: 'Lists' }).getByRole('tab').allInnerTexts(), ['O'])
-  assert.equal(await alice.locator('nav a', { hasText: 'Settings' }).count(), 0)
+  await nav(alice, 'Settings'); const l = alice.getByRole('region', { name: 'Sound and subtitles' }); await l.getByText('For your own Jellyfin account, whatever you watch on.').waitFor(); assert.equal(await alice.getByText('Your groups').count(), 0)
+  await l.getByLabel('Sound').selectOption('original'); await alice.getByText('Saved').waitFor(); await l.getByLabel('Subtitles').selectOption('de'); await alice.waitForFunction(async () => { const m = await (await fetch('/api/me')).json(); return m.languages.sound === 'original' && m.languages.words === 'de' })
+  await alice.reload(); await l.waitFor(); assert.deepEqual([await l.getByLabel('Sound').inputValue(), await l.getByLabel('Subtitles').inputValue()], ['original', 'de']); await shot(alice, 'languages'); await nav(alice, 'Vote')
 })
 await step('swiping: drag right stars, buttons work, undo brings it back', async () => {
   await nav(alice, 'Swipe'); const h = alice.locator('article:not(.under) h1'); await h.waitFor()
@@ -405,10 +410,11 @@ await step('on your own: pick one of your best five and watch it', async () => {
 })
 await beside
 await step('a new group with an owner of its own, who runs it from Settings; then it goes', async () => {
-  assert.equal(await connie.locator('nav a', { hasText: 'Settings' }).count(), 0); const fresh = adm.locator('[data-group=new]'); await adm.getByRole('tab', { name: 'Groups' }).click()
+  const fresh = adm.locator('[data-group=new]'); await adm.getByRole('tab', { name: 'Groups' }).click()
   await fresh.getByLabel('New group name').fill('Film Club'); for (const n of ['Connie', 'Alice']) await fresh.getByText(n, { exact: true }).last().click(); await fresh.getByLabel('New group owner').selectOption({ label: 'Connie' }); await fresh.getByText('Other', { exact: true }).first().click(); await shot(adm, 'admin-new')
   await fresh.getByRole('button', { name: 'Add' }).click(); await adm.getByText('Film Club made').waitFor(); await adm.locator('[data-group=film-club]').waitFor()
-  await connie.reload(); await nav(connie, 'Settings'); const g = connie.getByRole('region', { name: 'film-club' }); await g.waitFor(); assert.equal(await connie.getByRole('region').count(), 1); assert.ok(!(await connie.content()).includes('alice@example.com'))
+  await connie.reload(); await nav(connie, 'Settings'); const g = connie.getByRole('region', { name: 'film-club' }); await g.waitFor(); assert.equal(await connie.getByRole('region').count(), 2);   // and the sound and subtitles
+  assert.ok(!(await connie.content()).includes('alice@example.com'))
   await g.getByLabel('Circle').fill('🎬'); await g.getByRole('button', { name: 'Jude' }).click(); await connie.getByText('Saved').waitFor(); await g.locator('button[aria-pressed=true]', { hasText: 'Jude' }).waitFor(); await g.getByLabel('Name').fill('Club'); await g.getByRole('button', { name: 'Save' }).click(); await connie.getByRole('region', { name: 'film-club' }).waitFor(); await connie.waitForTimeout(400); await shot(connie, 'settings-owner')
   await nav(connie, 'Vote'); await connie.getByRole('tablist', { name: 'Lists' }).getByText('🎬').click(); await connie.getByText('Connie, Alice and Jude').or(connie.getByText('Alice, Connie and Jude')).waitFor()
   // Moved past the group before it, with something typed elsewhere and not saved yet; Connie's circles follow.

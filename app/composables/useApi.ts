@@ -22,6 +22,7 @@ export type Finalist = Round['field'][number]
 export interface Me {
   id: string, name: string, owns: boolean, lists: { id: string, name: string, icon: string, own: boolean }[], redo: boolean,
   reviews: number, pick: Record<Kind, boolean>,
+  languages: { sound: string | null, words: string | null, tv: boolean, account: boolean, house: string | null, codes: string[] } | null,
   late: boolean, asks: boolean, mayRequest: boolean, mayPlay: boolean, cleans: boolean, low: boolean,
   failed: { id: number, kind: string, name: string }[], synced: number, pushKey: string | null,
   types: { id: PartName, name: string }[], source: string, boss: string, mains: { id: string, name: string }[]   // the owner of the house; whose "Done with it" counts
@@ -33,6 +34,9 @@ export const allTypes = () => useMe().value?.types ?? []
 export const typeName = (p: PartName) => allTypes().find(t => t.id === p)?.name ?? ''
 export const inText = (p: PartName) => p === 'anime' ? 'anime' : typeName(p)   // in a sentence
 export const typeChoice = () => allTypes().length > 1 ? allTypes().map(t => ({ part: t.id })) : []   // for KindSwitch
+
+// Languages by the browser's own names for them, in the order of those.
+export const languageNames = (codes: string[]) => { const n = new Intl.DisplayNames(['en'], { type: 'language' }); return codes.map(id => ({ id, name: n.of(id) ?? id })).sort((a, b) => a.name.localeCompare(b.name)) }
 
 export const useToast = () => useState<string>('toast', () => '')
 export const useToastUndo = () => useState<{ go: () => void, word: string } | null>('toast-undo', () => null)

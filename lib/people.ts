@@ -1,6 +1,7 @@
 // People and groups: what the admin page (lib/, server/api/admin) and a group's owner (Settings) may change.
 import { genreNames, listed } from './categories.ts'
-import { all, mains, one, run, stylesOf, tx, plainEmail, USER, type DB } from './db.ts'
+import { all, can, mains, one, run, stylesOf, tx, plainEmail, USER, type DB } from './db.ts'
+import { CODES, houseLanguage } from './languages.ts'
 import { letters, membersOf, Refused, takesOf, setTakes, type Kind } from './lists.ts'
 
 const text = (v: unknown, what: string) => { const s = String(v ?? '').trim().slice(0, 30); if (!s) throw new Refused(`${what} is needed.`); return s }
@@ -58,7 +59,7 @@ export function everything(db: DB) {
   return {
     people: people.map(p => ({ ...p, account: ofPerson(p)?.name ?? p.id, direct: p.direct === 1, main: p.main === 1, solo: membersOf(db, p.id).join() === p.id, jellyfin: !!ofPerson(p),
       phones: one(db, 'SELECT COUNT(*) n FROM phones WHERE person = ?', p.id)!.n as number, trouble: (one(db, 'SELECT value FROM meta WHERE key = ?', `phone ${p.id}`)?.value ?? null) as string | null })),
-    groups: groups(db), categories: listed(db), genres: genreNames, unknown: inJellyfin.filter(u => !people.some(p => ofPerson(p) === u)).map(u => u.name),   // Jellyfin users Rankarr doesn't have
+    tv: can(db, 'tv'), language: houseLanguage(db), languages: CODES, groups: groups(db), categories: listed(db), genres: genreNames, unknown: inJellyfin.filter(u => !people.some(p => ofPerson(p) === u)).map(u => u.name),   // Jellyfin users Rankarr doesn't have
   }
 }
 export function savePerson(db: DB, b: { id?: unknown, name?: unknown, email?: unknown, solo?: unknown, direct?: unknown, main?: unknown }, isNew = false) {

@@ -54,7 +54,6 @@ services:
       TV_USER: ${TV_USER:-}
       TV_APP: ${TV_APP:-}
       TV_FULLSCREEN: ${TV_FULLSCREEN:-}
-      SUBTITLES: ${SUBTITLES:-}
       NOTIFY_HOURS: ${NOTIFY_HOURS:-}
       WEEKLY_HOURS: ${WEEKLY_HOURS:-}
       SYNC_SECONDS: ${SYNC_SECONDS:-}

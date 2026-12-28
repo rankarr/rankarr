@@ -7,6 +7,7 @@ import { askDecided, askNightly, follow, nightOf } from './ahead.ts'
 import { anilist, jellyfin, seerr } from './apps.ts'
 import { answer, dueSeasons, readSeason, tidy } from './find.ts'
 import { starNews, sync } from './sync.ts'
+import { giveLanguages } from './languages.ts'
 import { doTasks } from './tasks.ts'
 import { kept, measure, readSpace } from './going.ts'
 import { moveOn } from '../lib/lists.ts'
@@ -26,6 +27,7 @@ const log = (m: string) => console.log(new Date().toISOString().slice(0, 19).rep
 
 for (const k of ['JELLYFIN_KEY', 'SEERR_KEY', 'PUBLIC_ORIGIN']) if (!E[k]) log(`not set: ${k} (README "Settings")`)
 for (const w of wrong) log(w)
+run(db, "INSERT OR REPLACE INTO meta VALUES ('write', ?)", JSON.stringify([...write]))   // the pages offer only what is on
 if (!write.size) log('WRITE is empty: only reading, and logging what would be changed')
 let syncError: string | null = null
 let stop = false
@@ -86,7 +88,7 @@ async function tvLoop() {
 async function taskLoop() {
   while (!stop) {
     answers(); plays()
-    try { if (await doTasks(db, jf, sr, write, log)) readAgain() } catch (e) { log(`tasks: ${e instanceof Error ? e.message : e}`) }
+    try { if (await doTasks(db, jf, sr, write, log)) readAgain(); await giveLanguages(db, jf, write, log) } catch (e) { log(`tasks: ${e instanceof Error ? e.message : e}`) }
     await sleep(2000)
   }
 }

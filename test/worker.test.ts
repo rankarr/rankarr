@@ -13,6 +13,8 @@ import { anilist, airingOf, isNewSeason, jellyfin, seerr, traitsOf, withSaid } f
 import { answer, dueSeasons, readSeason, tidy } from '../worker/find.ts'
 import { starNews, sync } from '../worker/sync.ts'
 import { doTasks } from '../worker/tasks.ts'
+import { setLanguages } from '../lib/languages.ts'
+import { giveLanguages } from '../worker/languages.ts'
 import { fakes, type Made } from './fakes.ts'
 
 const film = (name: string, tmdb: number): Made => ({ type: 'Movie', name, tmdb, year: 2020, rating: 7, genres: ['Action'] })
@@ -276,4 +278,16 @@ test('an id from the database never leads a call with a key somewhere else, and 
   assert.deepEqual(asked, [])
   await assert.rejects(sr.users(), /HTTP 302/); assert.deepEqual(asked, ['GET /away/user?take=200 key'])
   await jf.setPlayed('u-casey', '0123abcdef', false); assert.equal(asked[1], 'DELETE /UserPlayedItems/0123abcdef?userId=u-casey ')
+})
+test('languages: each person\'s own Jellyfin account gets what they chose, once, and keeps the rest', async (t) => {
+  const f = fakes([], [], ['casey', 'connie']); const base = await f.start(); t.after(() => f.server.close()); const jf = jellyfin(base, 'jk'); const log: string[] = []
+  const db = open(mkdtempSync(join(tmpdir(), 'rankarr-lang-'))); const give = (w: string, now = Date.now()) => giveLanguages(db, jf, new Set([w]), m => log.push(m), now)
+  await give('languages'); assert.equal(f.conf.size, 0)   // nobody chose anything
+  setLanguages(db, 'connie', { sound: 'original', words: 'de' }); await give('tv'); await give('tv'); assert.equal(f.conf.size, 0); assert.equal(log.length, 1); assert.match(log[0]!, /^dry: languages for connie/)
+  await give('languages'); assert.deepEqual(f.conf.get('connie'), { SubtitleMode: 'Smart', MyMediaExcludes: ['kept'], AudioLanguagePreference: 'OriginalLanguage', PlayDefaultAudioTrack: false, SubtitleLanguagePreference: 'deu' })
+  f.conf.set('connie', { SubtitleMode: 'Always' }); await give('languages'); assert.deepEqual(f.conf.get('connie'), { SubtitleMode: 'Always' })   // changed in Jellyfin itself afterwards
+  setLanguages(db, 'connie', { sound: null, words: 'none' }); await give('languages'); assert.deepEqual(f.conf.get('connie'), { SubtitleMode: 'None' })
+  setLanguages(db, 'alice', { sound: 'fr', words: null }); await give('languages'); await give('languages'); assert.equal(log.filter(l => /failed: languages for alice/.test(l)).length, 1)   // not in Jellyfin: not again at once
+  run(db, "UPDATE people SET sound = 'constructor' WHERE id = 'casey'"); await give('languages'); assert.ok(!f.conf.has('casey'))   // the web app can write this table
+  await give('languages', Date.now() + 6 * 60_000); assert.equal(log.filter(l => /failed: languages for alice/.test(l)).length, 2)
 })
