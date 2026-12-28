@@ -30,8 +30,9 @@ It is a website that installs as an app on a phone, with notifications.
 3. **Keys:** in Jellyfin, Dashboard, API Keys, make one for Rankarr. Seerr's is under Settings, General.
 4. Fill in `.env`. Every setting is explained below.
 5. `docker compose up -d --build`. The tests are part of the build, so the first time takes a few minutes.
-6. Open the admin page (`https://` and your `ADMIN_HOST`), and add your people and groups. A person is a Jellyfin user name and the email address they sign in with.
-7. Open Rankarr's own address, sign in, and swipe.
+6. Let your computer trust the admin page's certificate: `docker compose cp caddy:/data/caddy/pki/authorities/local/root.crt rankarr.crt`, then add that file to your browser's or computer's trusted authorities. Don't get used to clicking the warning away: it is what tells you when somebody else answers.
+7. Open the admin page (`https://` and your `ADMIN_HOST`), and add your people and groups. A person is a Jellyfin user name and the email address they sign in with.
+8. Open Rankarr's own address, sign in, and swipe.
 
 It starts by **only reading**: `WRITE` is empty, and `docker compose logs rankarr-worker` says what it would have changed. Happy with that? Switch things on one at a time.
 

@@ -6,6 +6,10 @@ Say what somebody could do with it, and how to see it happen. Rankarr is made in
 
 Only the newest version gets fixes.
 
+## How far somebody would get
+
+The web app is the only part the internet can reach, and it holds no keys. Whoever took it over could still change everything in Rankarr's own database: favourites, votes, who may sign in. Through the worker they could mark things as watched, start something on the TV and ask Seerr for titles, as far as `WRITE` allows. They shouldn't be able to get a key, delete anything in Jellyfin, or make the worker call another address. If you find a way, please report it.
+
 ## What counts
 
 - Getting in without being signed in, or acting as somebody else.
