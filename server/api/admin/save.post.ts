@@ -1,4 +1,6 @@
 import * as C from '../../../lib/categories.ts'
+import { tx } from '../../../lib/db.ts'
+import { setHouse } from '../../../lib/house.ts'
 import { setHouseLanguage } from '../../../lib/languages.ts'
 import * as P from '../../../lib/people.ts'
 export default adminRoute(({ db, body }) => {
@@ -9,7 +11,7 @@ export default adminRoute(({ db, body }) => {
     case 'new-group': P.addGroup(db, body); break
     case 'move-group': P.moveGroup(db, body.id, body.way); break
     case 'remove-group': P.removeGroup(db, body.id); break
-    case 'language': setHouseLanguage(db, body.language); break
+    case 'settings': tx(db, () => { setHouse(db, body); if (body.language !== undefined) setHouseLanguage(db, body.language) }); break
     case 'category': C.change(db, body.id, body); break
     case 'new-category': C.add(db, body); break
     case 'move-category': C.move(db, body.id, body.way); break

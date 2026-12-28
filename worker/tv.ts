@@ -2,8 +2,7 @@
 // The TV is signed in to Jellyfin as a user of its own (TV_USER). docs/how-it-works.md "Play on TV".
 import { inJellyfin } from './accounts.ts'
 import { all, one, run, TV_USER, type DB } from '../lib/db.ts'
-import { APP } from '../lib/name.ts'
-import { FULL_SCREEN, TV_APP } from '../lib/settings.ts'
+import { appName, house } from '../lib/house.ts'
 import { membersOf, Refused } from '../lib/lists.ts'
 import type { Message } from './push.ts'
 import { forTv } from '../lib/languages.ts'
@@ -41,7 +40,8 @@ export function tv(db: DB, jf: Jellyfin, write: Set<string>, log: (m: string) =>
   // user's marks shows up in Jellyfin as a session of the TV's user as well, on the device "Jellyfin Server" (seen 2026-12-25): that is no TV.
   async function screen() {
     const s = (await jf.sessions()).filter(s => String(s.UserName).toLowerCase() === TV_USER && text(s.Id) && s.DeviceName !== 'Jellyfin Server')
-    return s.sort((a, b) => Number(!!b.NowPlayingItem) - Number(!!a.NowPlayingItem) || Number(b.Client === TV_APP) - Number(a.Client === TV_APP) || String(b.LastActivityDate).localeCompare(String(a.LastActivityDate)))[0]
+    const app = house(db).tvApp
+    return s.sort((a, b) => Number(!!b.NowPlayingItem) - Number(!!a.NowPlayingItem) || Number(b.Client === app) - Number(a.Client === app) || String(b.LastActivityDate).localeCompare(String(a.LastActivityDate)))[0]
   }
   // Which sound and subtitles; null: as Jellyfin has it. Never a reason not to play. on: what the TV has now, else what it would take.
   async function tracksOf(u: string, item: string, fresh: boolean, on?: { sound: number, words: number | null }) {
@@ -145,8 +145,8 @@ export function tv(db: DB, jf: Jellyfin, write: Set<string>, log: (m: string) =>
     const u = await me(); if (!u) throw new Refused('Jellyfin has no user for the TV yet.')
     let s = await screen()
     if (s && s.SupportsRemoteControl !== true) { await jf.listens(String(s.Id)); s = await screen() }
-    if (!s) throw new Refused(`The TV is not on, or ${TV_APP} is not open there.`)
-    if (s.SupportsRemoteControl !== true) throw new Refused(`The TV is not listening. Wake it up, or close ${TV_APP} there and open it again.`)
+    if (!s) throw new Refused(`The TV is not on, or ${house(db).tvApp} is not open there.`)
+    if (s.SupportsRemoteControl !== true) throw new Refused(`The TV is not listening. Wake it up, or close ${house(db).tvApp} there and open it again.`)
     const cur = playing(db)
     if (cur?.state === 'starting' && Date.now() - cur.at < START) throw new Refused('It is starting already.')
     // Their own makes room by itself; what others watch, or was started by hand, doesn't (Connie, 2026-12-25).
@@ -244,7 +244,7 @@ export function tv(db: DB, jf: Jellyfin, write: Set<string>, log: (m: string) =>
     if (part?.state === 'part' && part.back === 0 && part.at > (one(db, 'SELECT at FROM tv_runs WHERE title = ?', title)?.at ?? 0)) was.ticks = part.ticks   // the TV has overwritten it by now
     const id = Number(run(db, "INSERT INTO plays (item, title, name, list, person, people, away, was, state, asked, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'on', ?, ?)",
       item, title, i.Type === 'Movie' ? '' : label(i), same?.list ?? null, same?.person ?? null, same?.people ?? '[]', same?.away ?? '[]', JSON.stringify(was), Number(!same), Date.now()).lastInsertRowid)
-    log(`tv: ${nameOf(title)} ${label(i)} ${same ? `goes on for ${same.list}` : `was not started from ${APP}`}`)
+    log(`tv: ${nameOf(title)} ${label(i)} ${same ? `goes on for ${same.list}` : `was not started from ${appName(db)}`}`)
     return id
   }
   function follow(p: Play, s: Json) {
@@ -284,7 +284,7 @@ export function tv(db: DB, jf: Jellyfin, write: Set<string>, log: (m: string) =>
         run(db, "UPDATE plays SET state = 'on', at = ? WHERE id = ?", Date.now(), p.id)
         const id = String(s!.Id); log(`tv: began after ${((Date.now() - p.at) / 1000).toFixed(1)} s`)
         // Straight away (owner). Full screen is a switch, so once only; the TV leaves it by itself at the end.
-        if (FULL_SCREEN) try { await jf.fullScreen(id) } catch (e) { log(`tv: ${e instanceof Error ? e.message : e}`) }
+        if (house(db).fullScreen) try { await jf.fullScreen(id) } catch (e) { log(`tv: ${e instanceof Error ? e.message : e}`) }
         at = { play: p.id, ticks: p.start, still: false, runtime: num(i!.RunTimeTicks) ?? 0, saved: Date.now(), jump: p.start && !right(p, num(s!.PlayState?.PositionTicks) ?? 0) ? Date.now() : 0 }
         return
       }

@@ -55,11 +55,17 @@ await step('the admin page wants its login, and the app itself has no such page'
   const ask = (path, o) => adm.evaluate(async ([p, o]) => (await fetch(p, o)).status, [path, o]); assert.deepEqual([await ask('/api/admin/all'), await ask('/api/admin/save', { method: 'POST', body: '{}' }), await ask('/api/me')], [401, 401, 404])
   assert.equal((await fetch(`${adminAt}/api/admin/login`, { method: 'POST', body: JSON.stringify({ name: 'demo-admin', password: 'demo' }), headers: { 'Content-Type': 'application/json', Origin: 'https://elsewhere.example' } })).status, 403)
   await adm.getByLabel('User name').fill('demo-admin'); await adm.getByLabel('Password').fill('wrong'); await adm.getByRole('button', { name: 'Sign in' }).click(); await adm.getByText('Wrong user name or password.').waitFor()
-  await adm.getByLabel('Password').fill('demo'); await adm.getByRole('button', { name: 'Sign in' }).click(); await adm.getByRole('tab', { name: 'People', selected: true }).waitFor(); assert.deepEqual(await adm.getByRole('tab').allInnerTexts(), ['People', 'Groups', 'Categories', 'Watched elsewhere']); assert.equal(await adm.getByRole('region').count(), 1)
+  await adm.getByLabel('Password').fill('demo'); await adm.getByRole('button', { name: 'Sign in' }).click(); await adm.getByRole('tab', { name: 'People', selected: true }).waitFor(); assert.deepEqual(await adm.getByRole('tab').allInnerTexts(), ['People', 'Groups', 'Categories', 'Watched elsewhere', 'Settings']); assert.equal(await adm.getByRole('region').count(), 1)
   assert.equal(problems.length, 4); assert.ok(problems.splice(0).every(x => x.includes('404')))   // the ones just asked for
 })
-await step('the language of the house', async () => {
-  const s = adm.getByLabel('Language of the house'); await s.selectOption('en'); await adm.getByText('Saved').waitFor(); assert.equal(await s.inputValue(), 'en')
+await step('Settings on the admin page: saved together, refused with a reason, and there at once', async () => {
+  const tab = adm.getByRole('tab', { name: 'Settings' }); await tab.click(); const save = adm.getByRole('region', { name: 'Settings' }).getByRole('button', { name: 'Save' }); assert.equal(await save.isDisabled(), true)
+  await adm.getByLabel('Language of the house').selectOption('en'); await adm.getByLabel('Jellyfin users to leave out').fill('Seerr-admin'); await adm.getByLabel('Tell me when less is free than').fill('2.5'); await adm.getByLabel('The weekly one: from').selectOption('22'); await adm.getByLabel('The weekly one: until').selectOption('24')
+  await tab.getByLabel("something here isn't saved yet").waitFor(); await save.click(); await adm.getByText('so it would never come').waitFor(); assert.equal(await adm.getByLabel('Tell me when less is free than').inputValue(), '2.5')   // what was typed stays
+  await adm.getByLabel('The weekly one: from').selectOption('17'); await adm.getByLabel('The weekly one: until').selectOption('21'); await adm.getByLabel('What it is called').fill('Film & <club>'); await save.click(); await adm.getByText('Settings saved').waitFor(); assert.equal(await save.isDisabled(), true); await shot(adm, 'admin-settings')
+  await adm.reload(); await adm.getByRole('heading', { name: 'Film & <club> admin' }).waitFor(); assert.deepEqual([await adm.getByLabel('Language of the house').inputValue(), await adm.getByLabel('The weekly one: from').inputValue(), await adm.getByLabel('Jellyfin users to leave out').inputValue()], ['en', '17', 'seerr-admin'])
+  await adm.getByLabel('What it is called').fill('Rankarr'); await save.click(); await adm.getByText('Settings saved').waitFor(); await adm.getByRole('tab', { name: 'People' }).click(); await adm.reload(); await adm.getByRole('heading', { name: 'Rankarr admin' }).waitFor()
+  assert.equal(await adm.locator('datalist#jellyfin option[value=seerr-admin]').count(), 0)
 })
 await step('the emails go in there', async () => {
   const mail = id => adm.getByLabel(`Email of ${id}`)

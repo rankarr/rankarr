@@ -9,7 +9,6 @@ import { inJellyfin, inSeerr, mayRequest, plainId } from './accounts.ts'
 import { airingOf, isNewSeason, list, num, text, tmdbPoster, traitsOf, withSaid, type Jellyfin, type Json, type Said, type Seerr } from './apps.ts'
 
 // Where Sonarr and Radarr keep what is theirs. Anything else (the Anime archive, the media share) never goes through "Done with it".
-const hidden = new Set([TV_USER, ...(process.env.HIDE_USERS ?? '').split(',').map(s => s.trim().toLowerCase())])   // Jellyfin users the admin page doesn't offer
 const folders = (process.env.MEDIA_DIRS ?? '').split(',').map(s => s.trim().replace(/\/+$/, '')).filter(Boolean)
 export const isOurs = (path: unknown, dirs = folders) => typeof path === 'string' && !path.split('/').includes('..') && (!dirs.length || dirs.some(d => path.startsWith(`${d}/`) && path.length > d.length + 1))
 
@@ -97,7 +96,7 @@ export async function sync(db: DB, dir: string, jf: Jellyfin, sr: Seerr) {
 
   // --- Jellyfin: who has watched what
   const { users, of } = await inJellyfin(db, jf)
-  run(db, "INSERT OR REPLACE INTO meta VALUES ('jellyfin-users', ?)", JSON.stringify(users.map(u => ({ id: plainId(u.id), name: u.name.toLowerCase() })).filter(u => !hidden.has(u.name)).sort((a, b) => a.name.localeCompare(b.name))))   // for the admin page
+  run(db, "INSERT OR REPLACE INTO meta VALUES ('jellyfin-users', ?)", JSON.stringify(users.map(u => ({ id: plainId(u.id), name: u.name.toLowerCase() })).filter(u => u.name !== TV_USER).sort((a, b) => a.name.localeCompare(b.name))))   // for the admin page
   const more: { who: string, had: number, id: number }[] = []   // had seen it all, and now there is a season they haven't begun
   for (const who of people) {
     const user = of.get(who)?.id

@@ -4,7 +4,7 @@ import { inSeerr, mayRequest } from './accounts.ts'
 import { all, one, run, tx, type DB } from '../lib/db.ts'
 import { askers, decided, inTurns, TOP, type Wish } from '../lib/ahead.ts'
 import { comingOf, membersOf } from '../lib/lists.ts'
-import { A_NIGHT, AHEAD_AT, STOP_UNDER } from '../lib/settings.ts'
+import { house } from '../lib/house.ts'
 import { airingOf, list, num, text, type Json, type Seerr } from './apps.ts'
 
 const DAY = 86_400_000
@@ -91,8 +91,8 @@ const once = (log: (m: string) => void, line: string) => { if (!said.has(line)) 
 async function send(db: DB, sr: Seerr, rows: Row[], write: Set<string>, log: (m: string) => void, now: number) {
   if (!rows.length) return
   if (!write.has('ahead')) { for (const r of rows) once(log, `dry: would ask for ${saying(db, r)}`); return }
-  const free = STOP_UNDER ? await sr.free() : Infinity
-  if (free === null || free < STOP_UNDER) { once(log, `ahead: nothing asked for, ${free === null ? 'nobody says how much room there is' : `${(free / 1e12).toFixed(1)} TB free`}`); return }
+  const least = house(db).stopUnder * 1e12; const free = least ? await sr.free() : Infinity
+  if (free === null || free < least) { once(log, `ahead: nothing asked for, ${free === null ? 'nobody says how much room there is' : `${(free / 1e12).toFixed(1)} TB free`}`); return }
   for (const r of rows) {
     const fresh = r.retry === undefined ? await sr.request(null, r.kind, r.tmdb, r.seasons) : await sr.retry(r.retry)
     wrote(db, r.title, r.kind === 'film' ? [0] : r.seasons, r.why, r.who, now); log(`${r.retry !== undefined ? 'asked for again, Seerr could not pass it on:' : fresh ? 'asked for' : 'Seerr had this already:'} ${saying(db, r)}`)
@@ -110,14 +110,14 @@ export async function askDecided(db: DB, sr: Seerr, write: Set<string>, log: (m:
   }
   await send(db, sr, rows, write, log, now)
 }
-// The favourites: once a night, a few. Is it time? The day it counts for, for 40 minutes from AHEAD_AT, also past midnight; else null.
-export function nightOf(now: Date, at = AHEAD_AT): string | null {
+// The favourites: once a night, a few. Is it time? The day it counts for, for 40 minutes from then (minutes since midnight), also past midnight; else null.
+export function nightOf(now: Date, at: number): string | null {
   const late = (now.getHours() * 60 + now.getMinutes() - at + 1440) % 1440
   return late < 40 ? new Date(now.getTime() - late * 60_000).toLocaleDateString('sv') : null
 }
 export async function askNightly(db: DB, sr: Seerr, write: Set<string>, log: (m: string) => void, now = Date.now()) {
   const may = mayRequest(await inSeerr(db, sr))
-  const rows = (await favourites(db, sr, may, now)).filter(r => r.state === 'ask').filter((r, i, l) => l.findIndex(x => x.title === r.title) === i).slice(0, A_NIGHT)
+  const rows = (await favourites(db, sr, may, now)).filter(r => r.state === 'ask').filter((r, i, l) => l.findIndex(x => x.title === r.title) === i).slice(0, house(db).aNight)
   said.clear(); await send(db, sr, rows, write, log, now)
 }
 // Is what was asked for downloading, or here? A film is here when Jellyfin has it (sync.ts), a season when Seerr says so.

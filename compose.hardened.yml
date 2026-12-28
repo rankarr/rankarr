@@ -21,8 +21,6 @@ services:
       TRUSTED_PROXY: 172.29.80.2   # cloudflared, below
       ACCESS_ISSUER: ${ACCESS_ISSUER}
       ACCESS_AUD: ${ACCESS_AUD}
-      LOW_UNDER_TB: ${LOW_UNDER_TB:-}   # empty, here and below: the default (README, "Settings")
-      APP_NAME: ${APP_NAME:-}
       SOURCE_URL: ${SOURCE_URL:-}
     networks: [rankarr]
     healthcheck: &health
@@ -45,21 +43,11 @@ services:
       SEERR_KEY: ${SEERR_KEY}
       WRITE: ${WRITE}
       MEDIA_DIRS: ${MEDIA_DIRS}
-      HIDE_USERS: ${HIDE_USERS:-}
-      STOP_UNDER_TB: ${STOP_UNDER_TB:-}
-      LOW_UNDER_TB: ${LOW_UNDER_TB:-}
-      AHEAD_AT: ${AHEAD_AT:-}
-      AHEAD_PER_NIGHT: ${AHEAD_PER_NIGHT:-}
-      REQUESTS_PER_PERSON: ${REQUESTS_PER_PERSON:-}
+      REQUESTS_PER_PERSON: ${REQUESTS_PER_PERSON:-}   # empty, here and below: the default (README, "Settings")
       REQUESTS_PER_DAY: ${REQUESTS_PER_DAY:-}
       TV_USER: ${TV_USER:-}
-      TV_APP: ${TV_APP:-}
-      TV_FULLSCREEN: ${TV_FULLSCREEN:-}
-      NOTIFY_HOURS: ${NOTIFY_HOURS:-}
-      WEEKLY_HOURS: ${WEEKLY_HOURS:-}
       SYNC_SECONDS: ${SYNC_SECONDS:-}
       STARS_SECONDS: ${STARS_SECONDS:-}
-      APP_NAME: ${APP_NAME:-}
     networks: [rankarr]
     healthcheck: *health
 
@@ -72,7 +60,6 @@ services:
       OWNER: ${OWNER}
       OWNER_EMAIL: ${OWNER_EMAIL}
       ADMIN: "1"
-      APP_NAME: ${APP_NAME:-}
       ADMIN_USERNAME: ${ADMIN_USERNAME}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD}
       ADMIN_ORIGIN: https://${ADMIN_HOST}

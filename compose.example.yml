@@ -30,21 +30,11 @@ services:
       SEERR_KEY: ${SEERR_KEY}
       WRITE: ${WRITE}
       MEDIA_DIRS: ${MEDIA_DIRS}
-      HIDE_USERS: ${HIDE_USERS:-}
-      STOP_UNDER_TB: ${STOP_UNDER_TB:-}
-      LOW_UNDER_TB: ${LOW_UNDER_TB:-}
-      AHEAD_AT: ${AHEAD_AT:-}
-      AHEAD_PER_NIGHT: ${AHEAD_PER_NIGHT:-}
-      REQUESTS_PER_PERSON: ${REQUESTS_PER_PERSON:-}
+      REQUESTS_PER_PERSON: ${REQUESTS_PER_PERSON:-}   # empty, here and below: the default (README, "Settings")
       REQUESTS_PER_DAY: ${REQUESTS_PER_DAY:-}
       TV_USER: ${TV_USER:-}
-      TV_APP: ${TV_APP:-}
-      TV_FULLSCREEN: ${TV_FULLSCREEN:-}
-      NOTIFY_HOURS: ${NOTIFY_HOURS:-}
-      WEEKLY_HOURS: ${WEEKLY_HOURS:-}
       SYNC_SECONDS: ${SYNC_SECONDS:-}
       STARS_SECONDS: ${STARS_SECONDS:-}
-      APP_NAME: ${APP_NAME:-}   # empty, here and above: the default (README, "Settings")
       SOURCE_URL: ${SOURCE_URL:-}
     networks: [rankarr]
     healthcheck:   # the pages, the admin page and the worker

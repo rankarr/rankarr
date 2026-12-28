@@ -8,6 +8,7 @@ import { all, one, run } from '../lib/db.ts'
 import { open } from './house.ts'
 import * as L from '../lib/lists.ts'
 import { addPhone, isPushService, removePhone } from '../lib/phones.ts'
+import { setHouse } from '../lib/house.ts'
 import { savePerson } from '../lib/people.ts'
 import { encrypt, pushKeys, send } from '../worker/push.ts'
 import { notify, SETTLE } from '../worker/notify.ts'
@@ -124,6 +125,11 @@ test('the disks are filling up: only the owner hears it, by day, once a week for
   assert.deepEqual(await said(at(10)), [['casey', '2.8 TB left on the disks', 'Nothing is on the Going list. Mark what you are done with, to have something to pick from.']])
   run(w.db, 'UPDATE titles SET ours = 1, bytes = 40000000000, airing = 0'); for (const id of [1, 2]) for (const p of ['casey', 'connie']) { L.act(w.db, p, id, 'seen'); L.act(w.db, p, id, 'done') }
   room(2.8e12, at(10, 9)); assert.deepEqual(await said(at(10, 9)), []); room(2.8e12, at(10, 13)); assert.deepEqual((await said(at(10, 13))).map(x => x[2]), ['You and Connie are done with 2 titles, 80 GB together. Pick what can go.'])
+})
+test('the hours and the room the owner chose', async (t) => {
+  const w = await world(t); quiet(w.db, 'us', 'office', 'students'); w.phone('casey'); await w.go(at(3)); w.took(); setHouse(w.db, { notify: { from: 2, to: 4 }, weekly: { from: 2, to: 4 }, lowUnder: 1 })
+  const said = async (free: number, now: number) => { run(w.db, "INSERT OR REPLACE INTO meta VALUES ('space', ?)", JSON.stringify({ free, at: now })); await w.go(now); return w.took().filter(m => m[2] === '/clean').length }
+  assert.deepEqual([await said(1.5e12, at(3)), await said(0.9e12, at(10)), await said(0.9e12, at(3))], [0, 0, 1])
 })
 test('another email address, or none: that person\'s phones are forgotten until they are back', async (t) => {
   const w = await world(t); w.phone('connie'); w.phone('casey'); const n = () => all(w.db, 'SELECT person FROM phones ORDER BY person').map(p => p.person)

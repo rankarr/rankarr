@@ -5,10 +5,10 @@ import { fileURLToPath } from 'node:url'
 import { open } from './lib/db.ts'
 
 type Env = Record<string, string | undefined>
-const ALL = ['PATH', 'HOME', 'TZ', 'NODE_ENV', 'DATA_DIR', 'OWNER', 'OWNER_EMAIL', 'APP_NAME', 'PUSH_DEMO']
-export const WEB = ['PUBLIC_ORIGIN', 'TRUSTED_PROXY', 'ACCESS_ISSUER', 'ACCESS_AUD', 'LOW_UNDER_TB', 'SOURCE_URL']
+const ALL = ['PATH', 'HOME', 'TZ', 'NODE_ENV', 'DATA_DIR', 'OWNER', 'OWNER_EMAIL', 'PUSH_DEMO']
+export const WEB = ['PUBLIC_ORIGIN', 'TRUSTED_PROXY', 'ACCESS_ISSUER', 'ACCESS_AUD', 'SOURCE_URL']
 export const ADMIN = ['ADMIN_ORIGIN', 'ADMIN_PROXY', 'ADMIN_USERNAME', 'ADMIN_PASSWORD']
-const NOT_THE_WORKER = [...WEB.filter(k => !['PUBLIC_ORIGIN', 'LOW_UNDER_TB'].includes(k)), ...ADMIN, 'ADMIN']
+const NOT_THE_WORKER = [...WEB.filter(k => k !== 'PUBLIC_ORIGIN'), ...ADMIN, 'ADMIN']
 export function parts(env: Env): { name: string, file: string, env: Env }[] {
   const only = (names: string[], more: Env): Env => ({ ...Object.fromEntries([...ALL, ...names].filter(k => env[k] !== undefined).map(k => [k, env[k]])), ...more })
   return [

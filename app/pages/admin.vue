@@ -4,9 +4,11 @@ import type { Rules } from '~/components/CategoryRules.vue'
 interface Person { id: string, account: string, name: string, email: string | null, solo: boolean, direct: boolean, main: boolean, jellyfin: boolean, phones: number, trouble: string | null }
 interface Group { id: string, name: string, icon: string, owner: string, members: string[], series: PartName[], film: PartName[] }
 interface Category { id: string, name: string, rules: Rules, film: number, series: number }
-interface All { people: Person[], groups: Group[], categories: Category[], genres: { id: string, name: string }[], unknown: string[], tv: boolean, language: string | null, languages: string[] }
+interface Hours { from: number, to: number }
+interface House { name: string, notify: Hours, weekly: Hours, aheadAt: string, aNight: number, stopUnder: number, lowUnder: number, tvApp: string, fullScreen: boolean, hidden: string[] }
+interface All { people: Person[], groups: Group[], categories: Category[], genres: { id: string, name: string }[], unknown: string[], tv: boolean, ahead: boolean, house: House, language: string | null, languages: string[] }
 const state = ref<'loading' | 'out' | 'in'>('loading')
-const nothing = (): All => ({ people: [], groups: [], categories: [], genres: [], unknown: [], tv: false, language: null, languages: [] })
+const nothing = (): All => ({ people: [], groups: [], categories: [], genres: [], unknown: [], tv: false, ahead: false, house: { name: '', notify: { from: 0, to: 0 }, weekly: { from: 0, to: 0 }, aheadAt: '', aNight: 0, stopUnder: 0, lowUnder: 0, tvApp: '', fullScreen: false, hidden: [] }, language: null, languages: [] })
 const d = ref(nothing())
 const was = ref<Record<string, string>>({})   // as saved, to see what has been changed since
 const note = ref(''); const bad = ref(false); const busy = ref(false)
@@ -16,10 +18,10 @@ const fresh = (): Group => ({ id: '', name: '', icon: '', owner: '', members: []
 const group = ref(fresh())
 
 // Tabs. The one that is open is in the address, so a reload stays there; what is typed in the others stays too.
-const TABS = [{ id: 'people', name: 'People' }, { id: 'groups', name: 'Groups' }, { id: 'categories', name: 'Categories' }, { id: 'elsewhere', name: 'Watched elsewhere' }]
+const TABS = [{ id: 'people', name: 'People' }, { id: 'groups', name: 'Groups' }, { id: 'categories', name: 'Categories' }, { id: 'elsewhere', name: 'Watched elsewhere' }, { id: 'settings', name: 'Settings' }]
 const tab = ref(TABS.find(t => `#${t.id}` === location.hash)?.id ?? 'people')
 const open = (id: string) => { tab.value = id; note.value = ''; history.replaceState(history.state, '', `#${id}`) }
-const unsaved = (id: string) => id === 'people' ? d.value.people.some(p => changed('p', p)) : id === 'groups' ? d.value.groups.some(g => changed('g', g)) : id === 'categories' && d.value.categories.some(c => changed('c', c))
+const unsaved = (id: string) => id === 'people' ? d.value.people.some(p => changed('p', p)) : id === 'groups' ? d.value.groups.some(g => changed('g', g)) : id === 'settings' ? edited.value : id === 'categories' && d.value.categories.some(c => changed('c', c))
 
 async function call<T>(path: string, body?: object): Promise<T> {
   const r = await fetch(`/api/admin/${path}`, { method: body ? 'POST' : 'GET', headers: body ? { 'Content-Type': 'application/json' } : {}, body: body && JSON.stringify(body) })
@@ -32,12 +34,20 @@ async function call<T>(path: string, body?: object): Promise<T> {
 // What is typed in other rows and not saved yet stays.
 function show(got: All, saved?: string) {
   const keep = <T extends { id: string }>(kind: string, now: T[], old: T[]) => now.map((x) => { const o = old.find(y => y.id === x.id); return o && `${kind} ${x.id}` !== saved && changed(kind, o) ? o : x })
-  const next = { people: keep('p', got.people, d.value.people), groups: keep('g', got.groups, d.value.groups), genres: got.genres, unknown: got.unknown, tv: got.tv, language: got.language, languages: got.languages,
+  const next = { people: keep('p', got.people, d.value.people), groups: keep('g', got.groups, d.value.groups), genres: got.genres, unknown: got.unknown, tv: got.tv, ahead: got.ahead, house: got.house, language: got.language, languages: got.languages,
     categories: keep('c', got.categories, d.value.categories).map(c => ({ ...c, ...((({ film, series }) => ({ film, series }))(got.categories.find(x => x.id === c.id)!)) })) }
   was.value = Object.fromEntries([...got.people.map(p => [`p ${p.id}`, JSON.stringify(p)]), ...got.groups.map(g => [`g ${g.id}`, key(g)]), ...got.categories.map(c => [`c ${c.id}`, ruled(c)])])
   const all = d.value.categories.map(c => c.id).join() !== got.categories.map(c => c.id).join()
+  if (!form.value || !edited.value || saved === 'settings') form.value = asForm(got)
+  saidSo.value = JSON.stringify(asForm(got))
   d.value = next; if (all) Object.assign(group.value, { series: fresh().series, film: fresh().film })
 }
+// Settings: one form, saved together.
+type Form = Omit<House, 'hidden'> & { hidden: string, language: string }
+const asForm = (a: All): Form => ({ ...JSON.parse(JSON.stringify(a.house)) as House, hidden: a.house.hidden.join(', '), language: a.language ?? '' })
+const form = ref<Form | null>(null); const saidSo = ref(''); const edited = computed(() => !!form.value && JSON.stringify(form.value) !== saidSo.value)
+const saveSettings = () => run(async () => { const f = form.value!; show(await call<All>('save', { do: 'settings', ...f, hidden: f.hidden.split(',').map(x => x.trim()).filter(Boolean), language: f.language || null }), 'settings') }, 'Settings saved')
+const clock = (h: number) => `${String(h).padStart(2, '0')}:00`; const HOURS = Array.from({ length: 24 }, (_, h) => h)
 const key = (g: Group) => JSON.stringify([g.name, g.icon, g.owner, [...g.members].sort(), [...g.series].sort(), [...g.film].sort()])
 const ruled = (c: { name: string, rules: Rules }) => JSON.stringify([c.name, c.rules])
 const changed = (kind: string, x: { id: string }) => was.value[`${kind} ${x.id}`] !== undefined && was.value[`${kind} ${x.id}`] !== (kind === 'p' ? JSON.stringify(x) : kind === 'g' ? key(x as Group) : ruled(x as Category))
@@ -48,7 +58,7 @@ async function run(f: () => Promise<void>, done = '') {
 const load = async () => { show(await call<All>('all')); state.value = 'in' }
 load().catch((e) => { if (state.value !== 'out') note.value = e.message; state.value = 'out'; if (note.value === 'Sign in again.') note.value = '' })
 const signIn = () => run(async () => { await call('login', { ...login }); login.password = ''; await load() })
-const signOut = () => run(async () => { await call('logout', {}); state.value = 'out'; d.value = nothing() })
+const signOut = () => run(async () => { await call('logout', {}); state.value = 'out'; d.value = nothing(); form.value = null })
 const savePerson = (p: Person) => run(async () => show(await call<All>('save', { do: 'person', id: p.id, name: p.name, email: p.email, solo: p.solo, direct: p.direct, main: p.main }), `p ${p.id}`), `${p.name} saved`)
 const addPerson = () => run(async () => { show(await call<All>('save', { do: 'new-person', ...person })); Object.assign(person, { id: '', name: '', email: '', solo: false, direct: false, main: false }) }, `${person.name} added. Their address also has to be in the policy of your Cloudflare Access application.`)
 const saveGroup = (g: Group) => run(async () => show(await call<All>('save', { do: 'group', ...g }), `g ${g.id}`), `${g.name} saved`)
@@ -106,12 +116,9 @@ const flip = <T,>(l: T[], x: T) => l.includes(x) ? l.splice(l.indexOf(x), 1) : l
     </form>
   </main>
   <main v-else-if="state === 'in'" class="admin">
-    <header><h1>{{ APP }} admin</h1><p role="status" :class="bad ? 'names no' : 'names'">{{ note }}</p><button class="plain" :disabled="busy" @click="signOut">Sign out</button></header>
+    <header><h1>{{ APP }} admin</h1><p role="status" :class="bad ? 'names no' : 'names'">{{ tab === 'settings' ? '' : note }}</p><button class="plain" :disabled="busy" @click="signOut">Sign out</button></header>
     <div class="tabs" role="tablist" aria-label="Which part"><button v-for="t in TABS" :key="t.id" role="tab" :aria-selected="t.id === tab" @click="open(t.id)">{{ t.name }}<i v-if="unsaved(t.id)" aria-label="something here isn't saved yet" /></button></div>
     <section v-show="tab === 'people'" aria-label="People">
-      <p v-if="d.tv" class="house"><label><span class="nowrap">Language of the house</span> <select :value="d.language ?? ''" :disabled="busy" @change="run(async () => show(await call<All>('save', { do: 'language', language: ($event.target as HTMLSelectElement).value || null })), 'Saved')">
-        <option value="">Not set</option><option v-for="x in languageNames(d.languages)" :key="x.id" :value="x.id">{{ x.name }}</option></select></label>
-        <span class="muted small">What is spoken in another one gets subtitles in this on the TV, unless you choose otherwise in Rankarr's own Settings. Not set: no subtitles.</span></p>
       <p class="muted small">The email address is the one they sign in with. It also has to be in the policy of your Cloudflare Access application.
         <template v-if="d.tv">Plays from Browse: may start anything that is downloaded on the TV, for themselves (needs "Watches alone too"). Everybody in a group can already start what that group is on.</template>
         Has to be done with it: a title can only go from the disks once everybody ticked here has said "Done with it".</p>
@@ -192,13 +199,43 @@ const flip = <T,>(l: T[], x: T) => l.includes(x) ? l.splice(l.indexOf(x), 1) : l
         </template>
       </div>
     </section>
+    <section v-show="tab === 'settings'" aria-label="Settings">
+      <form v-if="form" class="set" @submit.prevent="saveSettings">
+        <fieldset class="panel"><legend>Name</legend>
+          <label>What it is called <input v-model="form.name" maxlength="30" aria-label="What it is called"></label>
+          <p class="muted small">On every page and in notifications. People see it the next time they open it; an icon already on a phone keeps the old name.</p></fieldset>
+        <fieldset class="panel"><legend>Notifications</legend>
+          <p v-for="x in ([['notify', 'All of them'], ['weekly', 'The weekly one']] as const)" :key="x[0]" class="line"><span>{{ x[1] }}</span> between
+            <select v-model="form[x[0]].from" :aria-label="`${x[1]}: from`"><option v-for="h in HOURS" :key="h" :value="h">{{ clock(h) }}</option></select> and
+            <select v-model="form[x[0]].to" :aria-label="`${x[1]}: until`"><option v-for="h in HOURS" :key="h" :value="h + 1">{{ clock(h + 1) }}</option></select></p>
+          <p class="muted small">The weekly one says what came up from somebody's backlog. "Skip the intro?" comes at any hour.</p></fieldset>
+        <fieldset v-if="d.ahead" class="panel"><legend>Asking for favourites ahead of time</legend>
+          <p class="line"><label>Every night at <input v-model="form.aheadAt" type="time" required aria-label="Every night at"></label> <label>at most <input v-model.number="form.aNight" type="number" min="0" max="20" required aria-label="Titles a night"> titles</label></p>
+          <p class="line"><label>Not with less free than <input v-model.number="form.stopUnder" type="number" min="0" max="1000" step="any" required aria-label="Not with less free than"> TB</label></p>
+          <p class="muted small">0 titles: none at night. 0 TB: never mind the room. What wins a vote is asked for at once, whatever the hour.</p></fieldset>
+        <fieldset class="panel"><legend>Room on the disks</legend>
+          <p class="line"><label>Tell me when less is free than <input v-model.number="form.lowUnder" type="number" min="0" max="1000" step="any" required aria-label="Tell me when less is free than"> TB</label></p>
+          <p class="muted small">0 means never.</p></fieldset>
+        <fieldset v-if="d.tv" class="panel"><legend>The TV</legend>
+          <label>Language of the house <select v-model="form.language" aria-label="Language of the house"><option value="">Not set</option><option v-for="x in languageNames(d.languages)" :key="x.id" :value="x.id">{{ x.name }}</option></select></label>
+          <p class="muted small">What is spoken in another one gets subtitles in this, unless you choose otherwise in Rankarr's own Settings. Not set: no subtitles.</p>
+          <label>The app on the TV <input v-model="form.tvApp" maxlength="60" aria-label="The app on the TV"></label>
+          <label class="tick"><input v-model="form.fullScreen" type="checkbox"> Switch it to full screen when something starts</label>
+          <p class="muted small">The app's name as on Jellyfin's dashboard. The switch goes both ways: untick it for an app that is full screen already.</p></fieldset>
+        <fieldset class="panel"><legend>Jellyfin users to leave out</legend>
+          <label>User names, with commas <input v-model="form.hidden" autocapitalize="none" autocomplete="off" aria-label="Jellyfin users to leave out"></label>
+          <p class="muted small">They aren't offered when you add a person: an account only used for managing, say.</p></fieldset>
+        <p class="line"><button :class="{ main: edited }" :disabled="busy || !edited">Save</button><b role="status" :class="bad ? 'names no' : 'names'">{{ tab === 'settings' ? note : '' }}</b></p>
+      </form>
+    </section>
   </main>
 </template>
 
 <style scoped>
 .login { min-height: 100%; display: grid; place-items: center; padding: 1rem; } .login form { width: min(100%, 360px); padding: 1.6rem; gap: 1rem; } label { display: grid; gap: .3rem; }
 .admin { max-width: 1320px; margin: 0 auto; padding: 2rem; display: grid; gap: 1.5rem; font-size: .95rem; } .admin section { display: grid; gap: .8rem; overflow-x: auto; }
-.nowrap { white-space: nowrap; } .house { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1rem; margin: 0; } .house label { display: flex; align-items: center; gap: .6rem; } .house select { min-height: 38px; padding: .35rem .6rem; }
+.set { display: grid; gap: 1rem; max-width: 44rem; } .set fieldset { margin: 0; min-width: 0; border: 0; padding: 1.1rem 1.3rem; display: grid; gap: .7rem; } .set legend { float: left; font-weight: 700; padding: 0; } .set p { margin: 0; }
+.set label, .line { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; } .line span { min-width: 7.5rem; } .set :is(input:not([type=checkbox]), select) { width: auto; min-height: 38px; padding: .35rem .6rem; } .set input[type=number] { width: 5.5rem; }
 .tabs { margin: 0; padding: 3px 0; } .tabs button { position: relative; } .tabs i { position: absolute; top: 3px; right: 6px; width: 9px; height: 9px; border-radius: 50%; background: var(--gold); }
 header { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 1.5rem; }
 table { border-collapse: collapse; width: 100%; min-width: 980px; } th { text-align: left; color: var(--muted); font-size: .8rem; font-weight: 600; padding: .4rem .6rem; } td { padding: .5rem .6rem; border-top: 1px solid var(--line); vertical-align: middle; }

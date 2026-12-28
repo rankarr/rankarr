@@ -1,34 +1,44 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { readFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { test } from 'node:test'
-import { amount, clock, hours, reads, whole, within, wrong, yes } from '../lib/settings.ts'
+import { one, run } from '../lib/db.ts'
+import { DEFAULTS, house, minutes, setHouse, within } from '../lib/house.ts'
+import { everything } from '../lib/people.ts'
+import { reads, whole, wrong } from '../lib/settings.ts'
 import { words } from '../lib/tv.ts'
 import { parts } from '../start.ts'
 import { nightOf } from '../worker/ahead.ts'
+import { open } from './house.ts'
 
 const from = (env: Record<string, string>) => JSON.parse(execFileSync(process.execPath, ['-e', "import('./lib/settings.ts').then(s => console.log(JSON.stringify(s)))"], { env: { PATH: process.env.PATH, ...env }, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }))
 
-test('without settings: what it has always done', () => {
-  const s = from({}); assert.deepEqual([s.STOP_UNDER, s.LOW_UNDER, s.NOTIFY, s.WEEKLY, s.AHEAD_AT, s.A_NIGHT, s.REQUESTS, s.A_DAY, s.TV_APP, s.FULL_SCREEN, s.SYNC, s.STARS, s.FAST, s.wrong],
-    [2e12, 3e12, { from: 9, to: 22 }, { from: 18, to: 21 }, 225, 4, 20, 60, 'Jellium Desktop', true, 900_000, 15_000, false, []])
+test('Docker: without settings what it has always done; what is not understood keeps the default and is said', () => {
+  const s = from({}); assert.deepEqual([s.REQUESTS, s.A_DAY, s.SYNC, s.STARS, s.FAST, s.wrong], [20, 60, 900_000, 15_000, false, []])
+  const t = from({ REQUESTS_PER_PERSON: '5', REQUESTS_PER_DAY: '0', SYNC_SECONDS: '1', STARS_SECONDS: '' }); assert.deepEqual([t.REQUESTS, t.A_DAY, t.SYNC, t.STARS, t.wrong.length], [5, 60, 900_000, 15_000, 2])
+  assert.match(t.wrong.join(), /REQUESTS_PER_DAY=0 is not understood: a whole number/); assert.deepEqual([whole({ W: '7' }, 'W', 1), wrong.length], [7, 0])
+  assert.deepEqual(['constructor', '__proto__', 'klingon'].map(reads), [null, null, null])
 })
-test('settings count, 0 is an answer, and empty is the default', () => {
-  const s = from({ STOP_UNDER_TB: '0', LOW_UNDER_TB: '0.5', TV_APP: 'Jellyfin Media Player', AHEAD_PER_NIGHT: '0', SYNC_SECONDS: '1800', NOTIFY_HOURS: '' })
-  assert.deepEqual([s.STOP_UNDER, s.LOW_UNDER, s.FULL_SCREEN, s.A_NIGHT, s.SYNC, s.FAST, s.NOTIFY.from, s.wrong], [0, 5e11, false, 0, 1_800_000, false, 9, []])
-  assert.equal(from({ TV_APP: 'Other', TV_FULLSCREEN: '1' }).FULL_SCREEN, true)
+test('the admin page: what is not chosen has its default, what is chosen counts at once, 0 is an answer', () => {
+  const db = open(mkdtempSync(join(tmpdir(), 'rankarr-'))); assert.deepEqual(house(db), DEFAULTS)
+  setHouse(db, { name: ' Film club ', stopUnder: 0, lowUnder: 0.5, aNight: 0, notify: { from: 10, to: 24 }, tvApp: 'Other', fullScreen: false, hidden: ['Admin', 'admin', 'kids'], do: 'settings' }); const h = house(db)
+  assert.deepEqual([h.name, h.stopUnder, h.lowUnder, h.aNight, h.notify.to, h.weekly.from, h.tvApp, h.fullScreen, h.hidden], ['Film club', 0, 0.5, 0, 24, 18, 'Other', false, ['admin', 'kids']])
+  run(db, "INSERT OR REPLACE INTO meta VALUES ('jellyfin-users', '[\"admin\",\"zoe\"]')"); assert.deepEqual(everything(db).unknown, ['zoe'])   // left out of who can be added
+  setHouse(db, { ...DEFAULTS }); assert.equal(one(db, "SELECT value FROM meta WHERE key = 'house'")!.value, '{}')   // back to the default is not a choice
 })
-test('what is not understood keeps the default and is said', () => {
-  const s = from({ STOP_UNDER_TB: '1,5', NOTIFY_HOURS: '9:00-22:00', AHEAD_AT: '25:00', TV_FULLSCREEN: 'true', REQUESTS_PER_DAY: '0', SYNC_SECONDS: '1' })
-  assert.deepEqual([s.STOP_UNDER, s.NOTIFY.to, s.AHEAD_AT, s.FULL_SCREEN, s.A_DAY, s.SYNC, s.wrong.length], [2e12, 22, 225, true, 60, 900_000, 6])
-  assert.match(s.wrong.join(), /STOP_UNDER_TB=1,5 is not understood: a number/)
-  assert.match(from({ NOTIFY_HOURS: '7-17' }).wrong.join(), /weekly message never comes/)
-  assert.deepEqual(['constructor', '__proto__', 'klingon'].map(reads), [null, null, null]); assert.equal(wrong.splice(0).length, 0)
+test('the admin page: what makes no sense is refused, and nothing of it is kept', () => {
+  const db = open(mkdtempSync(join(tmpdir(), 'rankarr-')))
+  for (const [b, says] of [[{ name: '' }, /name/], [{ name: 'a\nb' }, /name/], [{ stopUnder: '2' }, /TB/], [{ stopUnder: -1 }, /TB/], [{ aNight: 21 }, /up to 20/], [{ aNight: 1.5 }, /up to 20/], [{ aheadAt: '25:00' }, /03:45/], [{ notify: { from: 9, to: 9 } }, /different/],
+    [{ notify: null }, /different/], [{ hidden: 'x' }, /commas/], [{ fullScreen: 1 }, /yes or no/], [{ lowUnder: 9, notify: { from: 7, to: 17 } }, /never come/]] as const) assert.throws(() => setHouse(db, b as Record<string, unknown>), says, JSON.stringify(b))
+  assert.deepEqual(house(db), DEFAULTS)
+  // Whatever got into the database some other way: only what fits counts.
+  for (const v of ['nonsense', '[]', 'null', '{"aNight":5000,"stopUnder":-9,"name":7,"aheadAt":"03:45\\n","hidden":[1]}']) { run(db, "INSERT OR REPLACE INTO meta VALUES ('house', ?)", v); assert.deepEqual(house(db), DEFAULTS, v) }
 })
 test('hours, also past midnight', () => {
-  const day = { from: 9, to: 22 }; const late = hours({ H: '18-2' }, 'H', day)
+  const day = { from: 9, to: 22 }; const late = { from: 18, to: 2 }; assert.equal(minutes('00:05'), 5)
   assert.deepEqual([8, 9, 21, 22].map(h => within(h, day)), [false, true, true, false]); assert.deepEqual([17, 18, 23, 0, 1, 2].map(h => within(h, late)), [false, true, true, true, true, false])
-  assert.deepEqual([clock({ C: '0:05' }, 'C', 1), amount({ A: '0' }, 'A', 1), whole({ W: '7' }, 'W', 1), yes({ Y: '0' }, 'Y', true)], [5, 0, 7, false])
 })
 test('the nightly hour: once, also when it goes past midnight', () => {
   const at = (d: number, h: number, m: number) => new Date(2027, 0, d, h, m)
@@ -41,8 +51,8 @@ test('subtitles in another language than English', () => {
   assert.equal(words(subs, 'jpn', 2, true, de), 4); assert.equal(words([subs[0]!, subs[3]!], 'eng', null, true, de), 5)   // English is a foreign language here
   assert.equal(words(subs, 'ger', 2, true, de), null); assert.deepEqual([words(subs, 'jpn', 2, true, null), words(subs, 'jpn', null, true, null), words(subs, 'jpn', 2, false, null)], [-1, null, null])   // no subtitles at all; switched on by somebody stays
 })
-test('every setting is in the README, the example and compose', () => {
-  const names = [...readFileSync('lib/settings.ts', 'utf8').matchAll(/\bE(?:, '|\.)([A-Z_]{4,})/g)].map(m => m[1]!).filter(n => n !== 'DEMO_FAST'); assert.ok(names.length >= 12, String(names.length))
+test('every setting of Docker is in the README, the example and compose', () => {
+  const names = [...readFileSync('lib/settings.ts', 'utf8').matchAll(/\bE(?:, '|\.)([A-Z_]{4,})/g)].map(m => m[1]!).filter(n => n !== 'DEMO_FAST'); assert.ok(names.length >= 4, String(names.length))
   for (const f of ['README.md', '.env.example', 'compose.example.yml', 'compose.hardened.yml']) { const t = readFileSync(f, 'utf8'); for (const n of names) assert.ok(t.includes(n), `${n} is not in ${f}`) }
 })
 // What each container is given: the names under "environment" of each service.

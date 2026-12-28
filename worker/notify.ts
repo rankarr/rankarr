@@ -2,8 +2,7 @@
 import { inText } from '../lib/categories.ts'
 import { all, mains, one, run, stylesOf, tx, type DB } from '../lib/db.ts'
 import { cameUp, isSequel, justFinished, lateOnes, membersOf, questions, rankings, reviewsOf, roundOf, takesOf } from '../lib/lists.ts'
-import { APP } from '../lib/name.ts'
-import { NOTIFY, WEEKLY, within } from '../lib/settings.ts'
+import { appName, house, within } from '../lib/house.ts'
 import { canGo, cleans, space } from '../lib/going.ts'
 import { checks } from '../lib/tv.ts'
 import { type Message, type Phone } from './push.ts'
@@ -26,8 +25,8 @@ export async function notify(db: DB, send: Send, log: (m: string) => void, now =
     run(db, 'UPDATE phones SET hello = 0 WHERE endpoint = ?', p.endpoint)
     await tell([p], { title: 'Notifications are on', body: 'You hear about a new vote, and when something comes up from your backlog.', url: '/', tag: 'hello' })
   }
-  const h = hour(now)
-  if (!within(h, NOTIFY)) return
+  const h = hour(now); const when = house(db)
+  if (!within(h, when.notify)) return
   const votes = openVotes(db, now)
   for (const who of new Set(phones.map(p => p.person))) {
     const theirs = phones.filter(p => p.person === who)
@@ -43,7 +42,7 @@ export async function notify(db: DB, send: Send, log: (m: string) => void, now =
     if (c) await tell(theirs, c)
     const d = tx(db, () => spaceMessage(db, who, now))
     if (d) await tell(theirs, d)
-    const w = within(h, WEEKLY) ? tx(db, () => weekly(db, who, now)) : null
+    const w = within(h, when.weekly) ? tx(db, () => weekly(db, who, now)) : null
     if (w) await tell(theirs, w)
   }
 }
@@ -115,7 +114,7 @@ function tvMessage(db: DB, who: string, now: number): Message | null {
   const c = checks(db, who).filter(c => !c.on).map(c => ({ ...c, what: `tv ${c.plays.at(-1)!.id}` })).find(c => !told(db, who, c.what))
   if (!c) return null
   mark(db, who, c.what, now)
-  return { title: `${c.called} was played on the TV`, body: `Not from ${APP}, so nobody has it as watched yet. Who was it?`, url: '/', tag: 'tv' }
+  return { title: `${c.called} was played on the TV`, body: `Not from ${appName(db)}, so nobody has it as watched yet. Who was it?`, url: '/', tag: 'tv' }
 }
 // New in a season they have already swiped in. A coming season grows by a few every day, so at most every three days.
 export const SEASON_WAIT = 3 * 24 * 60 * MINUTE

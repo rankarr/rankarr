@@ -1,10 +1,10 @@
 // Runs before every page and every answer. Open to anybody are /health (Docker's health check) and the app's own files (scripts, icons), which
 // Nitro sends before this: they are the same for everybody and in the public source.
 import type { H3Event } from 'h3'
-import { APP } from '../../lib/name.ts'
+import { appName } from '../../lib/house.ts'
 import { escaped } from '../plugins/name'
 import { ADMIN, isAdmin } from '../utils/admin'
-import { fromProxy, ORIGIN, signedIn } from '../utils/ctx'
+import { fromProxy, ORIGIN, signedIn, useDb } from '../utils/ctx'
 
 export default defineEventHandler(async (event) => {
   setHeaders(event, {
@@ -20,7 +20,7 @@ export default defineEventHandler(async (event) => {
     // Signed in with Cloudflare but not known here: say so on a page of its own, the app itself isn't served to strangers.
     if (e.statusMessage !== 'Not on the list' || event.path.startsWith('/api/')) throw e
     setResponseStatus(event, 403); setHeader(event, 'Content-Type', 'text/html; charset=utf-8')
-    return `<!doctype html><html lang="en-GB"><meta name="viewport" content="width=device-width"><title>${escaped(APP)}</title><style>body{background:#15121b;color:#f3eefb;font:18px/1.5 system-ui;max-width:32rem;margin:20vh auto;padding:0 1.5rem}a{color:#ffb62e}</style><h1>${escaped(APP)}</h1><p>${escaped(e.message)}<p><a href="/cdn-cgi/access/logout">Sign in with another address</a>`
+    return `<!doctype html><html lang="en-GB"><meta name="viewport" content="width=device-width"><title>${escaped(appName(useDb()))}</title><style>body{background:#15121b;color:#f3eefb;font:18px/1.5 system-ui;max-width:32rem;margin:20vh auto;padding:0 1.5rem}a{color:#ffb62e}</style><h1>${escaped(appName(useDb()))}</h1><p>${escaped(e.message)}<p><a href="/cdn-cgi/access/logout">Sign in with another address</a>`
   }
   if (event.path.startsWith('/api/')) setHeader(event, 'Cache-Control', 'private, no-store')
   ownPage(event)

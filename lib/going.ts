@@ -1,8 +1,7 @@
 // "Done with it" (docs/how-it-works.md): what could go from the disk because all main users are done with it, why the rest stays, and what the owner
 // has picked to go. Only lists: nothing in Rankarr can remove a file, or asks Sonarr or Radarr to.
 import { all, one, run, tx, mains, SEEN, type DB } from './db.ts'
-import { APP } from './name.ts'
-import { LOW_UNDER } from './settings.ts'
+import { appName, house } from './house.ts'
 
 const DAY = 86_400_000
 export const GOING_DAYS = 3          // from the owner's pick to the removal: time for an undo, or for somebody to keep it
@@ -50,7 +49,7 @@ export function goingOf(db: DB, now = Date.now()): Map<number, Going> {
       ...line(names(p => is(begun, p) && !is(seen, p) && !is(stars, p) && !is(go, p)), n => `${and(n)} ${n.length > 1 ? 'are' : 'is'} partway through it`),
       ...line([...new Set(lists.get(t.id))], n => `In the plans of ${and(n)}`),
       ...on.has(t.id) ? ['It is on the TV now'] : [], ...coming.has(t.id) ? ['More of it is on its way'] : [], ...t.airing === 1 ? ['It is still airing'] : [],
-      ...t.ours === 1 ? [] : [t.ours === 0 ? "Sonarr and Radarr don't look after it" : `${APP} has yet to look where it is`],
+      ...t.ours === 1 ? [] : [t.ours === 0 ? "Sonarr and Radarr don't look after it" : `${appName(db)} has yet to look where it is`],
     ]
     const open = main.filter(p => !said(p) && !is(keep, p)); const name = (p: string) => people.find(x => x.id === p)?.name ?? p
     const waits = open.map(p => is(seen, p) ? `${name(p)} hasn't said "Done with it"` : `${name(p)} hasn't seen it`)
@@ -69,7 +68,7 @@ export const cleans = (db: DB, who: string) => one(db, 'SELECT admin FROM people
 // How much room there is, as the worker last heard it from Seerr. Older than a day: nobody knows.
 export function space(db: DB, now = Date.now()): { free: number, low: boolean } | null {
   const s = JSON.parse(one(db, "SELECT value FROM meta WHERE key = 'space'")?.value ?? 'null') as { free: number, at: number } | null
-  return s && now - s.at < DAY ? { free: s.free, low: s.free < LOW_UNDER } : null
+  return s && now - s.at < DAY ? { free: s.free, low: s.free < house(db).lowUnder * 1e12 } : null
 }
 // What can go, whoever was done with it longest ago first.
 export const canGo = (db: DB, now = Date.now()) => [...goingOf(db, now)].flatMap(([id, g]) => g.since === null ? [] : [{ id, since: g.since, picked: g.picked, why: g.why, bytes: (one(db, 'SELECT bytes FROM titles WHERE id = ?', id)?.bytes ?? null) as number | null }])

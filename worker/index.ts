@@ -10,6 +10,7 @@ import { starNews, sync } from './sync.ts'
 import { giveLanguages } from './languages.ts'
 import { doTasks } from './tasks.ts'
 import { kept, measure, readSpace } from './going.ts'
+import { house, minutes } from '../lib/house.ts'
 import { moveOn } from '../lib/lists.ts'
 import { FAST, STARS, SYNC, wrong } from '../lib/settings.ts'
 import { notify } from './notify.ts'
@@ -92,7 +93,7 @@ async function taskLoop() {
     await sleep(2000)
   }
 }
-// Requests ahead of time: what was decided every ten minutes, the favourites once a night (AHEAD_AT).
+// Requests ahead of time: what was decided every ten minutes, the favourites once a night.
 let aheadError: string | null = null
 async function aheadLoop() {
   let looked = 0; const often = 600_000 / (FAST ? 60 : 1)
@@ -100,7 +101,7 @@ async function aheadLoop() {
     await sleep(Math.min(30_000, often))
     if (!one(db, "SELECT 1 FROM meta WHERE key = 'synced'")) continue
     try {
-      const day = nightOf(new Date())
+      const day = nightOf(new Date(), minutes(house(db).aheadAt))
       if (day && one(db, "SELECT value FROM meta WHERE key = 'ahead'")?.value !== day) {
         await askNightly(db, sr, write, log); run(db, "INSERT OR REPLACE INTO meta VALUES ('ahead', ?)", day)
       }

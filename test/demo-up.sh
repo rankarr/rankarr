@@ -20,7 +20,7 @@ common=(--network "$u"-demo --user 1000:1000 --read-only --cap-drop all --securi
 web=(-e TRUSTED_PROXY=$net.2 -e ACCESS_ISSUER=http://$net.2:8090 -e ACCESS_AUD=demo -e PUBLIC_ORIGIN="${ORIGIN:-http://localhost:8190}")
 admin=(-e ADMIN_PROXY=$net.2 -e ADMIN_USERNAME=demo-admin -e ADMIN_PASSWORD=demo -e ADMIN_ORIGIN="${ADMIN_ORIGIN:-http://localhost:8193}")
 work=(-e JELLYFIN_URL=http://$net.2:8091 -e JELLYFIN_KEY=jk -e SEERR_URL=http://$net.2:8091/api/v1 -e SEERR_KEY=sk -e WRITE=stars,seen,requests,tv,languages
-  -e ANILIST_URL=http://$net.2:8091/anilist -e ANIME_LIST_URL=http://$net.2:8091/animelist -e HIDE_USERS=seerr-admin -e SYNC_SECONDS=30 -e DEMO_FAST=1)
+  -e ANILIST_URL=http://$net.2:8091/anilist -e ANIME_LIST_URL=http://$net.2:8091/animelist -e SYNC_SECONDS=30 -e DEMO_FAST=1)
 if [ -z "${SPLIT:-}" ]; then docker run -d --name "$u"-web --ip $net.3 "${common[@]}" "${web[@]}" "${admin[@]}" "${work[@]}" rankarr:test >/dev/null
 else
   docker run -d --name "$u"-web --ip $net.3 "${common[@]}" "${web[@]}" rankarr:test node .output/server/index.mjs >/dev/null

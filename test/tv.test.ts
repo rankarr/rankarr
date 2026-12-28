@@ -12,6 +12,7 @@ import { jellyfin, seerr } from '../worker/apps.ts'
 import { answer } from '../worker/find.ts'
 import { sync } from '../worker/sync.ts'
 import { doTasks } from '../worker/tasks.ts'
+import { setHouse } from '../lib/house.ts'
 import { languagesFor, setHouseLanguage, setLanguages } from '../lib/languages.ts'
 import { reads } from '../lib/settings.ts'
 import { tv } from '../worker/tv.ts'
@@ -67,6 +68,10 @@ test('voted in: from the first episode, whatever was watched before; full screen
   await look(); assert.equal(f.calls.filter(c => c.includes('Fullscreen')).length, 1)   // it is a switch
   await watch(0.95); assert.equal(has('casey'), '1001'); assert.equal(has('connie'), '1000'); assert.equal(has('alice'), '0000'); assert.equal(has('tv'), '1000')
   assert.equal(T.tvView(db, 'us', 'casey').next[s], 'S1 E2'); assert.equal((await ask('us', 'casey', s)).name, 'S1 E2')
+})
+test('another app on the TV: called by its name, and full screen is left alone if the owner says so', async (t) => {
+  const { f, db, id, ask, look } = await world(t); const s = id(3); votedIn(db, 'us', s); setHouse(db, { tvApp: 'Other Player', fullScreen: false })
+  assert.ok((await ask('us', 'casey', s)).ok); await look(); assert.ok(f.tv.item); assert.equal(f.tv.full, false)
 })
 test('paused from a phone by anybody in the group, and it says who', async (t) => {
   const { f, db, id, ask, pause, look, last } = await world(t); const s = id(3); votedIn(db, 'us', s)

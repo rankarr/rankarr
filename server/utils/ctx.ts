@@ -1,7 +1,7 @@
 import type { H3Event } from 'h3'
 import { createRemoteJWKSet, jwtVerify } from 'jose'
 import { one, open, plainEmail, run, type DB } from '../../lib/db.ts'
-import { APP } from '../../lib/name.ts'
+import { appName } from '../../lib/house.ts'
 import { bossOf, Refused } from '../../lib/lists.ts'
 
 const E = process.env
@@ -29,7 +29,7 @@ export async function signedIn(event: H3Event): Promise<string> {
   try { email = (await jwtVerify(token, keys, { issuer: ISSUER, audience: AUDIENCE, algorithms: ['RS256'], requiredClaims: ['exp', 'email'] })).payload.email }
   catch { throw createError({ statusCode: 401, statusMessage: 'Not signed in' }) }
   const who = typeof email === 'string' && email ? one(useDb(), 'SELECT id FROM people WHERE email = ?', plainEmail(email)) : undefined
-  if (!who) throw createError({ statusCode: 403, statusMessage: 'Not on the list', message: `You are signed in, but ${APP} does not know this email address yet. Ask ${bossOf(useDb())} to add it.` })
+  if (!who) throw createError({ statusCode: 403, statusMessage: 'Not on the list', message: `You are signed in, but ${appName(useDb())} does not know this email address yet. Ask ${bossOf(useDb())} to add it.` })
   return who.id as string
 }
 

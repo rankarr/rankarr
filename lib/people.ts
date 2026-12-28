@@ -1,6 +1,7 @@
 // People and groups: what the admin page (lib/, server/api/admin) and a group's owner (Settings) may change.
 import { genreNames, listed } from './categories.ts'
 import { all, can, mains, one, run, stylesOf, tx, plainEmail, USER, type DB } from './db.ts'
+import { house } from './house.ts'
 import { CODES, houseLanguage } from './languages.ts'
 import { letters, membersOf, Refused, takesOf, setTakes, type Kind } from './lists.ts'
 
@@ -50,16 +51,16 @@ export function ownerChanges(db: DB, who: string, id: unknown, c: GroupChange) {
 }
 
 // ---------------------------------------------------------------- the admin page
-// The users Jellyfin had at the last read, but those of HIDE_USERS. name: in small letters, as it is now.
+// The users Jellyfin had at the last read, but the TV's. name: in small letters, as it is now.
 const accounts = (db: DB) => (JSON.parse(one(db, "SELECT value FROM meta WHERE key = 'jellyfin-users'")?.value ?? '[]') as ({ id: string, name: string } | string)[]).map(u => typeof u === 'string' ? { id: '', name: u } : u)
 export function everything(db: DB) {
-  const inJellyfin = accounts(db)
+  const inJellyfin = accounts(db); const set = house(db)
   const people = all<{ id: string, account: string | null, name: string, email: string | null, direct: number, main: number }>(db, 'SELECT id, jellyfin AS account, name, email, direct, main FROM people ORDER BY sort')
   const ofPerson = (p: { id: string, account: string | null }) => inJellyfin.find(u => p.account ? u.id === p.account : u.name === p.id)
   return {
     people: people.map(p => ({ ...p, account: ofPerson(p)?.name ?? p.id, direct: p.direct === 1, main: p.main === 1, solo: membersOf(db, p.id).join() === p.id, jellyfin: !!ofPerson(p),
       phones: one(db, 'SELECT COUNT(*) n FROM phones WHERE person = ?', p.id)!.n as number, trouble: (one(db, 'SELECT value FROM meta WHERE key = ?', `phone ${p.id}`)?.value ?? null) as string | null })),
-    tv: can(db, 'tv'), language: houseLanguage(db), languages: CODES, groups: groups(db), categories: listed(db), genres: genreNames, unknown: inJellyfin.filter(u => !people.some(p => ofPerson(p) === u)).map(u => u.name),   // Jellyfin users Rankarr doesn't have
+    tv: can(db, 'tv'), ahead: can(db, 'ahead'), house: set, language: houseLanguage(db), languages: CODES, groups: groups(db), categories: listed(db), genres: genreNames, unknown: inJellyfin.filter(u => !set.hidden.includes(u.name) && !people.some(p => ofPerson(p) === u)).map(u => u.name),   // Jellyfin users Rankarr doesn't have
   }
 }
 export function savePerson(db: DB, b: { id?: unknown, name?: unknown, email?: unknown, solo?: unknown, direct?: unknown, main?: unknown }, isNew = false) {

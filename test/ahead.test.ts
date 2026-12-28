@@ -12,6 +12,7 @@ import { jellyfin, seerr } from '../worker/apps.ts'
 import { sync } from '../worker/sync.ts'
 import { doTasks } from '../worker/tasks.ts'
 import { savePerson } from '../lib/people.ts'
+import { setHouse } from '../lib/house.ts'
 import { A_DAY } from '../lib/settings.ts'
 import { fakes, type Made } from './fakes.ts'
 
@@ -70,6 +71,11 @@ test('under 2 TB free, or nobody says how much: nothing', async (t) => {
   const w = await world(t, [film('A', 11)]); w.star('casey', 11); await w.read()
   for (const room of [1.9e12, null]) { w.f.setRoom(room); await w.night(); assert.deepEqual(w.asked(), []) }
   assert.match(w.log[0]!, /1\.9 TB free/); w.f.setRoom(2.1e12); await w.night(); assert.equal(w.asked().length, 1)
+})
+test('what the owner sets on the admin page counts the same night: how many, and with how much room', async (t) => {
+  const w = await world(t, [film('A', 11), film('B', 12), film('C', 13)]); w.star('casey', 11, 12, 13); await w.read(); w.order('casey', 11, 12, 13); w.f.setRoom(1e12)
+  setHouse(w.db, { stopUnder: 0.5, aNight: 1 }); await w.night(); assert.deepEqual(w.asked(), ['seerr-admin 11']); setHouse(w.db, { stopUnder: 1.5 }); await w.night(); assert.deepEqual(w.asked(), [])
+  w.f.setRoom(null); setHouse(w.db, { stopUnder: 0, aNight: 0 }); await w.night(); assert.deepEqual(w.asked(), []); setHouse(w.db, { aNight: 4 }); await w.night(); assert.deepEqual(w.asked(), ['seerr-admin 12', 'seerr-admin 13'])
 })
 test('a series that wins a vote: all of it that is out, at once, however many', async (t) => {
   const w = await world(t, [anime('Long', 21, { seasons: [['2019-01-01'], ['2020-01-01'], ['2021-01-01'], [day(50)], [null]], airs: { last: '2021-01-01', status: 'Returning Series' } })])

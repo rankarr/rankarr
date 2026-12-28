@@ -89,7 +89,7 @@ Web push, encrypted for each browser. On an iPhone they only work in the app on 
 - A favourite has finished airing, or a new season asks for an answer.
 - New anime in a season you have swiped in, at most every three days.
 - At most once a week: what is waiting to be ranked.
-- "Skip the intro?", to the group's owner while something plays. This is the only one that comes at any hour. The others come between 09:00 and 22:00 (`NOTIFY_HOURS`), in the time zone of `TZ`, once each.
+- "Skip the intro?", to the group's owner while something plays. This is the only one that comes at any hour. The others come between 09:00 and 22:00 (admin page, Settings), in the time zone of `TZ`, once each.
 
 Only the push services of Google, Mozilla, Apple and Microsoft are ever called, whatever address a browser sends.
 
@@ -119,10 +119,10 @@ The TV is signed in to Jellyfin as a user of its own, `TV_USER`. Rankarr knows w
 Rankarr asks Seerr, and Seerr decides.
 
 - **Get it now** is a request in the name of whoever presses it, with their rights in Seerr: at most 20 a day each (`REQUESTS_PER_PERSON`), and for a series the first season.
-- **Ahead of time** (`ahead` in `WRITE`), at 03:45 (`AHEAD_AT`), at most four titles a night (`AHEAD_PER_NIGHT`): for each person who watches alone too and may request in Seerr, their five best films and the first season of their five best series. Only places that their own picks have settled count.
+- **Ahead of time** (`ahead` in `WRITE`), at 03:45, at most four titles a night (admin page, Settings): for each person who watches alone too and may request in Seerr, their five best films and the first season of their five best series. Only places that their own picks have settled count.
 - A series that a group has voted in is asked for whole, and a film chosen for tonight too, at once. That needs a group whose owner may request in Seerr; for somebody who watches alone, they have to be allowed to themselves.
 - Requests ahead of time are made as the user Seerr's key belongs to. What was declined in Seerr isn't asked for again. Whatever happens, no more than 60 requests a day (`REQUESTS_PER_DAY`).
-- Nothing is asked for ahead of time with less than `STOP_UNDER_TB` free.
+- Nothing is asked for ahead of time with less room than the owner has set (2 TB, unless changed).
 
 ## Done with it
 
