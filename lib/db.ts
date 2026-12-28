@@ -6,7 +6,7 @@ import { join } from 'node:path'
 export type DB = DatabaseSync
 export const TV_USER = (process.env.TV_USER || 'tv').trim().toLowerCase()   // the TV's own Jellyfin user: nobody's marks, and nobody to add
 
-// One queue per list and style (anime, asian, western): each has its own current series, vote and turns.
+// One queue per list and style (a category's id, lib/categories.ts): each has its own current series, vote and turns.
 const QUEUES = `
 CREATE TABLE IF NOT EXISTS queue (  -- 0 current, 1 next, 2 third
   list TEXT NOT NULL, style TEXT NOT NULL, slot INTEGER NOT NULL CHECK (slot IN (0, 1, 2)), title INTEGER NOT NULL,
@@ -55,6 +55,11 @@ CREATE TABLE IF NOT EXISTS members (
   person TEXT NOT NULL REFERENCES people(id) ON DELETE CASCADE,
   PRIMARY KEY (list, person)
 );
+CREATE TABLE IF NOT EXISTS categories (  -- what films and series are sorted into (lib/categories.ts)
+  id TEXT PRIMARY KEY,            -- everything else holds this one: it never changes and is never used again
+  name TEXT NOT NULL,             -- only what people see
+  rules TEXT NOT NULL DEFAULT '{}', sort INTEGER NOT NULL DEFAULT 0
+);
 CREATE TABLE IF NOT EXISTS titles (
   id INTEGER PRIMARY KEY,
   kind TEXT NOT NULL CHECK (kind IN ('film', 'series')),
@@ -64,7 +69,9 @@ CREATE TABLE IF NOT EXISTS titles (
   rating REAL, minutes INTEGER, episodes INTEGER,
   on_disk INTEGER NOT NULL DEFAULT 0,
   added TEXT,
-  style TEXT,                     -- anime, asian, western (STYLES); empty until the worker has asked Seerr
+  style TEXT,                     -- the category it is in; empty until the worker has asked Seerr
+  traits TEXT,                    -- what Seerr says that the rules of the categories go by: {language, countries, genres, keywords}
+  placed INTEGER NOT NULL DEFAULT 0,  -- 1: somebody chose its category ("Wrong category?"), so no rule moves it
   airing INTEGER,                 -- anime series only: 1 while episodes still come out; empty until the worker has asked Seerr
   air_next TEXT, air_at INTEGER,  -- the date of the next episode, if one is known; when Seerr was last asked
   season INTEGER, aired TEXT,     -- series: the newest season with an episode out, and the date of the last one, as TMDB counts
@@ -255,14 +262,11 @@ export const SEEN = `(EXISTS (SELECT 1 FROM returns b WHERE b.person = s.person 
 export const mains = (db: DB) => all(db, 'SELECT id FROM people WHERE main = 1 ORDER BY sort').map(p => p.id as string)
 export const SEASONS = ['winter', 'spring', 'summer', 'autumn'] as const
 export type Season = typeof SEASONS[number]
-export const STYLES = ['anime', 'asian', 'western'] as const
-export type Style = typeof STYLES[number]   // the type is exactly those three words
-// How the lists are split: three ways, films too. On the screen `western` and `live`, its name for films, have one name, WESTERN_NAME.
-export type Part = Style | 'live'
-export const PARTS: Record<'film' | 'series', { id: Part, styles: Style[] }[]> = {
-  series: STYLES.map(s => ({ id: s, styles: [s] })),
-  film: STYLES.map(s => ({ id: s === 'western' ? 'live' : s, styles: [s] })),
-}
+// The categories, films and series alike, by id and in the order people see them: Anime first, if it is on, and last what fits nowhere else.
+export type Style = string
+export const ANIME = 'anime'; export const OTHER = 'other'   // the two that aren't made on the admin page
+export const stylesOf = (db: DB): Style[] => all(db, 'SELECT id FROM categories ORDER BY id = ?, id <> ?, sort', OTHER, ANIME).map(c => c.id as Style)
+export const hasAnime = (db: DB) => !!one(db, 'SELECT 1 FROM categories WHERE id = ?', ANIME)
 export const USER = /^[a-z0-9][a-z0-9._-]{0,29}$/   // a person's id: their Jellyfin user name, in small letters
 
 // owner: whose house it is, by their Jellyfin user name. Only for the first start: they are the first person, and add the others on the admin page.
@@ -307,6 +311,17 @@ export function open(dir: string, owner: { user?: string, email?: string } = {})
     db.exec(`UPDATE lists SET owner = CASE (SELECT COUNT(*) FROM members m WHERE m.list = lists.id) WHEN 1 THEN (SELECT person FROM members m WHERE m.list = lists.id)
       ELSE (SELECT id FROM people WHERE admin = 1) END WHERE owner IS NULL;
       DELETE FROM queue WHERE slot > 0 AND list IN (SELECT list FROM members GROUP BY list HAVING COUNT(*) = 1)`)
+    if (!db.prepare("SELECT 1 FROM pragma_table_info('titles') WHERE name = 'traits'").get()) db.exec('ALTER TABLE titles ADD COLUMN traits TEXT; ALTER TABLE titles ADD COLUMN placed INTEGER NOT NULL DEFAULT 0')
+    if (!db.prepare('SELECT 1 FROM categories').get()) {
+      if (!db.prepare('SELECT 1 FROM titles WHERE style IS NOT NULL').get()) db.prepare("INSERT INTO categories (id, name) VALUES (?, 'Other')").run(OTHER)
+      // Until 2026-12-28 there were three fixed ones. The third was called `western`, and `live` for films.
+      else db.exec(`INSERT INTO categories (id, name, rules, sort) VALUES ('${ANIME}', 'Anime', '{}', 0), ('asian', 'Asian', '{"languages":["ja","zh","cn","ko"]}', 1), ('${OTHER}', 'Western', '{}', 0);
+        ${['titles', 'takes', 'queue', 'rounds', 'proposals', 'entered', 'finalists', 'ballots', 'wins'].map(t => `UPDATE ${t} SET style = '${OTHER}' WHERE style = 'western';`).join(' ')}
+        UPDATE moved SET part = '${OTHER}' WHERE part IN ('western', 'live'); UPDATE goals SET part = '${OTHER}' WHERE part IN ('western', 'live');
+        UPDATE history SET detail = REPLACE(detail, '"style":"western"', '"style":"${OTHER}"');
+        UPDATE undo SET ops = REPLACE(ops, '"style":"western"', '"style":"${OTHER}"'); UPDATE redo SET ops = REPLACE(ops, '"style":"western"', '"style":"${OTHER}"');
+        UPDATE OR REPLACE told SET what = REPLACE(what, ' western ', ' ${OTHER} ') WHERE what LIKE '% western %';`)
+    }
     if (owner.email) db.prepare('UPDATE people SET email = ? WHERE admin = 1 AND email IS NULL').run(plainEmail(owner.email))
   })
   return db

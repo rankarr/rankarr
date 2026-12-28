@@ -68,7 +68,7 @@ test('scores: top 1, new 0.5, single favourite 1', () => {
 function world() {
   const db = open(mkdtempSync(join(tmpdir(), 'rankarr-')), 'Owner@googlemail.com')
   for (let i = 1; i <= 20; i++) run(db, 'INSERT INTO titles (id, kind, tmdb, name, rating, on_disk, episodes, style) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-    i, i <= 10 ? 'film' : 'series', i, `T${i}`, 7, i % 2, i <= 10 ? null : 12, i <= 10 ? 'western' : 'anime')
+    i, i <= 10 ? 'film' : 'series', i, `T${i}`, 7, i % 2, i <= 10 ? null : 12, i <= 10 ? 'other' : 'anime')
   return db
 }
 const star = (db: any, who: string, ...ids: number[]) => ids.forEach(id => run(db, 'INSERT INTO stars VALUES (?, ?, ?)', who, id, id))
@@ -84,7 +84,7 @@ test('the first start: whose house it is, with a list of their own, and nothing 
   P.savePerson(db, { id: 'sam', name: 'Sam', main: true }, true); assert.deepEqual(mains(db), ['robin', 'sam'])
   P.savePerson(db, { id: 'robin', name: 'Robin', main: false }); assert.deepEqual(mains(db), ['sam'])
   assert.throws(() => P.savePerson(db, { id: 'sam', name: 'Sam', main: false }), refused(400)); assert.deepEqual(mains(db), ['sam'])
-  P.addGroup(db, { name: 'Both', owner: 'robin', members: ['robin', 'sam'], series: ['anime'], film: ['live'] }); assert.deepEqual(L.membersOf(db, 'both'), ['robin', 'sam'])
+  P.addGroup(db, { name: 'Both', owner: 'robin', members: ['robin', 'sam'], series: ['other'], film: ['other'] }); assert.deepEqual(L.membersOf(db, 'both'), ['robin', 'sam'])
 })
 test('people and groups as the owner gave them', () => {
   const db = world()
@@ -262,7 +262,7 @@ test('a group\'s owner decides for it and changes it, nobody else', () => {
   assert.throws(() => P.ownerChanges(db, 'connie', 'us', { name: 'Ours' }), refused(403)); assert.throws(() => P.ownerChanges(db, 'casey', 'casey', { members: ['jude'] }), refused(404))   // a list of one is no group
   P.saveGroup(db, 'us', { owner: 'connie' }); assert.throws(() => L.skip(db, 'us', 'casey', 1), refused(403)); L.skip(db, 'us', 'connie', 1); assert.equal(L.view(db, 'us', 'casey').owner, 'Connie')
   P.ownerChanges(db, 'connie', 'us', { name: 'Ours', members: ['connie', 'casey', 'jude'], film: ['anime'], owner: 'jude' })
-  assert.deepEqual(g('us'), { id: 'us', name: 'Ours', icon: '', owner: 'connie', members: g('us')!.members, series: ['anime', 'western'], film: ['anime'] }); assert.ok(g('us')!.members.includes('jude'))
+  assert.deepEqual(g('us'), { id: 'us', name: 'Ours', icon: '', owner: 'connie', members: g('us')!.members, series: ['anime', 'other'], film: ['anime'] }); assert.ok(g('us')!.members.includes('jude'))
   for (const bad of [{ members: ['connie'] }, { members: ['casey', 'jude'] }, { members: ['connie', 'nobody'] }, { name: ' ' }, { series: [], film: 'x' }]) assert.throws(() => P.ownerChanges(db, 'connie', 'us', bad), (e: any) => e instanceof L.Refused)
   assert.equal(g('us')!.members.length, 3)                                    // a refused change leaves everything as it was
   L.voteFilm(db, 'office', 'alice', L.view(db, 'office', 'alice').films.at(-1)!.top[0]!.id, true); P.ownerChanges(db, 'casey', 'office', { members: ['casey', 'connie'] })
@@ -274,8 +274,8 @@ test('the admin page: people, their addresses and lists, and groups made and rem
   P.savePerson(db, { id: 'Zoe ', name: 'Zoe', email: 'Z.oe@googlemail.com', solo: true }, true); assert.deepEqual([who('zoe')!.email, who('zoe')!.solo, L.listsOf(db, 'zoe').map(l => l.id)], [plainEmail('Z.oe@googlemail.com'), true, ['zoe']])
   for (const bad of [{ id: 'zoe', name: 'Again' }, { id: 'us', name: 'Taken' }, { id: '../x', name: 'X' }, { id: 'eve', name: 'Eve', email: 'z.oe@gmail.com' }, { id: 'eve', name: 'Eve', email: 'nonsense' }]) assert.throws(() => P.savePerson(db, bad, true), refused(400))
   star(db, 'zoe', 11); L.setCurrent(db, 'zoe', 'zoe', 11); P.savePerson(db, { id: 'zoe', name: 'Zed', email: '', solo: false }); assert.deepEqual([who('zoe')!.name, who('zoe')!.email, L.listsOf(db, 'zoe'), all(db, "SELECT * FROM queue WHERE list = 'zoe'")], ['Zed', null, [], []])
-  P.addGroup(db, { name: 'Film Club', owner: 'zoe', members: ['zoe', 'jude'], series: ['anime'], film: ['live'] }); const g = P.everything(db).groups.at(-1)!
-  assert.deepEqual([g.id, g.owner, g.series, g.film], ['film-club', 'zoe', ['anime'], ['live']]); assert.ok(L.view(db, 'film-club', 'zoe').decides && !L.view(db, 'film-club', 'jude').decides)
+  P.addGroup(db, { name: 'Film Club', owner: 'zoe', members: ['zoe', 'jude'], series: ['anime'], film: ['other'] }); const g = P.everything(db).groups.at(-1)!
+  assert.deepEqual([g.id, g.owner, g.series, g.film], ['film-club', 'zoe', ['anime'], ['other']]); assert.ok(L.view(db, 'film-club', 'zoe').decides && !L.view(db, 'film-club', 'jude').decides)
   P.addGroup(db, { name: 'Film club', owner: 'jude', members: ['zoe', 'jude'] }); assert.equal(P.everything(db).groups.at(-1)!.id, 'film-club-2'); assert.throws(() => P.addGroup(db, { name: 'No', owner: 'connie', members: ['zoe', 'jude'] }), refused(400))
   L.setCurrent(db, 'film-club', 'zoe', 12); P.removeGroup(db, 'film-club'); assert.throws(() => L.view(db, 'film-club', 'zoe'), (e: any) => e instanceof L.Refused); assert.equal(all(db, "SELECT * FROM queue WHERE list = 'film-club'").length, 0)
   assert.deepEqual(L.favourites(db, 'zoe', 'series').length, 1); assert.throws(() => P.removeGroup(db, 'casey'), refused(404))
@@ -316,7 +316,7 @@ test('films and series are swiped apart, and going through one again leaves the 
 })
 test('a group ranks and votes only on what it watches; everybody still sees and stars the rest', () => {
   const db = world(); const style = (s: string, ...t: number[]) => { for (const id of t) run(db, 'UPDATE titles SET style = ? WHERE id = ?', s, id) }
-  style('anime', 11, 12); style('asian', 13); style('western', 14)
+  style('anime', 11, 12); style('asian', 13); style('other', 14)
   star(db, 'casey', 11, 12, 13, 14); star(db, 'jude', 14); star(db, 'alice', 13)
   assert.deepEqual(L.groupOrder(db, 'students', 'series').sort(), [11, 12])
   assert.deepEqual(L.groupOrder(db, 'office', 'series').sort(), [11, 12, 13])
@@ -326,19 +326,19 @@ test('a group ranks and votes only on what it watches; everybody still sees and 
   assert.deepEqual([first.part, first.r.ask!.sort(), first.lists], ['anime', [11, 12], ['Us', 'Office', 'Students', 'Casey']])
   L.pick(db, 'casey', 11, [12])
   assert.equal(L.toPick(db, 'casey', 'series'), undefined)
-  L.setTakes(db, 'students', 'series', ['anime', 'western'])
+  L.setTakes(db, 'students', 'series', ['anime', 'other'])
   assert.deepEqual(L.groupOrder(db, 'students', 'series').sort(), [11, 12, 14])
   assert.throws(() => L.setTakes(db, 'students', 'series', []), refused(400))
   assert.deepEqual(L.cards(db, 'casey', 'mine', 'series', 'asian').cards.map(c => c.id), [13])
 })
 test('a queue for each style: its own current series, vote and turns; a queue with no series at all stays away', () => {
-  const db = world(); for (const t of [17, 18, 19]) run(db, "UPDATE titles SET style = 'western' WHERE id = ?", t)
+  const db = world(); for (const t of [17, 18, 19]) run(db, "UPDATE titles SET style = 'other' WHERE id = ?", t)
   star(db, 'casey', 11, 12, 17, 18)
   L.setCurrent(db, 'us', 'casey', 13); L.setCurrent(db, 'us', 'casey', 19)
   const v = () => L.view(db, 'us', 'casey').queues
-  assert.deepEqual(v().map(q => [q.style, q.queue[0]!.id, q.round!.left]), [['anime', 13, 2], ['western', 19, 2]])
-  for (const [style, two] of [['anime', [11, 12]], ['western', [17, 18]]] as const) { L.propose(db, 'us', 'casey', style, [...two], true); L.propose(db, 'us', 'connie', style, [], true) }   // connie: nothing from me this time
-  L.vote(db, 'us', 'connie', 'western', { order: [17], no: [] }); L.confirm(db, 'us', 'casey', 12)
+  assert.deepEqual(v().map(q => [q.style, q.queue[0]!.id, q.round!.left]), [['anime', 13, 2], ['other', 19, 2]])
+  for (const [style, two] of [['anime', [11, 12]], ['other', [17, 18]]] as const) { L.propose(db, 'us', 'casey', style, [...two], true); L.propose(db, 'us', 'connie', style, [], true) }   // connie: nothing from me this time
+  L.vote(db, 'us', 'connie', 'other', { order: [17], no: [] }); L.confirm(db, 'us', 'casey', 12)
   assert.deepEqual(v().map(q => [q.queue[1]?.id ?? null, q.round!.step, q.round!.waiting.length]), [[12, 'propose', 2], [null, 'final', 1]])   // the western final goes on
   L.endCurrent(db, 'us', 'casey', 'anime', 'finished')
   assert.deepEqual(v().map(q => q.queue[0]!.id), [12, 19])
@@ -355,22 +355,22 @@ test('somebody new with no favourites of a type is waited for, until they hand i
 })
 test('a database from before the queues were split keeps what was in them', () => {
   const dir = mkdtempSync(join(tmpdir(), 'rankarr-')); let db = open(dir)
-  run(db, "INSERT INTO titles (id, kind, name, style) VALUES (1, 'series', 'A', 'anime'), (2, 'series', 'W', 'western'), (3, 'series', 'B', 'anime')")
+  run(db, "INSERT INTO titles (id, kind, name, style) VALUES (1, 'series', 'A', 'anime'), (2, 'series', 'W', 'other'), (3, 'series', 'B', 'anime')")
   db.exec(`DROP TABLE queue; CREATE TABLE queue (list TEXT NOT NULL, slot INTEGER NOT NULL, title INTEGER NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (list, slot));
     INSERT INTO queue VALUES ('us', 0, 2, 5), ('us', 1, 1, 6), ('us', 2, 3, 7)`)
   db.close(); db = open(dir)
-  assert.deepEqual(all(db, 'SELECT style, slot, title FROM queue ORDER BY style, slot').map(r => [r.style, r.slot, r.title]), [['anime', 0, 1], ['anime', 1, 3], ['western', 0, 2]])
+  assert.deepEqual(all(db, 'SELECT style, slot, title FROM queue ORDER BY style, slot').map(r => [r.style, r.slot, r.title]), [['anime', 0, 1], ['anime', 1, 3], ['other', 0, 2]])
 })
 test('films in three: anime, Asian and English, each with its own top five and ranking; Asian once there is one', () => {
   const db = world(); for (const f of [1, 2]) run(db, "UPDATE titles SET style = 'anime' WHERE id = ?", f)
-  star(db, 'casey', 1, 2, 3, 4); assert.deepEqual(L.view(db, 'us', 'casey').films.map(f => f.part), ['anime', 'live']); run(db, "UPDATE titles SET style = 'asian' WHERE id IN (5, 6)"); star(db, 'casey', 5, 6)
-  assert.deepEqual(L.view(db, 'us', 'casey').films.map(f => [f.part, f.top.map(c => c.id).sort()]), [['anime', [1, 2]], ['asian', [5, 6]], ['live', [3, 4]]])
+  star(db, 'casey', 1, 2, 3, 4); assert.deepEqual(L.view(db, 'us', 'casey').films.map(f => f.part), ['anime', 'other']); run(db, "UPDATE titles SET style = 'asian' WHERE id IN (5, 6)"); star(db, 'casey', 5, 6)
+  assert.deepEqual(L.view(db, 'us', 'casey').films.map(f => [f.part, f.top.map(c => c.id).sort()]), [['anime', [1, 2]], ['asian', [5, 6]], ['other', [3, 4]]])
   assert.deepEqual(L.toPick(db, 'casey', 'film')!.r.ask!.sort(), [1, 2]); L.pick(db, 'casey', 2, [1])
   assert.deepEqual([L.toPick(db, 'casey', 'film')!.part, L.toPick(db, 'casey', 'film')!.r.ask!.sort()], ['asian', [5, 6]]); L.pick(db, 'casey', 5, [6])
-  assert.deepEqual([L.toPick(db, 'casey', 'film')!.part, L.toPick(db, 'casey', 'film')!.r.ask!.sort()], ['live', [3, 4]])
+  assert.deepEqual([L.toPick(db, 'casey', 'film')!.part, L.toPick(db, 'casey', 'film')!.r.ask!.sort()], ['other', [3, 4]])
   L.voteFilm(db, 'us', 'connie', 3, true); L.setTakes(db, 'us', 'film', ['anime'])
   assert.throws(() => L.voteFilm(db, 'us', 'connie', 4, true), refused(409))
-  assert.deepEqual(L.cards(db, 'casey', 'mine', 'film', 'live').cards.map(c => c.id), [3, 4])
+  assert.deepEqual(L.cards(db, 'casey', 'mine', 'film', 'other').cards.map(c => c.id), [3, 4])
 })
 test('done with it leaves Rankarr; rewatch stays out of the deck', () => {
   const db = world(); star(db, 'casey', 1); L.swipe(db, 'casey', 1, 'mine', 'up')
@@ -501,12 +501,12 @@ test('still airing: a favourite with a place, but in no vote; finished: its plac
 test('wrong type: chosen by hand, for everybody, and it can be undone; not while it is in a queue', () => {
   const db = world(); star(db, 'casey', 11, 12, 13); star(db, 'connie', 12); rankAll(db, 'casey', 'series'); run(db, 'UPDATE titles SET airing = 1 WHERE id = 12')
   const of = (id: number) => { const t = one(db, 'SELECT style, airing FROM titles WHERE id = ?', id)!; return [t.style, t.airing] }; const before = JSON.stringify(all(db, 'SELECT * FROM facts'))
-  L.setType(db, 'connie', 12, 'western'); assert.deepEqual(of(12), ['western', null]); assert.ok(L.candidates(db, 'us', 'connie', 'western').includes(12)); assert.ok(!L.groupOrder(db, 'us', 'series', 'anime').includes(12)); assert.equal(L.library(db, 'casey').find(t => t.id === 12)!.part, 'western')
-  assert.equal(L.undo(db, 'connie'), one(db, 'SELECT name FROM titles WHERE id = 12')!.name); assert.equal(of(12)[0], 'anime'); assert.equal(JSON.stringify(all(db, 'SELECT * FROM facts')), before); L.redo(db, 'connie'); assert.equal(of(12)[0], 'western')
-  assert.throws(() => L.setType(db, 'casey', 12, 'live'), refused(400)); assert.throws(() => L.setType(db, 'casey', 12, 'x'), refused(400))
-  L.setCurrent(db, 'us', 'casey', 12); assert.throws(() => L.setType(db, 'casey', 12, 'anime'), refused(409)); L.undo(db, 'connie'); assert.equal(of(12)[0], 'western')
-  const film = one(db, "SELECT id FROM titles WHERE kind = 'film' AND style = 'anime'")?.id ?? 1; run(db, "UPDATE titles SET style = 'anime' WHERE id = ?", film); L.setType(db, 'casey', film, 'live'); assert.equal(of(film)[0], 'western')
-  run(db, "UPDATE titles SET style = 'asian' WHERE id = ?", film); L.setType(db, 'casey', film, 'live'); assert.equal(of(film)[0], 'western'); L.setType(db, 'casey', film, 'asian'); assert.equal(of(film)[0], 'asian')
+  L.setType(db, 'connie', 12, 'other'); assert.deepEqual(of(12), ['other', null]); assert.ok(L.candidates(db, 'us', 'connie', 'other').includes(12)); assert.ok(!L.groupOrder(db, 'us', 'series', 'anime').includes(12)); assert.equal(L.library(db, 'casey').find(t => t.id === 12)!.part, 'other')
+  assert.equal(L.undo(db, 'connie'), one(db, 'SELECT name FROM titles WHERE id = 12')!.name); assert.equal(of(12)[0], 'anime'); assert.equal(JSON.stringify(all(db, 'SELECT * FROM facts')), before); L.redo(db, 'connie'); assert.equal(of(12)[0], 'other')
+  assert.throws(() => L.setType(db, 'casey', 12, 'x'), refused(400))
+  L.setCurrent(db, 'us', 'casey', 12); assert.throws(() => L.setType(db, 'casey', 12, 'anime'), refused(409)); L.undo(db, 'connie'); assert.equal(of(12)[0], 'other')
+  const film = one(db, "SELECT id FROM titles WHERE kind = 'film' AND style = 'anime'")?.id ?? 1; run(db, "UPDATE titles SET style = 'anime' WHERE id = ?", film); L.setType(db, 'casey', film, 'other'); assert.equal(of(film)[0], 'other')
+  run(db, "UPDATE titles SET style = 'asian' WHERE id = ?", film); L.setType(db, 'casey', film, 'other'); assert.equal(of(film)[0], 'other'); L.setType(db, 'casey', film, 'asian'); assert.equal(of(film)[0], 'asian')
 })
 test('a new season: back for whoever had seen it all, not for who disliked it; seen again, and undone', () => {
   const db = world(); star(db, 'casey', 11, 13); for (const p of ['casey', 'connie', 'alice']) L.act(db, p, 12, 'seen'); L.act(db, 'casey', 12, 'done'); L.act(db, 'connie', 12, 'rewatch'); L.act(db, 'alice', 12, 'rate', 3); rankAll(db, 'casey', 'series')
@@ -751,7 +751,7 @@ test('the circles: an emoji or letters of your own, else the first letter; a dot
 })
 test('skip: behind all the others of the deck, nothing decided, there again next time; undone, it is in front', () => {
   const db = open(mkdtempSync(join(tmpdir(), 'rankarr-')))
-  for (let i = 1; i <= 4; i++) run(db, "INSERT INTO titles (id, kind, name, rating, on_disk, style) VALUES (?, 'film', ?, ?, 1, 'western')", i, `F${i}`, 10 - i)
+  for (let i = 1; i <= 4; i++) run(db, "INSERT INTO titles (id, kind, name, rating, on_disk, style) VALUES (?, 'film', ?, ?, 1, 'other')", i, `F${i}`, 10 - i)
   const deck = (d: L.Deck = 'new') => L.cards(db, 'casey', d, 'film').cards.map(c => c.id); assert.deepEqual(deck(), [1, 2, 3, 4])
   L.swipe(db, 'casey', 1, 'new', 'down'); run(db, 'UPDATE passes SET at = at - 5'); L.swipe(db, 'casey', 2, 'new', 'down'); assert.deepEqual(deck(), [3, 4, 1, 2]); assert.equal(all(db, 'SELECT * FROM tasks').length, 0); assert.deepEqual(L.cards(db, 'connie', 'new', 'film').cards.map(c => c.id), [1, 2, 3, 4])
   L.undo(db, 'casey'); assert.deepEqual(deck(), [2, 3, 4, 1]); L.redo(db, 'casey'); assert.equal(deck().at(-1), 2)
@@ -761,7 +761,7 @@ test('skip: behind all the others of the deck, nothing decided, there again next
 })
 test('hate watch: no favourite, a vote of its own with the most wanted first, then the worst; the owner starts it or asks for it', () => {
   const db = open(mkdtempSync(join(tmpdir(), 'rankarr-')))
-  for (let i = 1; i <= 5; i++) run(db, "INSERT INTO titles (id, kind, name, rating, on_disk, style, tmdb, found) VALUES (?, ?, ?, ?, ?, 'western', ?, ?)", i, i === 5 ? 'series' : 'film', `F${i}`, 10 - i, i < 4 ? 1 : 0, i, i < 4 ? null : 1)
+  for (let i = 1; i <= 5; i++) run(db, "INSERT INTO titles (id, kind, name, rating, on_disk, style, tmdb, found) VALUES (?, ?, ?, ?, ?, 'other', ?, ?)", i, i === 5 ? 'series' : 'film', `F${i}`, 10 - i, i < 4 ? 1 : 0, i, i < 4 ? null : 1)
   const hate = (list: string, who = 'casey') => L.view(db, list, who).hate.map(h => h.id); const one1 = (id: number, who = 'casey') => L.library(db, who).find(t => t.id === id)
   L.act(db, 'casey', 1, 'star'); L.swipe(db, 'casey', 1, 'mine', 'hate'); assert.deepEqual(all(db, 'SELECT kind FROM tasks').map(t => t.kind), ['star', 'unstar'])   // off the favourites, in Seerr too
   assert.deepEqual([one1(1)!.star, one1(1)!.hate, one1(1)!.passed], [false, true, false]); assert.ok(!L.cards(db, 'casey', 'new', 'film').cards.some(c => c.id === 1))
@@ -782,7 +782,7 @@ test('hate watch: no favourite, a vote of its own with the most wanted first, th
   L.act(db, 'connie', 5, 'star'); assert.deepEqual([one1(5, 'connie')!.star, one1(5, 'connie')!.hate], [true, false]); L.act(db, 'connie', 2, 'unhate'); assert.equal(one1(2, 'connie')!.hate, false)
   // suggestions: here, rated below 7, not begun, wanted or marked by anybody in the group, the worst first; "Not this one" is only yours, and undoable
   const next = (list = 'us', who = 'casey') => { const n = L.view(db, list, who).hateNext.film; return n && [n.id, n.left] }
-  for (const [i, r] of [[11, 5], [12, 4], [13, 6.9], [14, 7], [15, null]] as const) run(db, "INSERT INTO titles (id, kind, name, rating, on_disk, style, tmdb) VALUES (?, 'film', ?, ?, 1, 'western', ?)", i, `G${i}`, r, i)
+  for (const [i, r] of [[11, 5], [12, 4], [13, 6.9], [14, 7], [15, null]] as const) run(db, "INSERT INTO titles (id, kind, name, rating, on_disk, style, tmdb) VALUES (?, 'film', ?, ?, 1, 'other', ?)", i, `G${i}`, r, i)
   assert.deepEqual(next(), [12, 3]); L.act(db, 'casey', 12, 'hate-no'); assert.deepEqual([next(), next('us', 'connie')], [[11, 2], [12, 3]]); L.undo(db, 'casey'); assert.deepEqual(next(), [12, 3]); L.redo(db, 'casey'); assert.deepEqual(next(), [11, 2])
   L.act(db, 'connie', 11, 'star'); assert.deepEqual([next(), next('casey')], [[13, 1], [11, 2]]); L.act(db, 'casey', 13, 'hate'); assert.equal(next(), null); assert.ok(hate('us').includes(13))
   L.act(db, 'connie', 11, 'unstar'); assert.deepEqual(next(), [11, 1]); L.act(db, 'connie', 11, 'seen'); assert.equal(next(), null); L.act(db, 'casey', 13, 'unhate')

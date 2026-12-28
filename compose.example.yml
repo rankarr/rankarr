@@ -23,7 +23,6 @@ services:
       ACCESS_AUD: ${ACCESS_AUD}
       LOW_UNDER_TB: ${LOW_UNDER_TB:-}   # empty, here and below: the default (README, "Settings")
       APP_NAME: ${APP_NAME:-}
-      WESTERN_NAME: ${WESTERN_NAME:-}
       SOURCE_URL: ${SOURCE_URL:-}
     networks: [rankarr]
     healthcheck: &health
@@ -62,7 +61,6 @@ services:
       SYNC_SECONDS: ${SYNC_SECONDS:-}
       STARS_SECONDS: ${STARS_SECONDS:-}
       APP_NAME: ${APP_NAME:-}
-      WESTERN_NAME: ${WESTERN_NAME:-}
     networks: [rankarr]
     healthcheck: *health
 
@@ -75,7 +73,6 @@ services:
       OWNER_EMAIL: ${OWNER_EMAIL}
       ADMIN: "1"
       APP_NAME: ${APP_NAME:-}
-      WESTERN_NAME: ${WESTERN_NAME:-}
       ADMIN_USERNAME: ${ADMIN_USERNAME}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD}
       PUBLIC_ORIGIN: https://${ADMIN_HOST}

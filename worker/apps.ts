@@ -1,5 +1,6 @@
 // The only code that talks to Jellyfin, Seerr and AniList. Their answers come from outside, so TypeScript's types prove
 // nothing about them: what we use is checked here (list, text, num) before it goes into the database.
+import type { Traits } from '../lib/categories.ts'
 import { A_DAY } from '../lib/settings.ts'
 export type Json = Record<string, any>
 
@@ -139,12 +140,12 @@ export function seerr(base: string, key: string) {
     },
   }
 }
-// Anime, Asian live action or western, from what Seerr says about a title. The keyword is what sends a request to the Anime
-// library too; a brand-new title may not have it yet, so animation from Japan, China or Korea counts as well.
-export function styleOf(d: Json): 'anime' | 'asian' | 'western' {
-  const asian = ['ja', 'zh', 'cn', 'ko'].includes(text(d.originalLanguage) ?? '')
-  if (list(d.keywords).some(k => k.name === 'anime') || (asian && list(d.genres).some(g => g.name === 'Animation'))) return 'anime'
-  return asian ? 'asian' : 'western'
+// What Seerr says about a title that the categories go by (lib/categories.ts): codes and numbers, so whatever language Seerr is set to.
+export function traitsOf(d: Json): Traits {
+  const code = (v: unknown, as: RegExp) => { const s = text(v); return s && as.test(s) ? s : null }
+  const countries = [...Array.isArray(d.originCountry) ? d.originCountry : [], ...list(d.productionCountries).map(c => c.iso_3166_1)].map(c => code(c, /^[A-Z]{2}$/)).filter(c => c !== null)
+  return { language: code(d.originalLanguage, /^[a-z]{2}$/), countries: [...new Set(countries)], genres: list(d.genres).map(g => num(g.id)).filter(n => n !== null),
+    keywords: list(d.keywords).map(k => text(k.name)?.toLowerCase().slice(0, 60)).filter(k => k !== undefined).slice(0, 200) }
 }
 // Are its episodes still coming out? Nothing has aired yet, or the next one follows the last within weeks. A longer gap is a
 // break between seasons: what is out can be watched. Nothing announced right after an episode may only mean that nobody has

@@ -1,7 +1,8 @@
 // Who gets a notification, and when (docs/how-it-works.md "Notifications"). Each thing is said once, in the daytime, and never repeated.
-import { all, mains, one, run, tx, PARTS, type DB, type Style } from '../lib/db.ts'
+import { inText } from '../lib/categories.ts'
+import { all, mains, one, run, stylesOf, tx, type DB } from '../lib/db.ts'
 import { cameUp, isSequel, justFinished, lateOnes, membersOf, questions, rankings, reviewsOf, roundOf, takesOf } from '../lib/lists.ts'
-import { APP, WESTERN } from '../lib/name.ts'
+import { APP } from '../lib/name.ts'
 import { NOTIFY, WEEKLY, within } from '../lib/settings.ts'
 import { canGo, cleans, space } from '../lib/going.ts'
 import { checks } from '../lib/tv.ts'
@@ -10,7 +11,6 @@ import { type Message, type Phone } from './push.ts'
 const MINUTE = 60_000
 export const SETTLE = 10 * MINUTE          // a vote that has just opened may still change, or everybody is in the room
 const WEEK = 6.5 * 24 * 60 * MINUTE        // so that "once a week" stays on the same evening
-const WORDS: Record<Style, string> = { anime: 'anime', asian: 'Asian', western: WESTERN }
 const and = (n: string[]) => n.length < 2 ? n.join('') : `${n.slice(0, -1).join(', ')} and ${n.at(-1)}`
 // in the time zone of TZ
 const hour = (now: number) => Number(new Intl.DateTimeFormat('en-GB', { hour: 'numeric', hourCycle: 'h23' }).format(now))
@@ -63,13 +63,13 @@ function openVotes(db: DB, now: number) {
   })
 }
 function voteMessage(db: DB, who: string, votes: ReturnType<typeof openVotes>, now: number): Message | null {
-  const mine = votes.filter(v => v.waiting.includes(who) && !told(db, who, v.what))
+  const mine = votes.filter(v => v.waiting.includes(who) && !told(db, who, v.what)); const some = stylesOf(db).length > 1
   for (const v of mine) mark(db, who, v.what, now)
   const v = mine[0]
   if (!v) return null
-  if (mine.length > 1) return { title: 'Votes are waiting', body: `${and(mine.map(m => `${m.name} (${WORDS[m.style]})`))}.`, url: `/?list=${v.list}&show=${v.style}`, tag: 'vote' }
+  if (mine.length > 1) return { title: 'Votes are waiting', body: `${and(mine.map(m => `${m.name}${some ? ` (${inText(db, m.style)})` : ''}`))}.`, url: `/?list=${v.list}&show=${v.style}`, tag: 'vote' }
   const m = { url: `/?list=${v.list}&show=${v.style}`, tag: `vote-${v.list}-${v.style}` }
-  if (!v.field.length) return { title: `${v.name}: what would you watch next?`, body: `Put up to five ${WORDS[v.style]} series forward.`, ...m }
+  if (!v.field.length) return { title: `${v.name}: what would you watch next?`, body: `Put up to five series forward${some ? `: ${inText(db, v.style)}` : ''}.`, ...m }
   const names = v.field.map(id => one(db, 'SELECT name FROM titles WHERE id = ?', id)!.name as string)
   return { title: `${v.name}: the final is on`, body: `${and(names.length > 3 ? [...names.slice(0, 3), `${names.length - 3} more`] : names)}. Put them in order.`, ...m }
 }
@@ -80,7 +80,7 @@ function finishedMessage(db: DB, who: string, now: number): Message | null {
   if (!news.length) return null
   for (const x of news) mark(db, who, x.what, now)
   const t = news.map(x => one(db, 'SELECT name, style FROM titles WHERE id = ?', x.id)!); const names = and(t.length > 3 ? [...t.slice(0, 3).map(x => x.name), `${t.length - 3} more`] : t.map(x => x.name))
-  const url = `/pick?kind=series&part=${PARTS.series.find(p => p.styles.includes(t[0]!.style))?.id ?? ''}`
+  const url = `/pick?kind=series&part=${t[0]!.style ?? ''}`
   if (isSequel(db, who, news[0]!.id)) return { title: `${names} ${t.length > 1 ? 'have new seasons' : 'has a new season'}`,
     body: `You have watched the rest, so ${t.length > 1 ? 'they are' : 'it is'} back in your favourites. Where ${t.length > 1 ? 'do they' : 'does it'} belong in your ranking?`, url, tag: 'season' }
   return { title: `${names} ${t.length > 1 ? 'have' : 'has'} finished airing`,

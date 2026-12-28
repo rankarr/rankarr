@@ -8,6 +8,7 @@ const all = useState<Title[] | null>('library', () => null)
 loadLibrary().catch(e => say(e.message))
 watch(f, v => localStorage.setItem('browse', JSON.stringify(v)), { deep: true })
 watch(() => f.value.kind, () => { f.value.part = '' })
+watch(allTypes, (l) => { if (l.length && f.value.part && !l.some(t => t.id === f.value.part)) f.value.part = '' }, { immediate: true })   // that category is gone
 
 const SHOW: Record<string, [string, (t: Title) => boolean]> = {
   all: ['Everything', () => true],
@@ -108,7 +109,7 @@ const mark = (t: Title) => [t.star && 'favourite', t.hate && 'hate watch', t.pla
     <NuxtLink v-if="me?.low" to="/clean" class="panel low"><strong>The disks are filling up</strong><span class="small">Pick what can go</span></NuxtLink>
     <input v-model="find" type="search" placeholder="Search by name" aria-label="Search by name" enterkeyhint="search">
     <div class="row filters">
-      <KindSwitch v-model:kind="f.kind" v-model:part="f.part" :parts="PARTS_OF[f.kind].map(x => ({ part: x }))" any />
+      <KindSwitch v-model:kind="f.kind" v-model:part="f.part" :parts="typeChoice()" any />
       <select v-model="f.show" aria-label="Show"><option v-for="(s, k) in SHOW" :key="k" :value="k">{{ s[0] }}</option></select>
       <select v-model="f.sort" aria-label="Order"><option v-for="(s, k) in SORT" :key="k" :value="k">{{ s[0] }}</option></select>
     </div>

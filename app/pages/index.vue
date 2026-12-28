@@ -54,7 +54,7 @@ async function act(body: Record<string, unknown>) {
 // Marked from the search on the red page. It isn't always in the vote at once, and then it says why.
 async function marked(t: Title, on: boolean) {
   await load().catch(() => {}); const x = v.value; if (!x) return
-  const why = x.hate.some(c => c.id === t.id) ? '' : x.hateLater.some(c => c.id === t.id) ? '. You can vote on it later: see "Not yet"' : `, but ${group.value ? `${x.name} doesn't` : "you don't"} watch that type`
+  const why = x.hate.some(c => c.id === t.id) ? '' : x.hateLater.some(c => c.id === t.id) ? '. You can vote on it later: see "Not yet"' : `, but ${group.value ? `${x.name} doesn't` : "you don't"} watch that category`
   say(on ? `${t.name} is a hate watch${why}` : `${t.name}: no longer a hate watch`, () => turnBack('undo', async () => { await Promise.all([load(), loadLibrary()]) }, true))
 }
 watch(useTitleChanged(), () => { load().catch(() => {}) })
@@ -69,15 +69,16 @@ const beside = computed(() => { const d = v.value?.tv.done; const x = v.value?.t
 const waiting = ref<string[]>([]); watch(v, (x) => { if (x) waiting.value = x.waiting })   // stays while another group loads
 const group = computed(() => (v.value?.members.length ?? 0) > 1)
 
-// One thing at a time: each type of series, the films, the rewatches. The dot: your vote is still missing.
+// One thing at a time: each category of series, the films, the rewatches. The dot: your vote is still missing.
 const sections = computed(() => v.value ? [
   ...v.value.queues.map(q => ({ id: q.style as string, dot: group.value && !!q.round?.waiting.includes(me.value!.name) })),
   ...(v.value.films.length ? [{ id: 'films', dot: false }] : []),
   ...(v.value.rewatch.length ? [{ id: 'rewatch', dot: false }] : []),
 ] : [])
 const at = computed(() => sections.value.some(s => s.id === show.value) ? show.value : sections.value[0]?.id)
+watch(() => v.value?.queues.some(q => !typeName(q.style)), (odd) => { if (odd) refreshMe().catch(() => {}) })   // a category made since this page was opened
 const queue = computed(() => v.value?.queues.find(q => q.style === at.value))
-const part = useState('film-part', () => localStorage.getItem('film-part') ?? 'live')
+const part = useState('film-part', () => localStorage.getItem('film-part') ?? 'other')
 watch(part, p => localStorage.setItem('film-part', p))
 const films = computed(() => at.value === 'films' ? v.value!.films.find(f => f.part === part.value) ?? v.value!.films[0] : undefined)
 // The same bar as in Pick: what kind first, then which. Going back to the series brings back the type you were on.
@@ -143,7 +144,7 @@ const reason = (o: Out) => ({
         </HateSearch>
       </section>
       <template v-else>
-      <KindSwitch v-if="sections.length" v-model:kind="sort" v-model:part="type" :kinds="sorts" :parts="types" />
+      <KindSwitch v-if="sections.length" v-model:kind="sort" v-model:part="type" :kinds="sorts" :parts="allTypes().length > 1 ? types : []" />
       <button v-if="v.tonight && at !== 'films'" class="film-tonight" @click="v.films.length ? show = 'films' : openTitle(v.tonight.id)"><span class="tag gold">{{ v.tonight.kind === 'film' ? 'Tonight\'s film' : 'Tonight' }}</span> {{ v.tonight.name }}</button>
 
       <SoloSeries v-if="queue && !group" :key="`solo ${v.id} ${queue.style}`" :tv="v.tv" :q="queue" :busy="busy" @act="act" />

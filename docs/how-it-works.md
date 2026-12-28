@@ -10,7 +10,17 @@ What it does and why, for who wants to know, or wants to change it. The code poi
 - A **group** is the people who watch together. It has an owner, who decides for the group: what is on, what is locked in, what is skipped. That can be undone for 30 days.
 - Somebody can also have a list of their own, for watching alone: no vote, just their best five and "Watch this".
 - Everybody sees everybody's favourites and votes.
-- Everything comes in three types: **anime, Asian and Western**. "Asian" is what was made in Japanese, Chinese or Korean, "Western" is all the rest (`WESTERN_NAME` calls it something else). A group chooses which types it watches, and has a queue for each. Seerr's language and keywords say which is which; "Wrong type?" in a title's window puts it right for everybody.
+- Films and series can be sorted into **categories**, each ranked and voted on by itself, with a queue of its own. See "Categories" below. A group chooses which it watches.
+
+**Categories**
+
+- A new Rankarr has none: everything is together, and no page mentions them. The owner of the house makes them on the admin page, with a name and rules.
+- The rules go by what Seerr has from TMDB: original language, country, genre and keyword. Every row that is filled in has to fit, and of a row one is enough. A category without rules only holds what somebody puts there.
+- A title goes into the first category that fits, from the top of the list, so it is only ever in one. What fits nowhere is in the last, "Other", which can be called something else.
+- "Wrong category?" in a title's window puts it right for everybody, and no rule moves it after that.
+- **Anime** is built in, to be switched on or off, because more hangs on it: Seasons in Swipe, and waiting for the last episode. It is what has TMDB's keyword "anime", and animation in Japanese, Chinese or Korean.
+- Changing the rules moves titles, never favourites or rankings. What is in a group's queue stays where it is until it is out of it. A category can't be removed while a group has something of it in its queue.
+- Everything is kept by a category's id, so another name changes nothing else. Languages, countries and genres are TMDB's codes and numbers, so it doesn't matter which language Seerr is set to.
 
 **Films**
 
@@ -31,7 +41,7 @@ What it does and why, for who wants to know, or wants to change it. The code poi
 - **An anime that is still airing** waits for its last episode. It can be a favourite and be ranked. AniList says when it is over, or else Seerr.
 - **An anime that stopped halfway**, with a date for more, asks "Watch now", "Wait for the rest" or "Not for me".
 - **A new season** of something you had seen all of asks "Carry on", "Not now" or "Done with it".
-- Vote says what is left out and why, under each type.
+- Vote says what is left out and why, under each category.
 
 **Saying no, from mild to final**
 
@@ -67,7 +77,7 @@ How many picks that takes, simulated with somebody whose taste is steady:
 | 40 | 20 | 33 | 114 |
 | 80 | 40 | 55 | 279 |
 
-**More than 20 favourites of a type?** Then 20 are ranked, the shortlist, and the rest waits in the backlog. Once a week the lowest three change places with the first three of the backlog, but never the top 5.
+**More than 20 favourites in a category?** Then 20 are ranked, the shortlist, and the rest waits in the backlog. Once a week the lowest three change places with the first three of the backlog, but never the top 5.
 
 **A group's order** is the average of everybody's scores: from 1 for their top title down to 0, and 0.5 for a favourite they haven't placed yet. What nobody has seen goes before what somebody has.
 
@@ -122,7 +132,7 @@ What could go from the disk. **Rankarr only makes the list; it can't remove a fi
 
 | Folder | What |
 | --- | --- |
-| `lib/` | The rules: `rank.ts` the ranking, `lists.ts` votes and queues, `tv.ts` the TV, `ahead.ts` requests, `going.ts` what can go, `people.ts` people and groups, `db.ts` the tables |
+| `lib/` | The rules: `rank.ts` the ranking, `lists.ts` votes and queues, `tv.ts` the TV, `ahead.ts` requests, `going.ts` what can go, `people.ts` people and groups, `categories.ts` what goes where, `db.ts` the tables |
 | `worker/` | Everything that talks to Jellyfin, Seerr and AniList, and the notifications |
 | `server/` | The web server: `utils/ctx.ts` signs people in, `utils/admin.ts` is for the admin page |
 | `app/` | The pages |

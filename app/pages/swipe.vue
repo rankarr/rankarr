@@ -21,12 +21,14 @@ const deck = useState<Deck>('deck', () => 'new')
 const kind = useState<'film' | 'series'>('deck-kind', () => localStorage.getItem('deck-kind') === 'series' ? 'series' : 'film')
 // Films and series each remember their own filter.
 const parts = useState<Record<string, PartName | ''>>('deck-parts', () => JSON.parse(localStorage.getItem('deck-parts') ?? '{"film":"","series":""}'))
-const part = computed({ get: () => parts.value[kind.value]!, set: (p) => { parts.value = { ...parts.value, [kind.value]: p } } })
+const part = computed({ get: () => { const p = parts.value[kind.value] ?? ''; return allTypes().length > 1 && typeName(p) ? p : '' }, set: (p) => { parts.value = { ...parts.value, [kind.value]: p } } })
 // The season somebody was on, or that a notification is about; without one, the server says which season it is now.
 const asked = useRoute().query
 const season = useState<SeasonAt | null>('deck-season', () => null)
 const years = useState<SeasonDeck['years']>('deck-years', () => [])
-const toSeason = (q: typeof asked) => { if (q.ask) deck.value = 'new'; if (q.season) { deck.value = 'season'; season.value = { year: Number(q.year), season: q.season as SeasonAt['season'] } } }
+const anime = computed(() => allTypes().some(t => t.id === 'anime'))   // only then there are seasons
+const decks = computed(() => (Object.keys(NAMES) as Deck[]).filter(d => d !== 'season' || anime.value))
+const toSeason = (q: typeof asked) => { if (q.ask || (deck.value === 'season' && !anime.value)) deck.value = 'new'; if (q.season && anime.value) { deck.value = 'season'; season.value = { year: Number(q.year), season: q.season as SeasonAt['season'] } } }
 toSeason(asked); watch(() => useRouter().currentRoute.value.query, q => { if (useRouter().currentRoute.value.path === '/swipe') toSeason(q) })
 const where = computed(() => season.value ? `${SEASON_NAMES[season.value.season]} ${season.value.year}` : 'this season')
 const trouble = ref('')
@@ -65,7 +67,7 @@ watch(cards, (c) => { clearTimeout(soon); slow.value = false; if (!c) soon = set
 onUnmounted(() => clearTimeout(soon))
 const airs = (a: NonNullable<Shown['airs']>) => [a.late ? 'Just added' : '', a.returning ? `Returning: ${a.label}` : 'New', a.episodes ? `${a.episodes}\u00a0episodes` : '',
   a.starts ? `${Date.parse(a.starts) > Date.now() ? 'from' : 'since'} ${new Date(a.starts).toLocaleDateString('en-GB', { day: 'numeric', month: 'long' })}` : ''].filter(Boolean).join(' · ')
-const what = computed(() => `${part.value ? `${inText(part.value)} ` : ''}${kind.value === 'film' ? 'film' : 'series'}`)
+const what = computed(() => { const k = kind.value === 'film' ? 'film' : 'series'; return !part.value ? k : part.value === 'anime' ? `anime ${k}` : `${k} in ${typeName(part.value)}` })
 // What the server says is old when somebody has swiped on meanwhile: a card just answered would come back. Then it is asked again.
 let swipes = 0; let last: Promise<unknown> = Promise.resolve()
 async function load(): Promise<number> {   // how many fewer are left than before
@@ -143,10 +145,10 @@ watch([deck, kind, part, season], () => { if (quiet) { quiet = false; return } l
 <template>
   <main class="page">
     <div class="tabs" role="tablist" aria-label="Decks">
-      <button v-for="(n, d) in NAMES" :key="d" role="tab" :aria-selected="d === deck" @click="deck = d">{{ n }}<i v-if="(d === 'season' && me?.late) || (d === 'new' && me?.asks)" aria-label="something new in it" /></button>
+      <button v-for="d in decks" :key="d" role="tab" :aria-selected="d === deck" @click="deck = d">{{ NAMES[d] }}<i v-if="(d === 'season' && me?.late) || (d === 'new' && me?.asks)" aria-label="something new in it" /></button>
     </div>
     <SeasonSwitch v-if="deck === 'season'" :at="season ?? { year: new Date().getFullYear(), season: 'winter' }" :years="years" @update:at="season = $event" />
-    <KindSwitch v-else v-model:kind="kind" v-model:part="part" :parts="PARTS_OF[kind].map(x => ({ part: x }))" any />
+    <KindSwitch v-else v-model:kind="kind" v-model:part="part" :parts="typeChoice()" any />
     <template v-if="cards">
       <template v-if="top">
         <div class="deck">

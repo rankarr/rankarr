@@ -1,22 +1,25 @@
 <script setup lang="ts">
 // The admin page, for a computer: at home only, with a login of its own (server/utils/admin.ts).
+import type { Rules } from '~/components/CategoryRules.vue'
 interface Person { id: string, name: string, email: string | null, solo: boolean, direct: boolean, main: boolean, jellyfin: boolean, phones: number, trouble: string | null }
 interface Group { id: string, name: string, icon: string, owner: string, members: string[], series: PartName[], film: PartName[] }
-interface All { people: Person[], groups: Group[], unknown: string[] }
+interface Category { id: string, name: string, rules: Rules, film: number, series: number }
+interface All { people: Person[], groups: Group[], categories: Category[], genres: { id: string, name: string }[], unknown: string[] }
 const state = ref<'loading' | 'out' | 'in'>('loading')
-const d = ref<All>({ people: [], groups: [], unknown: [] })
+const nothing = (): All => ({ people: [], groups: [], categories: [], genres: [], unknown: [] })
+const d = ref(nothing())
 const was = ref<Record<string, string>>({})   // as saved, to see what has been changed since
 const note = ref(''); const bad = ref(false); const busy = ref(false)
 const login = reactive({ name: '', password: '' })
 const person = reactive({ id: '', name: '', email: '', solo: false, direct: false, main: false })
-const fresh = (): Group => ({ id: '', name: '', icon: '', owner: '', members: [], series: [...PARTS_OF.series], film: [...PARTS_OF.film] })
+const fresh = (): Group => ({ id: '', name: '', icon: '', owner: '', members: [], series: d.value.categories.map(c => c.id), film: d.value.categories.map(c => c.id) })
 const group = ref(fresh())
 
 // Tabs. The one that is open is in the address, so a reload stays there; what is typed in the others stays too.
-const TABS = [{ id: 'people', name: 'People' }, { id: 'groups', name: 'Groups' }, { id: 'elsewhere', name: 'Watched elsewhere' }]
+const TABS = [{ id: 'people', name: 'People' }, { id: 'groups', name: 'Groups' }, { id: 'categories', name: 'Categories' }, { id: 'elsewhere', name: 'Watched elsewhere' }]
 const tab = ref(TABS.find(t => `#${t.id}` === location.hash)?.id ?? 'people')
 const open = (id: string) => { tab.value = id; note.value = ''; history.replaceState(history.state, '', `#${id}`) }
-const unsaved = (id: string) => id === 'people' ? d.value.people.some(p => changed('p', p)) : id === 'groups' && d.value.groups.some(g => changed('g', g))
+const unsaved = (id: string) => id === 'people' ? d.value.people.some(p => changed('p', p)) : id === 'groups' ? d.value.groups.some(g => changed('g', g)) : id === 'categories' && d.value.categories.some(c => changed('c', c))
 
 async function call<T>(path: string, body?: object): Promise<T> {
   const r = await fetch(`/api/admin/${path}`, { method: body ? 'POST' : 'GET', headers: body ? { 'Content-Type': 'application/json' } : {}, body: body && JSON.stringify(body) })
@@ -29,12 +32,15 @@ async function call<T>(path: string, body?: object): Promise<T> {
 // What is typed in other rows and not saved yet stays.
 function show(got: All, saved?: string) {
   const keep = <T extends { id: string }>(kind: string, now: T[], old: T[]) => now.map((x) => { const o = old.find(y => y.id === x.id); return o && `${kind} ${x.id}` !== saved && changed(kind, o) ? o : x })
-  const next = { people: keep('p', got.people, d.value.people), groups: keep('g', got.groups, d.value.groups), unknown: got.unknown }
-  was.value = Object.fromEntries([...got.people.map(p => [`p ${p.id}`, JSON.stringify(p)]), ...got.groups.map(g => [`g ${g.id}`, key(g)])])
-  d.value = next
+  const next = { people: keep('p', got.people, d.value.people), groups: keep('g', got.groups, d.value.groups), genres: got.genres, unknown: got.unknown,
+    categories: keep('c', got.categories, d.value.categories).map(c => ({ ...c, ...((({ film, series }) => ({ film, series }))(got.categories.find(x => x.id === c.id)!)) })) }
+  was.value = Object.fromEntries([...got.people.map(p => [`p ${p.id}`, JSON.stringify(p)]), ...got.groups.map(g => [`g ${g.id}`, key(g)]), ...got.categories.map(c => [`c ${c.id}`, ruled(c)])])
+  const all = d.value.categories.map(c => c.id).join() !== got.categories.map(c => c.id).join()
+  d.value = next; if (all) Object.assign(group.value, { series: fresh().series, film: fresh().film })
 }
 const key = (g: Group) => JSON.stringify([g.name, g.icon, g.owner, [...g.members].sort(), [...g.series].sort(), [...g.film].sort()])
-const changed = (kind: string, x: Person | Group | { id: string }) => was.value[`${kind} ${x.id}`] !== undefined && was.value[`${kind} ${x.id}`] !== (kind === 'p' ? JSON.stringify(x) : key(x as Group))
+const ruled = (c: { name: string, rules: Rules }) => JSON.stringify([c.name, c.rules])
+const changed = (kind: string, x: { id: string }) => was.value[`${kind} ${x.id}`] !== undefined && was.value[`${kind} ${x.id}`] !== (kind === 'p' ? JSON.stringify(x) : kind === 'g' ? key(x as Group) : ruled(x as Category))
 async function run(f: () => Promise<void>, done = '') {
   busy.value = true; note.value = ''
   try { await f(); note.value = done; bad.value = false } catch (e) { note.value = (e as Error).message; bad.value = true } finally { busy.value = false }
@@ -42,7 +48,7 @@ async function run(f: () => Promise<void>, done = '') {
 const load = async () => { show(await call<All>('all')); state.value = 'in' }
 load().catch((e) => { if (state.value !== 'out') note.value = e.message; state.value = 'out'; if (note.value === 'Sign in again.') note.value = '' })
 const signIn = () => run(async () => { await call('login', { ...login }); login.password = ''; await load() })
-const signOut = () => run(async () => { await call('logout', {}); state.value = 'out'; d.value = { people: [], groups: [], unknown: [] } })
+const signOut = () => run(async () => { await call('logout', {}); state.value = 'out'; d.value = nothing() })
 const savePerson = (p: Person) => run(async () => show(await call<All>('save', { do: 'person', id: p.id, name: p.name, email: p.email, solo: p.solo, direct: p.direct, main: p.main }), `p ${p.id}`), `${p.name} saved`)
 const addPerson = () => run(async () => { show(await call<All>('save', { do: 'new-person', ...person })); Object.assign(person, { id: '', name: '', email: '', solo: false, direct: false, main: false }) }, `${person.name} added. Their address also has to be in the policy of your Cloudflare Access application.`)
 const saveGroup = (g: Group) => run(async () => show(await call<All>('save', { do: 'group', ...g }), `g ${g.id}`), `${g.name} saved`)
@@ -51,6 +57,23 @@ const moveGroup = (g: Group, way: 'up' | 'down') => run(async () => show(await c
 function removeGroup(g: Group) {
   if (confirm(`Remove the group ${g.name}? Its queue, votes and history go. Everybody keeps their own favourites and rankings.`)) run(async () => show(await call<All>('save', { do: 'remove-group', id: g.id }), `g ${g.id}`), `${g.name} removed`)
 }
+// Categories. What the rules would do is asked while they are being changed; nothing happens before Save.
+const none = (): Rules => ({ languages: [], countries: [], genres: [], keywords: [], without: [] })
+const category = ref({ name: '', rules: none() })
+const EXAMPLES: { name: string, rules: Partial<Rules> }[] = [{ name: 'Asian', rules: { languages: ['ja', 'zh', 'cn', 'ko'] } }, { name: 'Kids', rules: { genres: ['kids', 'family'] } }, { name: 'Documentaries', rules: { genres: ['documentary'] } }]
+const some = (n: { film: number, series: number }) => `${n.film} ${n.film === 1 ? 'film' : 'films'} and ${n.series} series`
+const own = computed(() => d.value.categories.filter(c => c.id !== 'anime' && c.id !== 'other')); const rest = computed(() => d.value.categories.find(c => c.id === 'other')); const isAnime = computed(() => d.value.categories.find(c => c.id === 'anime'))
+const saveCategory = (c: Category) => run(async () => show(await call<All>('save', { do: 'category', id: c.id, name: c.name, rules: c.rules }), `c ${c.id}`), `${c.name} saved`)
+const addCategory = () => run(async () => { show(await call<All>('save', { do: 'new-category', ...category.value })); category.value = { name: '', rules: none() } }, `${category.value.name} made`)
+const moveCategory = (c: Category, way: 'up' | 'down') => run(async () => show(await call<All>('save', { do: 'move-category', id: c.id, way })), `${c.name} moved ${way}`)
+function removeCategory(c: Category) {
+  if (confirm(`Remove the category ${c.name}? Its ${some(c)} go where the other rules put them. Favourites and rankings stay; a vote that is on in it is over.`)) run(async () => show(await call<All>('save', { do: 'remove-category', id: c.id }), `c ${c.id}`), `${c.name} removed`)
+}
+function setAnime(e: Event) {
+  const box = e.target as HTMLInputElement; const on = box.checked; box.checked = !on   // it follows what the server says
+  if (on || confirm('Switch Anime off? Its titles go where the other rules put them, and Swipe has no Seasons any more. Favourites and rankings stay.')) run(async () => show(await call<All>('save', { do: 'anime', on })), on ? 'Anime is on' : 'Anime is off')
+}
+const tryOut = (id: string | null, rules: Rules) => call<{ film: number, series: number, names: string[], stay: number }>('save', { do: 'try-category', id, rules })
 // Watched elsewhere: who, which series, how far; for everybody ticked at once, and on to the next series.
 interface Far { seasons: [number, number][], people: { id: string, said: boolean, at: { season: number, episode: number } | null }[] }
 const who = ref<string[]>([]); const words = ref(''); const found = ref<{ id: number, name: string, year: number | null, on_disk: number }[] | null>(null)
@@ -111,10 +134,10 @@ const flip = <T,>(l: T[], x: T) => l.includes(x) ? l.splice(l.indexOf(x), 1) : l
       </table>
     </section>
     <section v-show="tab === 'groups'" aria-label="Groups">
-      <p class="muted small">The owner locks in what the group watches, and can change its members and types in the app, under Settings.
+      <p class="muted small">The owner locks in what the group watches, and can change its members and what it watches in the app, under Settings.
         The arrows set the order of the circles on Vote, for everybody.</p>
       <table>
-        <thead><tr><th>Order</th><th>Name</th><th>Circle</th><th>Owner</th><th>Who is in it</th><th>Series they vote on</th><th>Films they vote on</th><th /></tr></thead>
+        <thead><tr><th>Order</th><th>Name</th><th>Circle</th><th>Owner</th><th>Who is in it</th><template v-if="d.categories.length > 1"><th>Series they vote on</th><th>Films they vote on</th></template><th /></tr></thead>
         <tbody>
           <tr v-for="(g, i) in [...d.groups, group]" :key="g.id || 'new'" :data-group="g.id || 'new'" :class="{ new: !g.id, changed: g.id && changed('g', g) }">
             <td class="order"><template v-if="g.id"><button :disabled="busy || i === 0" :aria-label="`Move ${g.id} up`" @click="moveGroup(g, 'up')">↑</button><button :disabled="busy || i === d.groups.length - 1" :aria-label="`Move ${g.id} down`" @click="moveGroup(g, 'down')">↓</button></template></td>
@@ -122,12 +145,32 @@ const flip = <T,>(l: T[], x: T) => l.includes(x) ? l.splice(l.indexOf(x), 1) : l
             <td><input v-model="g.icon" class="icon" maxlength="30" autocomplete="off" placeholder="auto" :aria-label="g.id ? `Circle of ${g.id}` : 'New group circle'"></td>
             <td><select v-model="g.owner" :aria-label="g.id ? `Owner of ${g.id}` : 'New group owner'"><option value="" disabled>Owner</option><option v-for="p in d.people.filter(p => g.members.includes(p.id))" :key="p.id" :value="p.id">{{ p.name }}</option></select></td>
             <td><label v-for="p in d.people" :key="p.id" class="tick"><input type="checkbox" :checked="g.members.includes(p.id)" @change="flip(g.members, p.id)">{{ p.name }}</label></td>
-            <td v-for="kind in (['series', 'film'] as const)" :key="kind"><label v-for="x in PARTS_OF[kind]" :key="x" class="tick"><input type="checkbox" :checked="g[kind].includes(x)" @change="flip(g[kind], x)">{{ PART_NAMES[x] }}</label></td>
+            <template v-if="d.categories.length > 1"><td v-for="kind in (['series', 'film'] as const)" :key="kind"><label v-for="x in d.categories" :key="x.id" class="tick"><input type="checkbox" :checked="g[kind].includes(x.id)" @change="flip(g[kind], x.id)">{{ x.name }}</label></td></template>
             <td class="acts"><template v-if="g.id"><button :class="{ main: changed('g', g) }" :disabled="busy || !changed('g', g)" @click="saveGroup(g)">Save</button><button class="plain" :disabled="busy" @click="removeGroup(g)">Remove</button></template>
               <button v-else :disabled="busy || !g.name || !g.owner || g.members.length < 2" @click="addGroup">Add</button></td>
           </tr>
         </tbody>
       </table>
+    </section>
+    <section v-show="tab === 'categories'" aria-label="Categories">
+      <p class="muted small wide">Each category is ranked and voted on by itself, and has a queue of its own for series. With none of them, everything is together.
+        A title goes into the first one whose rules fit, from the top: every row that is filled in, and of a row one is enough. If it is the wrong one, "wrong category?" in the title's window puts it right.</p>
+      <div class="panel cat" data-category="anime"><label class="tick"><input type="checkbox" :checked="!!isAnime" :disabled="busy" @change="setAnime"><b>Anime</b></label><span v-if="isAnime" class="muted small">{{ some(isAnime) }}</span>
+        <p class="muted small">Built in, and always first. It brings Seasons in Swipe, and what is still airing waits for its last episode before it comes up in a vote.</p></div>
+      <div v-for="(c, i) in own" :key="c.id" class="panel cat" :class="{ edited: changed('c', c) }" :data-category="c.id">
+        <div class="head"><button :disabled="busy || i === 0" :aria-label="`Move ${c.name} up`" @click="moveCategory(c, 'up')">↑</button><button :disabled="busy || i === own.length - 1" :aria-label="`Move ${c.name} down`" @click="moveCategory(c, 'down')">↓</button>
+          <input v-model="c.name" maxlength="30" :aria-label="`Name of category ${i + 1}`"><span class="muted small">{{ some(c) }}</span>
+          <button :class="{ main: changed('c', c) }" :disabled="busy || !changed('c', c) || !c.name.trim()" @click="saveCategory(c)">Save</button><button class="plain" :disabled="busy" @click="removeCategory(c)">Remove</button></div>
+        <CategoryRules v-model="c.rules" :genres="d.genres" :look="changed('c', c) ? r => tryOut(c.id, r) : undefined" />
+      </div>
+      <div v-if="rest && d.categories.length > 1" class="panel cat" :class="{ edited: changed('c', rest) }" data-category="other">
+        <div class="head"><input v-model="rest.name" maxlength="30" aria-label="Name of what is left"><span class="muted small">{{ some(rest) }}</span><button :class="{ main: changed('c', rest) }" :disabled="busy || !changed('c', rest) || !rest.name.trim()" @click="saveCategory(rest)">Save</button></div>
+        <p class="muted small">Everything that fits in none of the others.</p></div>
+      <div class="panel cat new-cat" data-category="new">
+        <div class="head"><input v-model="category.name" maxlength="30" placeholder="New category" aria-label="New category name"><button :disabled="busy || !category.name.trim()" @click="addCategory">Add</button>
+          <span class="muted small">Or start from</span><button v-for="x in EXAMPLES.filter(x => !d.categories.some(c => c.name === x.name))" :key="x.name" class="plain" :disabled="busy" @click="category = { name: x.name, rules: { ...none(), ...x.rules } }">{{ x.name }}</button></div>
+        <CategoryRules v-model="category.rules" :genres="d.genres" :look="r => tryOut(null, r)" />
+      </div>
     </section>
     <section v-show="tab === 'elsewhere'" aria-label="Watched elsewhere">
       <p class="muted small">For what somebody saw before it was here, on Netflix say. Tick who, find the series, choose the last episode they saw. It is marked in Jellyfin for each of them, and what isn't here yet when it arrives.</p>
@@ -156,5 +199,6 @@ input[type=checkbox] { width: 18px; height: 18px; min-height: 0; accent-color: v
 td button { min-height: 38px; padding: .35rem 1rem; } .mid { text-align: center; } .acts, .order { white-space: nowrap; } td.order button { padding-inline: .6rem; } td.order button + button { margin-left: .3rem; }
 .tick { display: inline-flex; align-items: center; gap: .4rem; margin: .2rem .9rem .2rem 0; white-space: nowrap; } td > .tag { margin-left: .5rem; }
 .changed td { background: #2a2130; } .new td { background: var(--panel); } .trouble { display: block; max-width: 18rem; font-size: .78rem; }
+.wide { max-width: 56rem; } .cat { max-width: 56rem; display: grid; gap: .9rem; padding: 1.1rem 1.3rem; } .cat .head { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; } .cat .head button { min-height: 38px; padding: .35rem .8rem; } .cat .head input { min-height: 38px; padding: .35rem .6rem; width: 14rem; } .cat .tick { margin: 0; } .edited { background: #2a2130; }
 .elsewhere { max-width: 44rem; display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; } .find { display: flex; gap: .6rem; } .found { display: flex; flex-wrap: wrap; gap: .5rem; } .found button { text-align: left; }
 </style>

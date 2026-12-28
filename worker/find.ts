@@ -2,9 +2,10 @@
 // when somebody wants one (LIVE in lib/db.ts). Changes nothing in Seerr.
 import { existsSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { all, one, run, tx, LIVE, SEASONS, type DB, type Season } from '../lib/db.ts'
+import { categoryFor, settle } from '../lib/categories.ts'
+import { all, hasAnime, one, run, tx, ANIME, LIVE, SEASONS, type DB, type Season } from '../lib/db.ts'
 import { FIRST_YEAR, seasonRead } from '../lib/lists.ts'
-import { airingOf, HttpError, list, num, OVER, styleOf, text, tmdbPoster, withSaid, type AniList, type Jellyfin, type Json, type Listed, type Seerr } from './apps.ts'
+import { airingOf, HttpError, list, num, OVER, text, traitsOf, tmdbPoster, withSaid, type AniList, type Jellyfin, type Json, type Listed, type Seerr } from './apps.ts'
 import { fromSeerr, saidOf, saveTitle } from './sync.ts'
 import type { At, Seasons } from '../lib/upto.ts'
 
@@ -31,15 +32,15 @@ function add(db: DB, kind: 'film' | 'series', tmdb: number, d: Json): number {
 }
 // Everything Seerr says about one title: its type if nobody chose one, and whether it is still airing. For one that was only found, as
 // soon as somebody wants it: an anime that is still airing must not come up in a vote meanwhile.
-export async function learn(db: DB, sr: Seerr, id: number, d?: Json) {
+export async function learn(db: DB, sr: Seerr, id: number, d?: Json, listed = false) {   // listed: in a season's list, so it is anime
   const t = one(db, 'SELECT kind, tmdb, style FROM titles WHERE id = ?', id)
   if (!t?.tmdb) return
   d ??= await sr.details(t.kind, t.tmdb)
-  const style = t.style ?? styleOf(d); const a = style === 'anime' ? withSaid(airingOf(d), saidOf(db, id)) : airingOf(d)
+  const traits = traitsOf(d); const style = t.style ?? (listed && hasAnime(db) ? ANIME : categoryFor(db, id, traits)); const a = style === ANIME ? withSaid(airingOf(d), saidOf(db, id)) : airingOf(d)
   tx(db, () => {
     saveTitle(db, fromSeerr(t.kind, t.tmdb, d))
-    run(db, 'UPDATE titles SET style = COALESCE(style, ?) WHERE id = ?', style, id)
-    if (t.kind === 'series') run(db, 'UPDATE titles SET airing = ?, air_next = ?, air_at = ?, season = COALESCE(?, season), aired = COALESCE(?, aired) WHERE id = ?', style === 'anime' ? Number(a.airing) : null, a.next, Date.now(), a.season, a.last, id)
+    settle(db, id, traits, style)
+    if (t.kind === 'series') run(db, 'UPDATE titles SET airing = ?, air_next = ?, air_at = ?, season = COALESCE(?, season), aired = COALESCE(?, aired) WHERE id = ?', style === ANIME ? Number(a.airing) : null, a.next, Date.now(), a.season, a.last, id)
   })
 }
 
@@ -122,7 +123,7 @@ export async function readSeason(db: DB, dir: string, sr: Seerr, al: AniList, ye
       let id = known(db, 'series', x.tmdb)
       if (!id || (!existsSync(poster(dir, id)) && !one(db, 'SELECT 1 FROM titles WHERE id = ? AND on_disk = 1', id))) {
         const d = await sr.details('series', x.tmdb)
-        if (!id) { id = add(db, 'series', x.tmdb, d); run(db, "UPDATE titles SET style = COALESCE(style, 'anime') WHERE id = ?", id); await learn(db, sr, id, d) }
+        if (!id) { id = add(db, 'series', x.tmdb, d); await learn(db, sr, id, d, true) }
         await keepPoster(dir, id, text(d.posterPath))
       }
       return { ...x, id }
@@ -168,6 +169,7 @@ export async function answer(db: DB, dir: string, sr: Seerr, al: AniList, log: (
 // over: one of 26 episodes that began in July ends around New Year.
 const BACK = 2
 export function dueSeasons(db: DB, now = new Date()): { year: number, season: Season, past: boolean }[] {
+  if (!hasAnime(db)) return []
   const y = now.getFullYear(); const q = y * 4 + Math.floor(now.getMonth() / 3); const h = now.getHours()
   return Array.from({ length: y * 4 + 8 - (q - BACK) }, (_, i) => q - BACK + i).map(n => ({ year: Math.floor(n / 4), season: SEASONS[n % 4]!, past: n < q })).filter((s) => {
     const at = seasonRead(db, s.year, s.season); const age = at === null ? Infinity : now.getTime() - at

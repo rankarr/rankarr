@@ -6,7 +6,7 @@ const busy = ref(false)
 const types = ref(false)
 async function setType(part: PartName) {
   busy.value = true
-  try { await api('type', { title: props.t.id, part }); types.value = false; say(`${props.t.name} is ${inText(part)} now, for everybody`, () => turnBack('undo', titleChanged)); titleChanged(); refreshMe().catch(() => {}) }
+  try { await api('type', { title: props.t.id, part }); types.value = false; say(`${props.t.name} is in ${typeName(part)} now, for everybody`, () => turnBack('undo', titleChanged)); titleChanged(); refreshMe().catch(() => {}) }
   catch (e) { say((e as Error).message) } finally { busy.value = false }
 }
 // "Get it now": only for who may request in Seerr, and only what isn't here or on its way.
@@ -73,7 +73,7 @@ onUnmounted(() => { removeEventListener('keydown', key); document.body.style.ove
         <PosterImg :c="t" />
         <div class="stack">
           <h1>{{ t.name }}</h1>
-          <p class="muted small">{{ facts(t) }}<template v-if="t.part"> · {{ PART_NAMES[t.part] }}</template></p>
+          <p class="muted small">{{ facts(t) }}<template v-if="t.part && allTypes().length > 1"> · {{ typeName(t.part) }}</template></p>
           <p v-if="standing" class="small gold">{{ standing }}</p>
           <p v-if="t.passed" class="muted small">You passed on this</p>
           <p v-if="t.stars.length" class="muted small">Favourite of {{ and(t.stars) }}</p>
@@ -129,9 +129,9 @@ onUnmounted(() => { removeEventListener('keydown', key); document.body.style.ove
         <div class="scores" role="group" aria-label="Your rating"><span class="muted small">Your rating</span><button v-for="n in 10" :key="n" :aria-pressed="t.score === n" :disabled="busy" @click="rate(n)">{{ n }}</button></div>
         <p v-if="t.unseenBy.length && !t.shelf && !t.rest" class="hint small">{{ and(t.unseenBy) }} {{ t.unseenBy.length > 1 ? "haven't" : "hasn't" }} seen it, so it can come up in your votes. A good rating or "Rewatch someday" brings it up sooner.</p>
       </template>
-      <div class="stack types">
-        <button class="plain small" :aria-expanded="types" @click="types = !types">{{ t.part ? `${PART_NAMES[t.part]}: wrong type?` : 'Which type is it?' }}</button>
-        <div v-if="types" class="row" role="group" aria-label="Type"><button v-for="x in PARTS_OF[t.kind]" :key="x" :class="{ chosen: t.part === x }" :aria-pressed="t.part === x" :disabled="busy || t.part === x" @click="setType(x)">{{ PART_NAMES[x] }}</button></div>
+      <div v-if="allTypes().length > 1" class="stack types">
+        <button class="plain small" :aria-expanded="types" @click="types = !types">{{ t.part ? `${typeName(t.part)}: wrong category?` : 'Which category?' }}</button>
+        <div v-if="types" class="row" role="group" aria-label="Category"><button v-for="x in allTypes()" :key="x.id" :class="{ chosen: t.part === x.id }" :aria-pressed="t.part === x.id" :disabled="busy || t.part === x.id" @click="setType(x.id)">{{ x.name }}</button></div>
       </div>
     </section>
   </div>

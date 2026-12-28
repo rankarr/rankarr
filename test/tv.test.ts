@@ -52,7 +52,7 @@ async function world(t: any, writes = 'stars,seen,requests,tv') {
   const watch = async (share: number, then: string | null = null) => { f.tv.ticks = f.RUN * share; await lounge.look(); f.show(then); await lounge.look(); await work() }
   return { f, db, log, id, work, read, ask, browse, pause, skip, stop, has, mark, watch, look: () => lounge.look(), told, wait: () => lounge.wait(), again: () => { lounge = make() }, last: () => one<T.Play>(db, 'SELECT * FROM plays ORDER BY id DESC LIMIT 1')! }
 }
-const votedIn = (db: any, list: string, title: number) => { run(db, "INSERT INTO queue VALUES (?, 'western', 0, ?, ?)", list, title, Date.now()); run(db, "INSERT INTO history (list, title, what, detail, at) VALUES (?, ?, 'voted in', '{}', ?)", list, title, Date.now()) }
+const votedIn = (db: any, list: string, title: number) => { run(db, "INSERT INTO queue VALUES (?, 'other', 0, ?, ?)", list, title, Date.now()); run(db, "INSERT INTO history (list, title, what, detail, at) VALUES (?, ?, 'voted in', '{}', ?)", list, title, Date.now()) }
 
 test('voted in: from the first episode, whatever was watched before; full screen at once; marked for everybody', async (t) => {
   const { f, db, id, ask, has, mark, watch, look } = await world(t); const s = id(3)
@@ -168,13 +168,13 @@ test('partway through one: the TV goes on where whoever set it is', async (t) =>
 test('dropped: off the TV and still everybody\'s own; taken back: on it again', async (t) => {
   const { db, id, ask, has, watch, look } = await world(t); const s = id(3); L.setCurrent(db, 'us', 'casey', s)
   await ask('us', 'casey', s); await look(); await watch(1)
-  L.endCurrent(db, 'us', 'casey', 'western', 'dropped'); await look(); assert.equal(has('tv'), '0000'); assert.equal(has('connie'), '1000')
+  L.endCurrent(db, 'us', 'casey', 'other', 'dropped'); await look(); assert.equal(has('tv'), '0000'); assert.equal(has('connie'), '1000')
   L.takeBack(db, 'us', 'casey', one(db, "SELECT id FROM history WHERE what = 'dropped'")!.id as number); await look()
   assert.equal(has('tv'), '1000'); assert.equal((await ask('us', 'casey', s)).name, 'S1 E2')
 })
 test('two groups are never on the same series', async (t) => {
   const { db, id, ask, look } = await world(t); const s = id(3); votedIn(db, 'us', s); await look()
-  run(db, "INSERT INTO takes VALUES ('office', 'series', 'western')"); assert.throws(() => L.setCurrent(db, 'office', 'casey', s), /Another group/)
+  run(db, "INSERT INTO takes VALUES ('office', 'series', 'other')"); assert.throws(() => L.setCurrent(db, 'office', 'casey', s), /Another group/)
   run(db, 'INSERT INTO stars VALUES (?, ?, 0)', 'alice', s); const v = L.view(db, 'office', 'alice'); assert.ok(!v.queues.some(q => q.round?.next.some(c => c.id === s)))
   assert.deepEqual(v.leftOut.map(o => [o.id, o.why, o.who]), [[s, 'elsewhere', 'Another group']]); assert.equal(L.view(db, 'office', 'casey').leftOut[0]!.who, 'Us')
   L.setCurrent(db, 'connie', 'connie', s); assert.match((await ask('connie', 'connie', s)).no, /Us is watching/)   // alone, somewhere else, is fine; on the TV it isn't

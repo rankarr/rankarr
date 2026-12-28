@@ -4,7 +4,7 @@
 const props = defineProps<{ kind: K, part: PartName | '', kinds?: { id: K, name: string, ask?: boolean }[], parts: { part: PartName, ask?: boolean }[], any?: boolean }>()
 const emit = defineEmits<{ 'update:kind': [k: K], 'update:part': [p: PartName | ''] }>()
 const sorts = computed(() => props.kinds ?? [{ id: 'film', name: 'Films' }, { id: 'series', name: 'Series' }] as { id: K, name: string, ask?: boolean }[])
-const chips = computed(() => [...(props.any ? [{ part: '' as const, name: 'All', ask: false }] : []), ...props.parts.map(x => ({ ...x, name: PART_NAMES[x.part] }))])
+const chips = computed(() => [...(props.any && props.parts.length ? [{ part: '' as const, name: 'All', ask: false }] : []), ...props.parts.map(x => ({ ...x, name: typeName(x.part) }))])
 </script>
 <template>
   <div class="bar">

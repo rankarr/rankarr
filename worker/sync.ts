@@ -1,10 +1,11 @@
 // Reads Jellyfin and Seerr into the database. Changes nothing in either.
 import { existsSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { all, one, run, tx, LIVE, TV_USER, type DB } from '../lib/db.ts'
+import { settle, sortAll } from '../lib/categories.ts'
+import { all, one, run, tx, ANIME, LIVE, TV_USER, type DB } from '../lib/db.ts'
 import { caughtUp, finishedAiring, isSequel, newSeason } from '../lib/lists.ts'
 import { counted, type Ep } from '../lib/upto.ts'
-import { airingOf, isNewSeason, list, num, styleOf, text, tmdbPoster, withSaid, type Jellyfin, type Json, type Said, type Seerr } from './apps.ts'
+import { airingOf, isNewSeason, list, num, text, tmdbPoster, traitsOf, withSaid, type Jellyfin, type Json, type Said, type Seerr } from './apps.ts'
 
 // Where Sonarr and Radarr keep what is theirs. Anything else (the Anime archive, the media share) never goes through "Done with it".
 const hidden = new Set([TV_USER, ...(process.env.HIDE_USERS ?? '').split(',').map(s => s.trim().toLowerCase())])   // Jellyfin users the admin page doesn't offer
@@ -165,18 +166,19 @@ export async function sync(db: DB, dir: string, jf: Jellyfin, sr: Seerr) {
     })
   }
 
-  // --- anime, Asian or western, once per title. One Seerr can't answer for is tried again next time.
-  for (const t of all(db, `SELECT id, kind, tmdb FROM titles t WHERE style IS NULL AND tmdb IS NOT NULL AND ${LIVE}`)) {
-    try { run(db, 'UPDATE titles SET style = ? WHERE id = ?', styleOf(await sr.details(t.kind, t.tmdb)), t.id) } catch { /* next time */ }
+  // --- its category, once per title. One Seerr can't answer for is tried again next time.
+  for (const t of all(db, `SELECT id, kind, tmdb FROM titles t WHERE (style IS NULL OR traits IS NULL) AND tmdb IS NOT NULL AND ${LIVE}`)) {
+    try { settle(db, t.id, traitsOf(await sr.details(t.kind, t.tmdb))) } catch { /* next time */ }
   }
+  sortAll(db)   // what stayed behind when the categories changed, because it was in a group's queue
 
   // --- series: a new season? Anime: still airing? Once a day. The first answer is only written down; a season more, and from
   // airing to finished, is news.
   for (const t of all(db, `SELECT id, tmdb, style, airing, season, aired FROM titles t WHERE kind = 'series' AND style IS NOT NULL AND tmdb IS NOT NULL AND COALESCE(air_at, 0) < ? AND ${LIVE}`, began - 23 * 3_600_000)) {
     try {
-      const seerr = airingOf(await sr.details('series', t.tmdb)); const a = t.style === 'anime' ? withSaid(seerr, saidOf(db, t.id)) : seerr
+      const seerr = airingOf(await sr.details('series', t.tmdb)); const a = t.style === ANIME ? withSaid(seerr, saidOf(db, t.id)) : seerr
       tx(db, () => {
-        const anime = t.style === 'anime'
+        const anime = t.style === ANIME
         run(db, 'UPDATE titles SET airing = ?, air_next = ?, air_at = ?, season = COALESCE(?, season), aired = COALESCE(?, aired) WHERE id = ?', anime ? Number(a.airing) : null, a.next, began, a.season, a.last, t.id)
         if (isNewSeason(t.style, { season: t.season, aired: t.aired }, a)) newSeason(db, t.id)
         if (t.airing === 1 && !a.airing) finishedAiring(db, t.id)

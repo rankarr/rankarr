@@ -5,7 +5,7 @@
 
 Swipe on films, series and anime, rank your favourites, and settle what to watch together. Works with [Jellyfin](https://jellyfin.org) and [Seerr](https://github.com/seerr-team/seerr).
 
-- **Swipe** through what is on your server, what the others want to see, and every new anime season.
+- **Swipe** through what is on your server, what the others want to see, and every new anime season if you like.
 - **Pick** the best of three, a few times. Rankarr works out your own top 5 from that, and keeps it right when you add something.
 - **Vote** with each group you watch with: everybody puts their five forward, the best meet in a final, and the winner is next.
 - **Get it now**, or ahead of time: what is wanted is asked for in Seerr.
@@ -32,7 +32,8 @@ It is a website that installs as an app on a phone, with notifications.
 5. `docker compose up -d --build`. The tests are part of the build, so the first time takes a few minutes.
 6. Let your computer trust the admin page's certificate: `docker compose cp caddy:/data/caddy/pki/authorities/local/root.crt rankarr.crt`, then add that file to your browser's or computer's trusted authorities. Don't get used to clicking the warning away: it is what tells you when somebody else answers.
 7. Open the admin page (`https://` and your `ADMIN_HOST`), and add your people and groups. A person is a Jellyfin user name and the email address they sign in with.
-8. Open Rankarr's own address, sign in, and swipe.
+8. Want some things kept apart, such as anime, documentaries or what is for the children? Make categories for them, also on the admin page. Without any, everything is together.
+9. Open Rankarr's own address, sign in, and swipe.
 
 It starts by **only reading**: `WRITE` is empty, and `docker compose logs rankarr-worker` says what it would have changed. Happy with that? Switch things on one at a time.
 
@@ -63,7 +64,6 @@ It starts by **only reading**: `WRITE` is empty, and `docker compose logs rankar
 | `SYNC_SECONDS`, `STARS_SECONDS` | worker | How often Jellyfin and Seerr are read (default 900), and how often it looks for new favourites in Seerr while somebody has Rankarr open (default 15) |
 | `TZ` | all | Your time zone, for every time above |
 | `APP_NAME` | all | Call it something else at home |
-| `WESTERN_NAME` | all | What to call everything that isn't anime or Asian. Default: `Western` |
 | `SOURCE_URL` | web | Where the source is of the version you run. Change it if you changed Rankarr |
 
 ## Safety

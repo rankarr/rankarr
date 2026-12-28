@@ -98,7 +98,7 @@ test('taken back in Seerr: never again by itself, unless it had been here; one S
 })
 test('on its way, downloading, not found after three days: then it leaves the film vote and the next favourite is asked for', async (t) => {
   const w = await world(t, [1, 2, 3, 4, 5, 6].map(n => film(`F${n}`, 10 + n))); w.star('casey', 11, 12, 13, 14, 15, 16); await w.read(); w.order('casey', 11, 12, 13, 14, 15, 16)
-  const at = (n: number) => L.card(w.db, w.id(n)).coming?.state ?? null; const vote = () => L.view(w.db, 'us', 'casey').films.find(f => f.part === 'live')!.top.map(c => c.name)
+  const at = (n: number) => L.card(w.db, w.id(n)).coming?.state ?? null; const vote = () => L.view(w.db, 'us', 'casey').films.find(f => f.part === 'other')!.top.map(c => c.name)
   assert.equal(at(11), null); await w.night(); await w.night(); assert.equal(at(11), 'searching'); assert.equal(at(16), null); assert.ok(vote().includes('F1'))
   w.f.media.set(12, { status: 3, loading: true }); await w.follow(); back(w.db, 4); assert.equal(at(12), 'loading'); assert.equal(at(11), 'missing')
   assert.deepEqual(vote(), ['F2', 'F6']); assert.deepEqual(L.view(w.db, 'us', 'casey').leftOut.filter(o => o.why === 'not found').map(o => o.name).sort(), ['F1', 'F3', 'F4', 'F5'])

@@ -31,7 +31,7 @@ const at = (h: number, day = 6) => Date.UTC(2027, 0, day, h)   // January: Londo
 async function world(t: any) {
   const p = pushService(); process.env.PUSH_DEMO = await p.start(); t.after(() => { p.server.close(); delete process.env.PUSH_DEMO })
   const db = open(mkdtempSync(join(tmpdir(), 'rankarr-')))
-  for (let i = 1; i <= 60; i++) run(db, "INSERT INTO titles (id, kind, tmdb, name, rating, on_disk, episodes, style) VALUES (?, ?, ?, ?, 7, 1, 12, ?)", i, i <= 30 ? 'series' : 'film', i, `T${i}`, i <= 30 ? 'anime' : 'western')
+  for (let i = 1; i <= 60; i++) run(db, "INSERT INTO titles (id, kind, tmdb, name, rating, on_disk, episodes, style) VALUES (?, ?, ?, ?, 7, 1, 12, ?)", i, i <= 30 ? 'series' : 'film', i, `T${i}`, i <= 30 ? 'anime' : 'other')
   const keys = pushKeys(db); const log: string[] = []
   const phone = (who: string, name = who) => { addPhone(db, who, `${p.origin()}/${name}`, p.p256dh, p.auth); run(db, 'UPDATE phones SET hello = 0') }
   return { p, db, phone, log, go: (now: number) => notify(db, (ph, m) => send(db, ph, m, keys, 'https://rankarr.example', 0), m => log.push(m), now), took: () => p.sent.splice(0).map(s => [s.to, s.message.title, s.message.url]) }

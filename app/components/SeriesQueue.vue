@@ -2,7 +2,6 @@
 // One queue of a group: what is on now, what comes next and third, and the vote for the first free place.
 const props = defineProps<{ v: ListView, q: Queue, busy: boolean, me: string }>()
 const emit = defineEmits<{ act: [body: Record<string, unknown>] }>()
-const name = computed(() => PART_NAMES[props.q.style])
 const known = ref<{ id: number, name: string, year: number | null, style: string }[]>([])
 const current = ref<number | ''>('')
 watch(() => props.v.decides && !props.q.queue[0], async (needed) => {
@@ -17,7 +16,7 @@ function end(how: 'finished' | 'dropped') {
 
 <template>
   <section class="stack" :data-style="q.style">
-    <h2>{{ name }} series</h2>
+    <h2>{{ allTypes().length > 1 ? typeName(q.style) : 'Series' }}</h2>
     <template v-if="q.queue[0]">
       <div class="queue">
         <figure v-for="(c, i) in q.queue" :key="i">

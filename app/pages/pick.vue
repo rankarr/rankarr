@@ -7,7 +7,7 @@ const route = useRoute()   // a notification opens the right type: /pick?kind=se
 let wanted = ''
 watch(() => route.query, (q) => {
   if (q.kind !== 'film' && q.kind !== 'series') return
-  const to = PARTS_OF[q.kind].find(x => x === q.part) ?? ''
+  const to = allTypes().find(x => x.id === q.part)?.id ?? ''
   if (!all.value || kind.value !== q.kind) wanted = to   // for when the page has loaded
   part.value = to; kind.value = q.kind; navigateTo('/pick', { replace: true })
 }, { immediate: true })
@@ -45,7 +45,7 @@ loadReviews().catch(e => say(e.message))
 const answer = async (c: Card, how: 'want' | 'low' | 'remove', done: string) => { await send('review', { title: c.id, answer: how }, done); await loadReviews().catch(e => say(e.message)) }
 const rewatch = ref<Fancy[]>([]); const again = computed(() => rewatch.value.find(f => f.part === part.value))   // of the type on screen
 // A type with nothing to rank but something you have seen has its tab too.
-const tabs = computed(() => PARTS_OF[kind.value].filter(x => all.value?.some(p => p.part === x) || rewatch.value.some(f => f.part === x)).map(x => ({ part: x, ask: !!all.value?.find(p => p.part === x)?.ask })))
+const tabs = computed(() => allTypes().map(x => x.id).filter(x => all.value?.some(p => p.part === x) || rewatch.value.some(f => f.part === x)).map(x => ({ part: x, ask: !!all.value?.find(p => p.part === x)?.ask })))
 let nth = 0   // only the latest answer counts
 async function load() {
   const n = ++nth; const k = kind.value; const [got, a] = await Promise.all([api<PickPart[]>(`pick?kind=${k}`), api<Fancy[]>(`fancy?kind=${k}`)])
@@ -71,7 +71,7 @@ watch(kind, () => { all.value = null; rewatch.value = []; part.value = ''; load(
 
 <template>
   <main class="page">
-    <KindSwitch v-model:kind="kind" v-model:part="part" :kinds="sorts" :parts="tabs" />
+    <KindSwitch v-model:kind="kind" v-model:part="part" :kinds="sorts" :parts="allTypes().length > 1 ? tabs : []" />
     <template v-if="all">
       <template v-if="p">
         <header v-if="p.ask" class="asking"><h1>Which would you watch first?</h1>
@@ -108,7 +108,7 @@ watch(kind, () => { all.value = null; rewatch.value = []; part.value = ''; load(
           </div>
         </section>
         <section class="stack">
-          <h2>Your order: {{ inText(p.part) }}</h2>
+          <h2>Your order{{ allTypes().length > 1 ? `: ${inText(p.part)}` : '' }}</h2>
           <ol><li v-for="(c, i) in whole ? p.order : p.order.slice(0, FEW)" :key="c.id" class="row spread" :class="{ guess: i >= p.settled }">
             <span><b>{{ i + 1 }}</b>{{ c.name }}</span><button class="plain small" :disabled="busy" @click="send('rank-again', { title: c.id })">Rank it again</button></li></ol>
           <button v-if="p.order.length > FEW" class="plain more" :aria-expanded="whole" @click="whole = !whole">{{ whole ? `Only the top ${FEW}` : `Show all ${p.order.length}` }}</button>

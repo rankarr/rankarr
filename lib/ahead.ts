@@ -16,7 +16,7 @@ export function decided(db: DB, now = Date.now()): Wish[] {
   ].filter((w, i, l) => l.findIndex(x => x.title === w.title) === i)
 }
 
-// One person's favourites in the order they are asked for: number 1 of every type they rank, then the number 2s... Only places that their
+// One person's favourites in the order they are asked for: number 1 of every category they rank, then the number 2s... Only places that their
 // own picks have settled: a guess is no reason to download 40 GB. What nobody would vote on yet (still airing, or stopped without their
 // "Watch now") isn't in it. More than five: the worker passes over what can't be had yet.
 export function inTurns(db: DB, who: string, kind: Kind): Wish[] {

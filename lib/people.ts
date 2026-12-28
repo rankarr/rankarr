@@ -1,6 +1,7 @@
 // People and groups: what the admin page (lib/, server/api/admin) and a group's owner (Settings) may change.
-import { all, mains, one, run, tx, plainEmail, PARTS, USER, type DB, type Part } from './db.ts'
-import { letters, membersOf, partsOf, Refused, setTakes, type Kind } from './lists.ts'
+import { genreNames, listed } from './categories.ts'
+import { all, mains, one, run, stylesOf, tx, plainEmail, USER, type DB } from './db.ts'
+import { letters, membersOf, Refused, takesOf, setTakes, type Kind } from './lists.ts'
 
 const text = (v: unknown, what: string) => { const s = String(v ?? '').trim().slice(0, 30); if (!s) throw new Refused(`${what} is needed.`); return s }
 const strings = (v: unknown) => { if (!Array.isArray(v) || v.length > 100) throw new Refused('Bad list.'); return [...new Set(v.map(String))] }
@@ -27,13 +28,13 @@ function change(db: DB, l: string, c: GroupChange) {
   }
   if (c.owner !== undefined) run(db, 'UPDATE lists SET owner = ? WHERE id = ?', known(db, String(c.owner)), l)
   for (const kind of ['series', 'film'] as Kind[]) if (c[kind] !== undefined) {
-    const parts = strings(c[kind]); setTakes(db, l, kind, PARTS[kind].filter(p => parts.includes(p.id)).flatMap(p => p.styles))
+    const parts = strings(c[kind]); setTakes(db, l, kind, stylesOf(db).filter(p => parts.includes(p)))
   }
   const owner = one(db, 'SELECT owner FROM lists WHERE id = ?', l)!.owner as string | null
   if (!owner || !membersOf(db, l).includes(owner)) throw new Refused('The owner has to be in the group.')
 }
 export const groupOf = (db: DB, l: { id: string, name: string, icon: string | null, owner: string }) =>
-  ({ id: l.id, name: l.name, icon: l.icon ?? '', owner: l.owner, members: membersOf(db, l.id), series: partsOf(db, l.id, 'series').map(p => p.id) as Part[], film: partsOf(db, l.id, 'film').map(p => p.id) as Part[] })
+  ({ id: l.id, name: l.name, icon: l.icon ?? '', owner: l.owner, members: membersOf(db, l.id), series: takesOf(db, l.id, 'series'), film: takesOf(db, l.id, 'film') })
 const groups = (db: DB, owner?: string) => all<{ id: string, name: string, icon: string | null, owner: string }>(db, 'SELECT id, name, icon, owner FROM lists ORDER BY sort')
   .filter(l => isGroup(db, l.id) && (owner === undefined || l.owner === owner)).map(l => groupOf(db, l))
 
@@ -54,7 +55,7 @@ export function everything(db: DB) {
   return {
     people: people.map(p => ({ ...p, direct: p.direct === 1, main: p.main === 1, solo: membersOf(db, p.id).join() === p.id, jellyfin: inJellyfin.includes(p.id),
       phones: one(db, 'SELECT COUNT(*) n FROM phones WHERE person = ?', p.id)!.n as number, trouble: (one(db, 'SELECT value FROM meta WHERE key = ?', `phone ${p.id}`)?.value ?? null) as string | null })),
-    groups: groups(db), unknown: inJellyfin.filter(n => !people.some(p => p.id === n)),   // Jellyfin users Rankarr doesn't have
+    groups: groups(db), categories: listed(db), genres: genreNames, unknown: inJellyfin.filter(n => !people.some(p => p.id === n)),   // Jellyfin users Rankarr doesn't have
   }
 }
 export function savePerson(db: DB, b: { id?: unknown, name?: unknown, email?: unknown, solo?: unknown, direct?: unknown, main?: unknown }, isNew = false) {

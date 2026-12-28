@@ -30,4 +30,18 @@ await connie.goto(`${base}/as/connie`); await connie.locator('main').first().wai
 await connie.goto(`${base}/swipe`); await connie.getByRole('button', { name: 'Add', exact: true }).click(); await connie.getByText(/^Added: /).waitFor(); await shot(connie, 'first-swiped')
 await casey.goto(`${base}/`); await casey.getByRole('tab', { name: 'Us', exact: true }).click(); await casey.waitForTimeout(500); await shot(casey, 'first-group')
 
+// No categories yet: everything is together, and nothing asks which. Then Anime, and one of our own.
+const kinds = p => p.getByRole('tablist', { name: 'Which kind' })
+await connie.goto(`${base}/swipe`); await connie.locator('article').first().waitFor(); assert.equal(await kinds(connie).count(), 0); assert.deepEqual(await connie.getByRole('tablist', { name: 'Decks' }).getByRole('tab').allInnerTexts(), ['Everything', 'Favourites', 'Watched'])
+assert.equal(await adm.getByText('Series they vote on').count(), 0); await adm.getByRole('tab', { name: 'Categories' }).click(); await shot(adm, 'first-categories')
+await adm.getByRole('checkbox', { name: 'Anime' }).click(); await adm.getByText('Anime is on').waitFor(); assert.ok(await adm.getByRole('checkbox', { name: 'Anime' }).isChecked()); const made = adm.locator('[data-category="new"]')
+await made.getByRole('button', { name: 'Asian' }).click(); await made.getByRole('button', { name: 'Original language: not Korean' }).waitFor(); await made.getByText('would be in it').waitFor(); await shot(adm, 'first-category')
+await made.getByLabel('Genre: add', { exact: true }).selectOption('mystery'); await made.getByLabel('TMDB keyword: add').fill('Heist'); await made.getByLabel('TMDB keyword: add').press('Enter'); await made.getByRole('button', { name: 'TMDB keyword: not heist' }).click(); await made.getByRole('button', { name: 'Genre: not Mystery' }).click()
+await made.getByLabel('New category name').fill('From Asia'); await made.getByRole('button', { name: 'Add', exact: true }).click(); const asia = adm.locator('[data-category="c1"]'); await asia.waitFor(); await adm.getByLabel('Name of what is left').waitFor(); await shot(adm, 'first-category-made')
+await asia.getByLabel('Name of category 1').fill('Asian'); await asia.getByRole('button', { name: 'Save' }).click(); await adm.getByText('Asian saved').waitFor(); await adm.getByRole('tab', { name: 'Groups' }).click(); await adm.getByText('Series they vote on').waitFor(); await shot(adm, 'first-groups-kinds')
+await connie.reload(); await kinds(connie).waitFor(); assert.deepEqual(await kinds(connie).getByRole('tab').allInnerTexts(), ['All', 'Anime', 'Asian', 'Other']); await kinds(connie).getByRole('tab', { name: 'Asian' }).click(); await connie.locator('article:not(.under) h1').waitFor(); await shot(connie, 'first-swipe-kinds')
+assert.ok((await connie.getByRole('tablist', { name: 'Decks' }).getByRole('tab').allInnerTexts()).includes('Seasons')); await connie.goto(`${base}/browse`); await connie.locator('.grid button').first().waitFor(); await kinds(connie).waitFor(); await shot(connie, 'first-browse-kinds')
+// Gone again: the page that still had it chosen shows everything.
+adm.once('dialog', d => d.accept()); await adm.getByRole('tab', { name: 'Categories' }).click(); await asia.getByRole('button', { name: 'Remove' }).click(); await adm.getByText('Asian removed').waitFor(); await connie.goto(`${base}/swipe`); await kinds(connie).waitFor(); assert.deepEqual(await kinds(connie).getByRole('tab').allInnerTexts(), ['All', 'Anime', 'Other']); await connie.locator('article:not(.under) h1').waitFor()
+
 await browser.close(); assert.deepEqual(problems, []); console.log('a first start: fine')

@@ -1,5 +1,5 @@
 // Everything that can happen on a list. Who may do it is checked in lib/lists.ts.
-import { STYLES } from '../../../lib/db.ts'
+import { stylesOf } from '../../../lib/db.ts'
 import * as L from '../../../lib/lists.ts'
 import { answerCheck, mayPause, mayPlay, maySkip, setHere, tvView } from '../../../lib/tv.ts'
 export default route(async ({ db, who, event, body }) => {
@@ -10,9 +10,9 @@ export default route(async ({ db, who, event, body }) => {
     case 'vote-film': L.voteFilm(db, list, who, title(), body.yes === null ? null : body.yes === true); break
     case 'vote-hate': L.voteHate(db, list, who, title(), body.yes === true); break
     case 'choose-hate': L.chooseHate(db, list, who, title()); break
-    case 'propose': L.propose(db, list, who, oneOf(body.style, ...STYLES), ints(body.titles), body.done === true); break
-    case 'final': L.startFinal(db, list, who, oneOf(body.style, ...STYLES)); break
-    case 'vote': L.vote(db, list, who, oneOf(body.style, ...STYLES), { order: ints(body.order), no: ints(body.no) }); break
+    case 'propose': L.propose(db, list, who, oneOf(body.style, ...stylesOf(db)), ints(body.titles), body.done === true); break
+    case 'final': L.startFinal(db, list, who, oneOf(body.style, ...stylesOf(db))); break
+    case 'vote': L.vote(db, list, who, oneOf(body.style, ...stylesOf(db)), { order: ints(body.order), no: ints(body.no) }); break
     case 'undo': L.takeBack(db, list, who, int(body.id)); break
     case 'redo': L.doAgain(db, list, who, int(body.id)); break
     case 'not-here': case 'here': L.forGroup(db, list, who, title(), body.do === 'here'); break
@@ -27,7 +27,7 @@ export default route(async ({ db, who, event, body }) => {
     case 'skip-intro': maySkip(db, list, who, int(body.id)); await ask(db, 'skip', { list, who, id: int(body.id), tap: body.tap === true }, 10); break
     case 'here-tonight': setHere(db, who, int(body.id), String(body.person), body.here === true); break
     case 'watched-by': answerCheck(db, who, ints(body.plays), Array.isArray(body.people) ? body.people.slice(0, 50).map(String) : []); break
-    case 'finished': case 'dropped': L.endCurrent(db, list, who, oneOf(body.style, ...STYLES), body.do); break
+    case 'finished': case 'dropped': L.endCurrent(db, list, who, oneOf(body.style, ...stylesOf(db)), body.do); break
     case 'rest': until = L.notNow(db, list, who, title()); break   // for this group; everywhere is server/api/title.post.ts
     case 'wake': L.wakeHere(db, list, who, title()); break
     case 'seen': case 'unseen': case 'done': case 'shelf': case 'rate': case 'hate': case 'hate-no': until = L.act(db, who, title(), body.do, body.score, body.months); break   // only ever your own

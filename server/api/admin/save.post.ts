@@ -1,3 +1,4 @@
+import * as C from '../../../lib/categories.ts'
 import * as P from '../../../lib/people.ts'
 export default adminRoute(({ db, body }) => {
   switch (body.do) {
@@ -7,6 +8,12 @@ export default adminRoute(({ db, body }) => {
     case 'new-group': P.addGroup(db, body); break
     case 'move-group': P.moveGroup(db, body.id, body.way); break
     case 'remove-group': P.removeGroup(db, body.id); break
+    case 'category': C.change(db, body.id, body); break
+    case 'new-category': C.add(db, body); break
+    case 'move-category': C.move(db, body.id, body.way); break
+    case 'remove-category': C.remove(db, body.id); break
+    case 'anime': C.anime(db, body.on === true); break
+    case 'try-category': return C.preview(db, body.id, body)   // changes nothing
     default: throw createError({ statusCode: 400, message: 'Unknown action.' })
   }
   return P.everything(db)

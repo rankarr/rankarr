@@ -8,7 +8,7 @@ import type { AddressInfo } from 'node:net'
 import { all, one, run, type Season } from '../lib/db.ts'
 import { open } from './house.ts'
 import * as L from '../lib/lists.ts'
-import { anilist, airingOf, isNewSeason, jellyfin, seerr, styleOf, withSaid } from '../worker/apps.ts'
+import { anilist, airingOf, isNewSeason, jellyfin, seerr, traitsOf, withSaid } from '../worker/apps.ts'
 import { answer, dueSeasons, readSeason, tidy } from '../worker/find.ts'
 import { starNews, sync } from '../worker/sync.ts'
 import { doTasks } from '../worker/tasks.ts'
@@ -82,13 +82,12 @@ test('a title that comes back gets its watched mark back', async (t) => {
   assert.equal(L.card(db, id(1), 'casey').onDisk, false); assert.deepEqual(L.card(db, id(1), 'casey').seenBy, ['Casey'])
   f.putBack(gone); await read(); await work(); assert.equal(f.played.get('u-casey/i0')!.Played, true)
 })
-test('anime, Asian live action and western come from Seerr', async (t) => {
-  assert.equal(styleOf({ originalLanguage: 'ja', genres: [{ name: 'Animation' }] }), 'anime')   // new, no keyword yet
-  assert.equal(styleOf({ originalLanguage: 'en', genres: [{ name: 'Animation' }], keywords: [] }), 'western')
-  assert.equal(styleOf({ originalLanguage: 'cn', genres: [{ name: 'Action' }] }), 'asian')
-  assert.equal(styleOf({}), 'western')
+test('what Seerr says about a title: codes and numbers only, and it gives a title its category', async (t) => {
+  assert.deepEqual(traitsOf({ originalLanguage: 'ja', originCountry: ['JP', 3], productionCountries: [{ iso_3166_1: 'JP' }, { iso_3166_1: 'US' }, { iso_3166_1: '<b>' }], genres: [{ id: 16, name: 'x' }, { id: 'y' }], keywords: [{ name: 'Anime' }, {}] }),
+    { language: 'ja', countries: ['JP', 'US'], genres: [16], keywords: ['anime'] })
+  assert.deepEqual(traitsOf({ originalLanguage: '<script>' }), { language: null, countries: [], genres: [], keywords: [] })
   const { db, read } = await world(t); await read()
-  assert.deepEqual(all(db, 'SELECT DISTINCT style FROM titles').map(r => r.style), ['western'])
+  assert.deepEqual(all(db, 'SELECT DISTINCT style FROM titles').map(r => r.style), ['other'])
 })
 test('still airing, a break between seasons, finished', () => {
   const now = Date.parse('2026-12-24T18:00:00Z'); const is = (last: string | null, next: string | null, status = 'Returning Series', first = '2020-01-01') =>
@@ -131,8 +130,8 @@ test('an anime that finishes airing is asked about once, and Seerr once a day', 
 })
 test('a new season: a higher number, or for anime episodes again after a break', () => {
   const is = (style: string, was: [number | null, string | null], now: [number | null, string | null]) => isNewSeason(style, { season: was[0], aired: was[1] }, { season: now[0], last: now[1] })
-  assert.ok(is('western', [1, '2026-01-01'], [2, '2026-12-01'])); assert.ok(is('anime', [1, '2026-12-18'], [1, '2027-04-02']))   // as TMDB counts The Apothecary Diaries
-  assert.ok(!is('western', [1, '2026-10-01'], [1, '2026-12-20'])); assert.ok(!is('anime', [1, '2026-12-09'], [1, '2027-01-06']))      // a winter break
+  assert.ok(is('other', [1, '2026-01-01'], [2, '2026-12-01'])); assert.ok(is('anime', [1, '2026-12-18'], [1, '2027-04-02']))   // as TMDB counts The Apothecary Diaries
+  assert.ok(!is('other', [1, '2026-10-01'], [1, '2026-12-20'])); assert.ok(!is('anime', [1, '2026-12-09'], [1, '2027-01-06']))      // a winter break
   assert.ok(!is('anime', [null, null], [3, '2026-12-01'])); assert.ok(!is('anime', [2, '2026-12-01'], [null, null]))                  // the first look; no answer
 })
 test('watched, then a new season comes out: asked, and with "Carry on" a favourite again, until that has been watched too', async (t) => {
@@ -230,7 +229,7 @@ test('a search: films and series, no people; found is not yet in Rankarr, wanted
   const { db, dir, f, sr, al, id, read, work } = await world(t); await read(); f.known.push(show('Else B', 40))
   const ask = async (kind: string, q: object) => { run(db, 'INSERT INTO asks (kind, q, at) VALUES (?, ?, ?)', kind, JSON.stringify(q), Date.now()); await answer(db, dir, sr, al, () => {}, new Set()); return JSON.parse(one(db, 'SELECT answer FROM asks ORDER BY id DESC LIMIT 1')!.answer) }
   const got = await ask('search', { q: 'else', page: 1 }); assert.deepEqual(got, { ids: [id(9), id(40)], pages: 1 })
-  assert.deepEqual(L.library(db, 'casey', got.ids).filter(x => !x.known).map(x => [x.name, x.part]), [['Else B', 'anime'], ['Elsewhere', 'live']])   // for the filters
+  assert.deepEqual(L.library(db, 'casey', got.ids).filter(x => !x.known).map(x => [x.name, x.part]), [['Else B', 'anime'], ['Elsewhere', 'other']])   // for the filters
   assert.equal(L.library(db, 'casey').length, 3); assert.deepEqual(L.library(db, 'casey', got.ids).filter(x => !x.known).map(x => x.name).sort(), ['Else B', 'Elsewhere'])
   assert.equal(tidy(db, dir), 0); L.act(db, 'casey', id(40), 'star'); await work(); assert.equal(tidy(db, dir, Date.now() + 15 * 86_400_000), 1); assert.ok(!one(db, 'SELECT 1 FROM titles WHERE tmdb = 9')); assert.ok(id(40)); assert.equal(one(db, 'SELECT style FROM titles WHERE tmdb = 40')!.style, 'anime'); assert.equal(L.library(db, 'connie').length, 4)
   assert.deepEqual((await ask('search', { q: 'one', page: 1 })).ids, [id(1)])
