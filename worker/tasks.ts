@@ -1,13 +1,13 @@
 // Carries out what the web app asked for. The web app faces the internet, so a task is only a wish:
 // people, titles and the kinds of change allowed are checked here, and WRITE (compose) switches each kind on.
 import { all, one, run, type DB } from '../lib/db.ts'
+import { REQUESTS } from '../lib/settings.ts'
 import { HttpError, list, num, type Jellyfin, type Seerr } from './apps.ts'
 import { upTo, uptoOf } from '../lib/upto.ts'
 import { wrote } from './ahead.ts'
 import { learn } from './find.ts'
 
 export const TRIES = 5
-export const REQUESTS = 20   // "Get it now", per person in a day
 const NEEDS: Record<string, string> = { star: 'stars', unstar: 'stars', seen: 'seen', unseen: 'seen', part: 'seen', request: 'requests', watched: 'seen', unwatched: 'seen' }   // watched: one episode or film from the TV, ref is the play
 class No extends Error {}   // an answer, not a fault: trying again won't help
 

@@ -445,7 +445,7 @@ export function cameUp(db: DB, who: string, pool: number[]): number[] {
   const fresh = new Set(ids(all(db, "SELECT title AS id FROM shortlist WHERE person = ? AND state = 'new'", who)))
   return pool.filter(id => fresh.has(id) && !known.has(id))
 }
-// What a person ranks: each part (anime, English...) by itself, if one of their lists watches it.
+// What a person ranks: each part (anime, Asian...) by itself, if one of their lists watches it.
 export function rankings(db: DB, who: string, kind: Kind): { part: Part, lists: string[], r: Ranking, want: number, backlog: number[], untried: number }[] {
   const lists = listsOf(db, who).map(l => ({ name: l.name, parts: partsOf(db, l.id, kind) }))
   return PARTS[kind].map(p => ({ p, lists: lists.filter(l => l.parts.includes(p)).map(l => l.name) })).filter(f => f.lists.length).map(({ p, lists }) => {

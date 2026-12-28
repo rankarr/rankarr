@@ -27,8 +27,8 @@ export interface Me {
   source: string, boss: string, mains: { id: string, name: string }[]   // the owner of the house; whose "Done with it" counts
 }
 
-// One set of words: anime, Asian, and English for the rest (not "live action": Encanto and Vox Machina are in it).
-export const PART_NAMES = { anime: 'Anime', asian: 'Asian', western: 'English', live: 'English' } as const
+// One set of words: anime, Asian, and WESTERN_NAME for the rest (not "live action": Encanto and Vox Machina are in it).
+export const PART_NAMES = { anime: 'Anime', asian: 'Asian', western: WESTERN, live: WESTERN } as const
 export const inText = (p: PartName) => p === 'anime' ? 'anime' : PART_NAMES[p]   // in a sentence
 export type PartName = keyof typeof PART_NAMES   // 'anime' | 'asian' | 'western' | 'live'
 export const PARTS_OF: Record<Kind, PartName[]> = { film: ['anime', 'asian', 'live'], series: ['anime', 'asian', 'western'] }

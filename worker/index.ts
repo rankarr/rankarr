@@ -3,13 +3,14 @@ import { createServer } from 'node:http'
 import { watch } from 'node:fs'
 import { join } from 'node:path'
 import { all, one, open, run } from '../lib/db.ts'
-import { askDecided, askNightly, follow } from './ahead.ts'
+import { askDecided, askNightly, follow, nightOf } from './ahead.ts'
 import { anilist, jellyfin, seerr } from './apps.ts'
 import { answer, dueSeasons, readSeason, tidy } from './find.ts'
 import { starNews, sync } from './sync.ts'
 import { doTasks } from './tasks.ts'
 import { kept, measure, readSpace } from './going.ts'
 import { moveOn } from '../lib/lists.ts'
+import { FAST, STARS, SYNC, wrong } from '../lib/settings.ts'
 import { notify } from './notify.ts'
 import { pushKeys, send, type Phone } from './push.ts'
 import { tv } from './tv.ts'
@@ -21,11 +22,10 @@ const jf = jellyfin(E.JELLYFIN_URL ?? 'http://jellyfin:8096', E.JELLYFIN_KEY ?? 
 const sr = seerr(E.SEERR_URL ?? 'http://seerr:5055/api/v1', E.SEERR_KEY ?? '')
 const al = anilist(E.ANILIST_URL ?? 'https://graphql.anilist.co', E.ANIME_LIST_URL ?? 'https://raw.githubusercontent.com/Fribb/anime-lists/master/anime-list-full.json')
 const write = new Set((E.WRITE ?? '').split(',').map(s => s.trim()).filter(Boolean))   // e.g. "stars,seen"; empty: only reads
-const every = Number(E.SYNC_SECONDS ?? 900) * 1000
-const starsEvery = Number(E.STARS_SECONDS ?? 15) * 1000
 const log = (m: string) => console.log(new Date().toISOString().slice(0, 19).replace('T', ' '), m)
 
 for (const k of ['JELLYFIN_KEY', 'SEERR_KEY', 'PUBLIC_ORIGIN']) if (!E[k]) log(`not set: ${k} (README "Settings")`)
+for (const w of wrong) log(w)
 if (!write.size) log('WRITE is empty: only reading, and logging what would be changed')
 let syncError: string | null = null
 let stop = false
@@ -39,7 +39,7 @@ async function syncLoop() {
     try { const r = await sync(db, dir, jf, sr); syncError = null; moveOn(db); log(`read: ${r.onDisk} titles on disk, ${r.stars} stars, ${r.missingPosters} posters missing, ${r.seconds} s`) }
     catch (e) { syncError = e instanceof Error ? e.message : String(e); log(`reading failed: ${syncError}`) }
     reading = false; if (again && !syncError) continue
-    await Promise.race([sleep(syncError ? Math.min(every, 60_000) : every), new Promise<void>((r) => { readNow = r })])
+    await Promise.race([sleep(syncError ? Math.min(SYNC, 60_000) : SYNC), new Promise<void>((r) => { readNow = r })])
   }
 }
 // Something starred in Seerr itself: read everything at once. The same news only once, should a read not settle it. Seerr is asked
@@ -49,7 +49,7 @@ async function starLoop() {
   while (!stop) {
     await sleep(2000)
     const [open, look] = ['open', 'look'].map(k => Number(one(db, 'SELECT value FROM meta WHERE key = ?', k)?.value ?? 0)) as [number, number]
-    if (Date.now() - Math.max(open, look) > 60_000 || (Date.now() - asked < starsEvery && look <= asked)) continue
+    if (Date.now() - Math.max(open, look) > 60_000 || (Date.now() - asked < STARS && look <= asked)) continue
     asked = Date.now()
     try { const news = await starNews(db, sr); if (!news) last = null; else if (news !== last && !reading) { last = news; readNow() } } catch { /* the read itself says what is wrong */ }
   }
@@ -66,7 +66,7 @@ watch(join(dir, 'bell'), () => { answers(); plays() }).on('error', e => log(`bel
 async function seasonLoop() {
   let tidied = 0
   while (!stop) {
-    await sleep(60_000 / (E.SYNC_SECONDS ? 20 : 1))
+    await sleep(60_000 / (FAST ? 20 : 1))
     if (!one(db, "SELECT 1 FROM meta WHERE key = 'synced'")) continue   // first what is in the house
     if (Date.now() - tidied > 86_400_000) { tidied = Date.now(); const n = tidy(db, dir); if (n) log(`${n} titles from searches that nobody wanted are gone`) }
     for (const s of dueSeasons(db)) {
@@ -90,17 +90,16 @@ async function taskLoop() {
     await sleep(2000)
   }
 }
-// Requests ahead of time: what was decided every ten minutes, the favourites between 03:45 and 04:25, after Seerr's own reading of
-// Sonarr, Radarr and Jellyfin and before the nightly update.
+// Requests ahead of time: what was decided every ten minutes, the favourites once a night (AHEAD_AT).
 let aheadError: string | null = null
 async function aheadLoop() {
-  let looked = 0; const often = 600_000 / (E.SYNC_SECONDS ? 60 : 1)
+  let looked = 0; const often = 600_000 / (FAST ? 60 : 1)
   while (!stop) {
     await sleep(Math.min(30_000, often))
     if (!one(db, "SELECT 1 FROM meta WHERE key = 'synced'")) continue
     try {
-      const now = new Date(); const day = now.toLocaleDateString('sv'); const at = now.getHours() * 60 + now.getMinutes()
-      if (at >= 225 && at < 265 && one(db, "SELECT value FROM meta WHERE key = 'ahead'")?.value !== day) {
+      const day = nightOf(new Date())
+      if (day && one(db, "SELECT value FROM meta WHERE key = 'ahead'")?.value !== day) {
         await askNightly(db, sr, write, log); run(db, "INSERT OR REPLACE INTO meta VALUES ('ahead', ?)", day)
       }
       if (Date.now() - looked > often) { looked = Date.now(); await follow(db, sr); await askDecided(db, sr, write, log) }
@@ -110,7 +109,7 @@ async function aheadLoop() {
 }
 // "Done with it" (docs/how-it-works.md): room on the disks every hour, sizes once a day. Nothing is removed.
 async function goingLoop() {
-  let room = 0; let sizes = 0; let wrong = ''; const quick = E.SYNC_SECONDS ? 20 : 1
+  let room = 0; let sizes = 0; let wrong = ''; const quick = FAST ? 20 : 1
   while (!stop) {
     await sleep(60_000 / quick)
     if (!one(db, "SELECT 1 FROM meta WHERE key = 'synced'")) continue
@@ -131,7 +130,7 @@ async function notifyLoop() {
 function problem() {
   const last = Number(one(db, "SELECT value FROM meta WHERE key = 'synced'")?.value ?? 0)
   const bad = []
-  if (Date.now() - last > every * 3) bad.push(`nothing read from Jellyfin and Seerr for ${last ? Math.round((Date.now() - last) / 60_000) + ' minutes' : 'ever'}${syncError ? `: ${syncError}` : ''}`)
+  if (Date.now() - last > SYNC * 3) bad.push(`nothing read from Jellyfin and Seerr for ${last ? Math.round((Date.now() - last) / 60_000) + ' minutes' : 'ever'}${syncError ? `: ${syncError}` : ''}`)
   const failed = all(db, "SELECT kind, person FROM tasks WHERE state = 'failed' AND finished > ?", Date.now() - 86_400_000)
   if (failed.length) bad.push(`${failed.length} change(s) failed in the last day, e.g. ${failed[0]!.kind} for ${failed[0]!.person}`)
   if (aheadError) bad.push(`requests ahead of time: ${aheadError}`)

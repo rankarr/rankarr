@@ -1,5 +1,6 @@
 // The only code that talks to Jellyfin, Seerr and AniList. Their answers come from outside, so TypeScript's types prove
 // nothing about them: what we use is checked here (list, text, num) before it goes into the database.
+import { A_DAY } from '../lib/settings.ts'
 export type Json = Record<string, any>
 
 export const list = (v: unknown): Json[] => Array.isArray(v) ? v.filter(x => x && typeof x === 'object') : []
@@ -82,7 +83,6 @@ export function jellyfin(base: string, key: string) {
   }
 }
 
-export const A_DAY = 60
 export function seerr(base: string, key: string) {
   const headers = { 'X-API-Key': key, 'Content-Type': 'application/json' }
   const get = async (path: string) => json(await call(`Seerr ${path.split('?')[0]}`, base + path, { headers }))

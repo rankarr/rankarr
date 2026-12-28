@@ -2,10 +2,10 @@
 // has picked to go. Only lists: nothing in Rankarr can remove a file, or asks Sonarr or Radarr to.
 import { all, one, run, tx, mains, SEEN, type DB } from './db.ts'
 import { APP } from './name.ts'
+import { LOW_UNDER } from './settings.ts'
 
 const DAY = 86_400_000
 export const GOING_DAYS = 3          // from the owner's pick to the removal: time for an undo, or for somebody to keep it
-export const LOW_SPACE = (Number(process.env.LOW_UNDER_TB) || 3) * 1e12   // bytes free: under this the owner is asked to clean up. Above where requests ahead of time stop (ROOM in worker/ahead.ts)
 const BUSY_DAYS = 90                 // somebody partway through who watched some of it in this time is still watching it
 export interface Going {
   since: number | null               // on the list: when the last of the main users said so; null: it stays
@@ -69,7 +69,7 @@ export const cleans = (db: DB, who: string) => one(db, 'SELECT admin FROM people
 // How much room there is, as the worker last heard it from Seerr. Older than a day: nobody knows.
 export function space(db: DB, now = Date.now()): { free: number, low: boolean } | null {
   const s = JSON.parse(one(db, "SELECT value FROM meta WHERE key = 'space'")?.value ?? 'null') as { free: number, at: number } | null
-  return s && now - s.at < DAY ? { free: s.free, low: s.free < LOW_SPACE } : null
+  return s && now - s.at < DAY ? { free: s.free, low: s.free < LOW_UNDER } : null
 }
 // What can go, whoever was done with it longest ago first.
 export const canGo = (db: DB, now = Date.now()) => [...goingOf(db, now)].flatMap(([id, g]) => g.since === null ? [] : [{ id, since: g.since, picked: g.picked, why: g.why, bytes: (one(db, 'SELECT bytes FROM titles WHERE id = ?', id)?.bytes ?? null) as number | null }])

@@ -12,7 +12,7 @@ import { jellyfin, seerr } from '../worker/apps.ts'
 import { sync } from '../worker/sync.ts'
 import { doTasks } from '../worker/tasks.ts'
 import { savePerson } from '../lib/people.ts'
-import { A_DAY } from '../worker/apps.ts'
+import { A_DAY } from '../lib/settings.ts'
 import { fakes, type Made } from './fakes.ts'
 
 const DAY = 86_400_000; const day = (n: number) => new Date(Date.now() + n * DAY).toISOString().slice(0, 10)

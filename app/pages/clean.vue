@@ -23,7 +23,7 @@ async function pick(t: Going, on: boolean) {
     <h1>Clean up</h1>
     <p v-if="trouble">{{ trouble }}</p>
     <template v-else-if="d && me">
-      <p v-if="d.space" :class="{ gold: d.space.low }"><b>{{ TB(d.space.free) }} free.</b> <span class="muted small">{{ d.space.low ? 'That is low.' : `You hear about it under ${TB(d.under)}.` }}</span></p>
+      <p v-if="d.space" :class="{ gold: d.space.low }"><b>{{ TB(d.space.free) }} free.</b> <span class="muted small">{{ d.space.low ? 'That is low.' : d.under ? `You hear about it under ${TB(d.under)}.` : '' }}</span></p>
       <p v-else class="muted">How much is free isn't known right now.</p>
       <p class="hint small">Removing isn't switched on yet: picking works, but nothing leaves the disks.</p>
       <section v-if="picked.length" class="stack" aria-label="Picked to go">

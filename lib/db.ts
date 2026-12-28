@@ -4,7 +4,7 @@ import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 
 export type DB = DatabaseSync
-export const TV_USER = (process.env.TV_USER ?? 'tv').trim().toLowerCase()   // the TV's own Jellyfin user: nobody's marks, and nobody to add
+export const TV_USER = (process.env.TV_USER || 'tv').trim().toLowerCase()   // the TV's own Jellyfin user: nobody's marks, and nobody to add
 
 // One queue per list and style (anime, asian, western): each has its own current series, vote and turns.
 const QUEUES = `
@@ -257,7 +257,7 @@ export const SEASONS = ['winter', 'spring', 'summer', 'autumn'] as const
 export type Season = typeof SEASONS[number]
 export const STYLES = ['anime', 'asian', 'western'] as const
 export type Style = typeof STYLES[number]   // the type is exactly those three words
-// How the lists are split: three ways, films too. On the screen `western` and `live`, its name for films, are both "English".
+// How the lists are split: three ways, films too. On the screen `western` and `live`, its name for films, have one name, WESTERN_NAME.
 export type Part = Style | 'live'
 export const PARTS: Record<'film' | 'series', { id: Part, styles: Style[] }[]> = {
   series: STYLES.map(s => ({ id: s, styles: [s] })),

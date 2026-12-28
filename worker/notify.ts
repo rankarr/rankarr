@@ -1,7 +1,8 @@
 // Who gets a notification, and when (docs/how-it-works.md "Notifications"). Each thing is said once, in the daytime, and never repeated.
 import { all, mains, one, run, tx, PARTS, type DB, type Style } from '../lib/db.ts'
 import { cameUp, isSequel, justFinished, lateOnes, membersOf, questions, rankings, reviewsOf, roundOf, takesOf } from '../lib/lists.ts'
-import { APP } from '../lib/name.ts'
+import { APP, WESTERN } from '../lib/name.ts'
+import { NOTIFY, WEEKLY, within } from '../lib/settings.ts'
 import { canGo, cleans, space } from '../lib/going.ts'
 import { checks } from '../lib/tv.ts'
 import { type Message, type Phone } from './push.ts'
@@ -9,7 +10,7 @@ import { type Message, type Phone } from './push.ts'
 const MINUTE = 60_000
 export const SETTLE = 10 * MINUTE          // a vote that has just opened may still change, or everybody is in the room
 const WEEK = 6.5 * 24 * 60 * MINUTE        // so that "once a week" stays on the same evening
-const WORDS: Record<Style, string> = { anime: 'anime', asian: 'Asian', western: 'English' }
+const WORDS: Record<Style, string> = { anime: 'anime', asian: 'Asian', western: WESTERN }
 const and = (n: string[]) => n.length < 2 ? n.join('') : `${n.slice(0, -1).join(', ')} and ${n.at(-1)}`
 // in the time zone of TZ
 const hour = (now: number) => Number(new Intl.DateTimeFormat('en-GB', { hour: 'numeric', hourCycle: 'h23' }).format(now))
@@ -26,7 +27,7 @@ export async function notify(db: DB, send: Send, log: (m: string) => void, now =
     await tell([p], { title: 'Notifications are on', body: 'You hear about a new vote, and when something comes up from your backlog.', url: '/', tag: 'hello' })
   }
   const h = hour(now)
-  if (h < 9 || h >= 22) return
+  if (!within(h, NOTIFY)) return
   const votes = openVotes(db, now)
   for (const who of new Set(phones.map(p => p.person))) {
     const theirs = phones.filter(p => p.person === who)
@@ -42,7 +43,7 @@ export async function notify(db: DB, send: Send, log: (m: string) => void, now =
     if (c) await tell(theirs, c)
     const d = tx(db, () => spaceMessage(db, who, now))
     if (d) await tell(theirs, d)
-    const w = h >= 18 && h < 21 ? tx(db, () => weekly(db, who, now)) : null
+    const w = within(h, WEEKLY) ? tx(db, () => weekly(db, who, now)) : null
     if (w) await tell(theirs, w)
   }
 }

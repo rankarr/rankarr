@@ -10,7 +10,7 @@ What it does and why, for who wants to know, or wants to change it. The code poi
 - A **group** is the people who watch together. It has an owner, who decides for the group: what is on, what is locked in, what is skipped. That can be undone for 30 days.
 - Somebody can also have a list of their own, for watching alone: no vote, just their best five and "Watch this".
 - Everybody sees everybody's favourites and votes.
-- Everything comes in three types: **anime, Asian and English**. "English" is all the rest. A group chooses which types it watches, and has a queue for each. Seerr's language and keywords say which is which; "Wrong type?" in a title's window puts it right for everybody.
+- Everything comes in three types: **anime, Asian and Western**. "Asian" is what was made in Japanese, Chinese or Korean, "Western" is all the rest (`WESTERN_NAME` calls it something else). A group chooses which types it watches, and has a queue for each. Seerr's language and keywords say which is which; "Wrong type?" in a title's window puts it right for everybody.
 
 **Films**
 
@@ -79,7 +79,7 @@ Web push, encrypted for each browser. On an iPhone they only work in the app on 
 - A favourite has finished airing, or a new season asks for an answer.
 - New anime in a season you have swiped in, at most every three days.
 - At most once a week: what is waiting to be ranked.
-- "Skip the intro?", to the group's owner while something plays. This is the only one that comes at any hour. The others come between 09:00 and 22:00, in the time zone of `TZ`, once each.
+- "Skip the intro?", to the group's owner while something plays. This is the only one that comes at any hour. The others come between 09:00 and 22:00 (`NOTIFY_HOURS`), in the time zone of `TZ`, once each.
 
 Only the push services of Google, Mozilla, Apple and Microsoft are ever called, whatever address a browser sends.
 
@@ -90,17 +90,17 @@ The TV is signed in to Jellyfin as a user of its own, `TV_USER`. Rankarr knows w
 - **Play on TV** goes on in a half-watched episode, a little before where it was, or plays the next one. It refuses when the TV isn't there or plays something else. A press that couldn't be done within 20 seconds is dropped, so nothing starts by itself later.
 - Watched to the end, an episode is marked for everybody in the group on their own Jellyfin user. Was somebody not there? Untick them under "Watching", also afterwards.
 - Everybody in the group can pause, resume and stop. Only the group's owner gets "Skip intro".
-- **Sound and subtitles:** the original language, and full English subtitles when that isn't English, not the track with only signs and songs.
+- **Sound and subtitles:** the original language, and full subtitles in the language you read (`SUBTITLES`) when that is another one, not the track with only signs and songs.
 - **Started with the TV's own remote?** Then it marks nobody, and asks the owner who watched.
 
 ## Requests
 
 Rankarr asks Seerr, and Seerr decides.
 
-- **Get it now** is a request in the name of whoever presses it, with their rights in Seerr: at most 20 a day each, and for a series the first season.
-- **Ahead of time** (`ahead` in `WRITE`), at 03:45, at most four titles a night: for each person who watches alone too and may request in Seerr, their five best films and the first season of their five best series. Only places that their own picks have settled count.
+- **Get it now** is a request in the name of whoever presses it, with their rights in Seerr: at most 20 a day each (`REQUESTS_PER_PERSON`), and for a series the first season.
+- **Ahead of time** (`ahead` in `WRITE`), at 03:45 (`AHEAD_AT`), at most four titles a night (`AHEAD_PER_NIGHT`): for each person who watches alone too and may request in Seerr, their five best films and the first season of their five best series. Only places that their own picks have settled count.
 - A series that a group has voted in is asked for whole, and a film chosen for tonight too, at once. That needs a group whose owner may request in Seerr; for somebody who watches alone, they have to be allowed to themselves.
-- Requests ahead of time are made as the user Seerr's key belongs to. What was declined in Seerr isn't asked for again. Whatever happens, no more than 60 requests a day.
+- Requests ahead of time are made as the user Seerr's key belongs to. What was declined in Seerr isn't asked for again. Whatever happens, no more than 60 requests a day (`REQUESTS_PER_DAY`).
 - Nothing is asked for ahead of time with less than `STOP_UNDER_TB` free.
 
 ## Done with it

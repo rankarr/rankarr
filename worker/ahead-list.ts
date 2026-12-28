@@ -1,7 +1,8 @@
 // What would be asked for ahead of time, and why. Asks nothing: docker exec rankarr-worker node worker/ahead-list.ts
 import { all, one, open } from '../lib/db.ts'
 import { decided } from '../lib/ahead.ts'
-import { favourites, look, saying, A_NIGHT, ROOM, type Row } from './ahead.ts'
+import { favourites, look, saying, type Row } from './ahead.ts'
+import { A_NIGHT, STOP_UNDER } from '../lib/settings.ts'
 import { seerr } from './apps.ts'
 
 const E = process.env
@@ -12,7 +13,7 @@ const now: Row[] = []
 for (const w of decided(db)) { const r = await look(db, sr, w); if (r) now.push(r) }
 const may = JSON.parse(one(db, "SELECT value FROM meta WHERE key = 'requesters'")?.value ?? '[]') as string[]
 const free = await sr.free()
-console.log(`Free: ${free === null ? 'unknown' : `${(free / 1e12).toFixed(1)} TB`}; nothing is asked for under ${ROOM / 1e12} TB.`)
+console.log(`Free: ${free === null ? 'unknown' : `${(free / 1e12).toFixed(1)} TB`}${STOP_UNDER ? `; nothing is asked for under ${STOP_UNDER / 1e12} TB` : ''}.`)
 console.log('Decided, straight away:'); show(now)
 const f = await favourites(db, sr, may)
 console.log(`Top favourites, at most ${A_NIGHT} titles a night:`); show(f)

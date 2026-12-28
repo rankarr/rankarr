@@ -51,11 +51,19 @@ It starts by **only reading**: `WRITE` is empty, and `docker compose logs rankar
 | `SEERR_URL`, `SEERR_KEY` | worker | Default address: `http://seerr:5055/api/v1`; the `/api/v1` is needed |
 | `WRITE` | worker | What it may change, with commas. `stars`: favourites in Seerr's watchlists. `seen`: watched marks in Jellyfin. `requests`: "Get it now". `ahead`: requests ahead of time. `tv`: Play on TV. Empty: nothing |
 | `TV_USER` | worker | The TV's own Jellyfin user. Default: `tv` |
+| `TV_APP` | worker | The Jellyfin app on the TV, as Jellyfin's dashboard calls it. Default: `Jellium Desktop`, the only one tried so far |
+| `TV_FULLSCREEN` | worker | `1`: when something starts, switch the app to full screen. It is a switch, so an app that is full screen already would leave it. Default: `1` for Jellium Desktop, `0` for any other |
+| `SUBTITLES` | worker | The language you read, in two letters. What is spoken in another gets its full subtitles in this one. `off`: leave them as Jellyfin has them. Default: `en` |
 | `HIDE_USERS` | worker | Jellyfin users the admin page shouldn't offer, such as an account only used for managing |
 | `MEDIA_DIRS` | worker | Sonarr's and Radarr's folders **as Jellyfin sees them**, such as `/data/movies,/data/tv`. What is elsewhere never gets on the list of what can go. Empty: all of it may |
-| `STOP_UNDER_TB`, `LOW_UNDER_TB` | worker, web | Under this much free nothing is asked for ahead of time (default 2), and the owner is asked to clean up (default 3) |
-| `TZ` | all | Your time zone: notifications come between 09:00 and 22:00 |
+| `STOP_UNDER_TB`, `LOW_UNDER_TB` | worker, web | Under this much free, in TB, nothing is asked for ahead of time (default 2), and the owner is asked to clean up (default 3). `0.5` works, and `0` switches it off |
+| `AHEAD_AT`, `AHEAD_PER_NIGHT` | worker | When favourites are asked for ahead of time (default `03:45`), and how many titles a night at most (default 4) |
+| `REQUESTS_PER_PERSON`, `REQUESTS_PER_DAY` | worker | How often one person can press "Get it now" in a day (default 20), and how much Rankarr asks for in a day altogether (default 60) |
+| `NOTIFY_HOURS`, `WEEKLY_HOURS` | worker | When notifications may come (default `9-22`), and the weekly one (default `18-21`) |
+| `SYNC_SECONDS`, `STARS_SECONDS` | worker | How often Jellyfin and Seerr are read (default 900), and how often it looks for new favourites in Seerr while somebody has Rankarr open (default 15) |
+| `TZ` | all | Your time zone, for every time above |
 | `APP_NAME` | all | Call it something else at home |
+| `WESTERN_NAME` | all | What to call everything that isn't anime or Asian. Default: `Western` |
 | `SOURCE_URL` | web | Where the source is of the version you run. Change it if you changed Rankarr |
 
 ## Safety

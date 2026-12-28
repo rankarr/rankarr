@@ -227,9 +227,9 @@ await step('the style filter shows only that kind', async () => {
   await alice.locator('.count.last', { hasText: '1 left' }).waitFor(); await shot(alice, 'swipe-asian'); await alice.getByRole('tablist', { name: 'Which kind' }).getByRole('tab', { name: 'All' }).click()
 })
 await step('settings: what a group votes on', async () => {
-  await nav(casey, 'Settings'); const b = casey.getByRole('button', { name: 'Students, Series they vote on: English' }); await b.waitFor()
-  assert.equal(await b.getAttribute('aria-pressed'), 'false'); await b.click(); await casey.waitForFunction(() => document.querySelector('[aria-label="Students, Series they vote on: English"]').ariaPressed === 'true')
-  await b.click(); await casey.waitForFunction(() => document.querySelector('[aria-label="Students, Series they vote on: English"]').ariaPressed === 'false')
+  await nav(casey, 'Settings'); const b = casey.getByRole('button', { name: 'Students, Series they vote on: Western' }); await b.waitFor()
+  assert.equal(await b.getAttribute('aria-pressed'), 'false'); await b.click(); await casey.waitForFunction(() => document.querySelector('[aria-label="Students, Series they vote on: Western"]').ariaPressed === 'true')
+  await b.click(); await casey.waitForFunction(() => document.querySelector('[aria-label="Students, Series they vote on: Western"]').ariaPressed === 'false')
   await casey.evaluate(() => scrollTo(0, 0)); await shot(casey, 'settings')
 })
 await step('can\'t decide: another question, and when none is left they come back on request', async () => {
@@ -248,8 +248,8 @@ await step('pick one of three until the top 5 is settled', async () => {
 })
 await step('films: everyone votes, the others see it live, only casey decides', async () => {
   await nav(casey, 'Vote'); await casey.getByRole('tab', { name: 'Office' }).click()
-  assert.equal(await casey.locator('li.film').count(), 0); await see(casey, 'Films', 'English')   // films only when asked for
-  await nav(alice, 'Vote'); await see(alice, 'Films', 'English'); const film = alice.locator('[data-films=live] li.film').first(); await film.waitFor()
+  assert.equal(await casey.locator('li.film').count(), 0); await see(casey, 'Films', 'Western')   // films only when asked for
+  await nav(alice, 'Vote'); await see(alice, 'Films', 'Western'); const film = alice.locator('[data-films=live] li.film').first(); await film.waitFor()
   await film.getByRole('button', { name: 'No', exact: true }).click(); await film.getByText('No: Alice').waitFor()
   await casey.locator('[data-films=live] li.film').first().getByText('No: Alice').waitFor({ timeout: 9000 })
   assert.equal(await alice.getByRole('button', { name: 'Skip' }).count(), 0)
@@ -327,7 +327,7 @@ await step('the series queue: everybody puts some forward, a final, skip or lock
   await c.getByRole('button', { name: 'Finished it' }).click(); await c.getByText('Finished: Ironwood').waitFor()
 })
 await step('another type has a queue of its own', async () => {
-  await casey.getByRole('tab', { name: 'Us' }).click(); await see(casey, 'English'); const w = casey.locator('[data-style=western]'); await w.waitFor(); await w.getByText('Already partway through one?').click()
+  await casey.getByRole('tab', { name: 'Us' }).click(); await see(casey, 'Western'); const w = casey.locator('[data-style=western]'); await w.waitFor(); await w.getByText('Already partway through one?').click()
   assert.equal(await casey.locator('[data-style=asian]').count(), 0)
   await w.locator('select').selectOption({ label: 'Second Breakfast Club (2020)' }); await w.getByRole('button', { name: 'Set as current' }).click()
   await w.getByText('Watching now').waitFor(); await see(casey, 'Anime'); await casey.locator('[data-style=anime]').getByText('What do you watch first?').waitFor(); assert.equal(await casey.locator('[data-style=western]').count(), 0)
@@ -335,7 +335,7 @@ await step('another type has a queue of its own', async () => {
   await casey.evaluate(() => scrollTo(0, 0)); await casey.screenshot({ path: `${shots}/tonight-us.png`, fullPage: true })
   await nav(casey, 'Pick'); await casey.getByRole('tab', { name: 'Series' }).click(); await casey.getByRole('tab', { name: 'Asian' }).click(); await casey.getByText('Your order: Asian').waitFor()
   await casey.getByRole('tab', { name: 'Anime' }).click(); await casey.getByText('Your order: anime').waitFor(); await casey.locator('.three').waitFor(); await shot(casey, 'pick-series')
-  await nav(casey, 'Vote'); await casey.getByRole('tab', { name: 'Office' }).click(); await see(casey, 'Films', 'English'); await casey.locator('[data-films=live] li.film').first().waitFor()
+  await nav(casey, 'Vote'); await casey.getByRole('tab', { name: 'Office' }).click(); await see(casey, 'Films', 'Western'); await casey.locator('[data-films=live] li.film').first().waitFor()
 })
 await step('seen by everybody: it leaves the vote', async () => {
   await casey.getByRole('tab', { name: 'Us' }).click(); await see(casey, 'Films', 'Anime'); const p = await as('connie'); await p.getByRole('tab', { name: 'Us' }).click(); await see(p, 'Films', 'Anime')
@@ -366,11 +366,11 @@ await step('seen by everybody: it leaves the vote', async () => {
   await casey.getByText('is still airing').waitFor(); await ask.getByRole('button', { name: 'Not for this group' }).click(); await casey.getByText(`${what} won't come up for you in Us again`).waitFor(); await its.getByText('You said "Not for this group"').waitFor(); await its.scrollIntoViewIfNeeded(); await shot(casey, 'not-here')
   await back.click(); await ask.getByText(what).waitFor(); await casey.locator('.ask').evaluate(e => { for (const b of e.querySelectorAll('button')) if (b.scrollWidth > b.clientWidth + 1) throw new Error(b.innerText) })
   await nav(casey, 'Pick'); await casey.getByRole('tab', { name: 'Series' }).click(); const f = casey.getByRole('region', { name: 'Fancy a rewatch?' })
-  await casey.getByRole('tab', { name: 'Anime' }).click(); await casey.getByText('Your order: anime').waitFor(); assert.equal(await f.getByText('Second Breakfast Club').count(), 0); await casey.getByRole('tab', { name: 'English' }).click(); await f.waitFor()
+  await casey.getByRole('tab', { name: 'Anime' }).click(); await casey.getByText('Your order: anime').waitFor(); assert.equal(await f.getByText('Second Breakfast Club').count(), 0); await casey.getByRole('tab', { name: 'Western' }).click(); await f.waitFor()
   for (let n = 0; !(await f.getByText('Second Breakfast Club').count()); n++) { await f.getByRole('button', { name: 'Not now' }).click(); await casey.waitForTimeout(500); assert.ok(n < 4) }; await f.getByRole('button', { name: /^Rate it/ }).click(); await f.getByRole('button', { name: '7', exact: true }).click(); await f.getByText('You gave it 7').waitFor(); await f.scrollIntoViewIfNeeded(); await shot(casey, 'fancy')
   await f.getByRole('button', { name: 'Yes, someday' }).click(); await f.getByText('Second Breakfast Club').waitFor({ state: 'detached' }); await nav(casey, 'Vote'); await see(casey, 'Rewatch')
   const shelf = casey.getByRole('region', { name: 'Fancy a rewatch?' }); await shelf.getByText('Second Breakfast Club').waitFor(); await shelf.getByRole('button', { name: /^You gave it 7/ }).click(); await shelf.getByRole('button', { name: '9', exact: true }).click(); await shelf.getByText('★ You gave it 9').waitFor(); assert.equal(await shelf.locator('.poster .score').first().innerText(), '★ 9'); await shelf.scrollIntoViewIfNeeded(); await shot(casey, 'shelf')
-  await p.context().close(); await casey.getByRole('tab', { name: 'Office' }).click(); await see(casey, 'Films', 'English'); await casey.locator('[data-films=live] li.film').first().waitFor()
+  await p.context().close(); await casey.getByRole('tab', { name: 'Office' }).click(); await see(casey, 'Films', 'Western'); await casey.locator('[data-films=live] li.film').first().waitFor()
 })
 await step('choosing tonight\'s film shows on everyone\'s phone', async () => {
   await casey.locator('[data-films=live] li.film').first().getByRole('button', { name: 'Watch this' }).click(); await alice.getByText('Tonight\'s film').waitFor({ timeout: 9000 }); await shot(alice, 'tonight-film')
@@ -400,7 +400,7 @@ await step('on your own: pick one of your best five and watch it', async () => {
 await beside
 await step('a new group with an owner of its own, who runs it from Settings; then it goes', async () => {
   assert.equal(await connie.locator('nav a', { hasText: 'Settings' }).count(), 0); const fresh = adm.locator('[data-group=new]'); await adm.getByRole('tab', { name: 'Groups' }).click()
-  await fresh.getByLabel('New group name').fill('Film Club'); for (const n of ['Connie', 'Alice']) await fresh.getByText(n, { exact: true }).last().click(); await fresh.getByLabel('New group owner').selectOption({ label: 'Connie' }); await fresh.getByText('English', { exact: true }).first().click(); await shot(adm, 'admin-new')
+  await fresh.getByLabel('New group name').fill('Film Club'); for (const n of ['Connie', 'Alice']) await fresh.getByText(n, { exact: true }).last().click(); await fresh.getByLabel('New group owner').selectOption({ label: 'Connie' }); await fresh.getByText('Western', { exact: true }).first().click(); await shot(adm, 'admin-new')
   await fresh.getByRole('button', { name: 'Add' }).click(); await adm.getByText('Film Club made').waitFor(); await adm.locator('[data-group=film-club]').waitFor()
   await connie.reload(); await nav(connie, 'Settings'); const g = connie.getByRole('region', { name: 'film-club' }); await g.waitFor(); assert.equal(await connie.getByRole('region').count(), 1); assert.ok(!(await connie.content()).includes('alice@example.com'))
   await g.getByLabel('Circle').fill('🎬'); await g.getByRole('button', { name: 'Jude' }).click(); await connie.getByText('Saved').waitFor(); await g.locator('button[aria-pressed=true]', { hasText: 'Jude' }).waitFor(); await g.getByLabel('Name').fill('Club'); await g.getByRole('button', { name: 'Save' }).click(); await connie.getByRole('region', { name: 'film-club' }).waitFor(); await connie.waitForTimeout(400); await shot(connie, 'settings-owner')
@@ -525,7 +525,7 @@ await step('done with it: the other is asked whether it can go, then it is on th
 await step('nothing overflows a small phone or looks lost on a wide screen', async () => {
   for (const [w, h] of [[320, 568], [1280, 800]]) for (const path of ['/', '/pick', '/swipe', '/browse', '/settings', '/clean']) {
     await casey.setViewportSize({ width: w, height: h }); await casey.goto(base + path); await casey.waitForLoadState('networkidle')
-    if (path === '/') { await shot(casey, `w${w}-anime`); await see(casey, 'Films', 'English') }
+    if (path === '/') { await shot(casey, `w${w}-anime`); await see(casey, 'Films', 'Western') }
     assert.ok(await casey.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${path} at ${w}`); if (path === '/') { await casey.locator('li.film').first().waitFor(); await lined(casey) }
     await shot(casey, `w${w}${path === '/' ? '-tonight' : path.replace('/', '-')}`)
   }

@@ -2,6 +2,7 @@
 // Only the database; the worker does what is decided here (worker/tv.ts).
 import { all, one, run, tx, type DB } from './db.ts'
 import { decides, membersOf, person, Refused } from './lists.ts'
+import { READS, THREE, type Reads } from './settings.ts'
 
 const DAY = 86_400_000
 export const EVENING = 4 * 3_600_000   // who isn't there stays so for what the same list plays next, this long
@@ -86,11 +87,9 @@ export function awayTonight(db: DB, list: string, now = Date.now()) {
 }
 
 // ---------------------------------------------------------------- which sound
-// The TV's user has "Original language" and English subtitles set in Jellyfin. That still takes a commentary that comes first (7 films in the
+// The TV's user has "Original language" and subtitles in the house's language set in Jellyfin. That still takes a commentary that comes first (7 films in the
 // house), or stereo beside surround: here it is the language it was made in, no commentary, the most channels. null: Jellyfin's own choice is right.
 const EXTRA = /comment|descri|\bAD\b|isolated|impaired|karaoke|\bmusic only\b/i
-const THREE: Record<string, string[]> = { ja: ['jpn'], en: ['eng'], ko: ['kor'], zh: ['zho', 'chi'], cn: ['zho', 'chi', 'yue'], fr: ['fra', 'fre'], es: ['spa'], de: ['deu', 'ger'], it: ['ita'], pt: ['por'], ru: ['rus'],
-  da: ['dan'], sv: ['swe'], no: ['nor', 'nob'], fi: ['fin'], nl: ['nld', 'dut'], pl: ['pol'], hi: ['hin'], th: ['tha'], tr: ['tur'], is: ['isl', 'ice'] }
 export interface Track { index: number, language: string, title: string, channels: number }
 export function sound(tracks: Track[], made: string | null, chosen: number | null) {
   const cur = tracks.find(t => t.index === chosen) ?? tracks[0]; if (!cur) return null
@@ -100,16 +99,17 @@ export function sound(tracks: Track[], made: string | null, chosen: number | nul
   return best && best.index !== cur.index ? best.index : null
 }
 
-// Subtitles ("just signs and songs, not the full subs"): not spoken in English, then the whole of it in English. Jellyfin takes the
+// Subtitles ("just signs and songs, not the full subs"): not spoken in the language the house reads (SUBTITLES), then the whole of it in that. Jellyfin takes the
 // track the file calls its default, which in a release with a dub is the one for the dub: signs and songs only. null: leave it as it is.
 // fresh: started here from the beginning; else no subtitles, or another language, is somebody's own choice.
 export interface Words { index: number, language: string, title: string, forced: boolean }
 const PART = /sign|song|forced|karaoke|lyric|comment|\bs ?& ?s\b|dubtitle/i; const WHOLE = /\bfull\b|dialog/i; const DEAF = /\bsdh\b|\bcc\b|hearing|impaired/i
-export function words(subs: Words[], spoken: string, chosen: number | null, fresh: boolean) {
-  const english = (t: Words) => t.language === 'eng' || (['', 'und'].includes(t.language) && /english/i.test(t.title))
-  if (!spoken || spoken === 'eng' || spoken === 'und') return null
-  const cur = subs.find(t => t.index === chosen); if (!fresh && (!cur || !english(cur))) return null
-  const whole = subs.filter(t => english(t) && (WHOLE.test(t.title) || (!t.forced && !PART.test(t.title))))
+export function words(subs: Words[], spoken: string, chosen: number | null, fresh: boolean, reads: Reads | null = READS) {
+  if (!reads) return null
+  const ours = (t: Words) => reads.codes.includes(t.language) || (['', 'und'].includes(t.language) && reads.names.some(n => t.title.toLowerCase().includes(n)))
+  if (!spoken || reads.codes.includes(spoken) || spoken === 'und') return null
+  const cur = subs.find(t => t.index === chosen); if (!fresh && (!cur || !ours(cur))) return null
+  const whole = subs.filter(t => ours(t) && (WHOLE.test(t.title) || (!t.forced && !PART.test(t.title))))
   if (cur && whole.includes(cur)) return null
   return (whole.find(t => !DEAF.test(t.title)) ?? whole[0])?.index ?? null
 }
