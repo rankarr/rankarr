@@ -118,7 +118,7 @@ test('played on the TV without Rankarr: said once, when it is over, to whoever c
   await w.go(at(11)); await w.go(at(12)); assert.deepEqual(w.took(), [['casey', 'T28 was played on the TV', '/']])
 })
 test('the disks are filling up: only the owner hears it, by day, once a week for as long as it lasts', async (t) => {
-  const w = await world(t); quiet(w.db, 'us', 'office', 'students'); w.phone('casey'); w.phone('connie')
+  const w = await world(t); quiet(w.db, 'us', 'office', 'students'); w.phone('casey'); w.phone('connie'); setHouse(w.db, { lowUnder: 3 })
   const room = (free: number, now: number) => run(w.db, "INSERT OR REPLACE INTO meta VALUES ('space', ?)", JSON.stringify({ free, at: now }))
   const said = async (now: number) => { await w.go(now); return w.p.sent.splice(0).filter(s => s.message.url === '/clean').map(s => [s.to, s.message.title, s.message.body]) }
   room(5e12, at(10)); assert.deepEqual(await said(at(10)), []); room(2.84e12, at(3)); assert.deepEqual(await said(at(3)), [])

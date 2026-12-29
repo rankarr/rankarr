@@ -4,7 +4,7 @@ import { all, can, mains, one, run, stylesOf, tx, plainEmail, USER, type DB } fr
 import { house } from './house.ts'
 import { CODES, houseLanguage } from './languages.ts'
 import { forgetAll, SIGN_IN } from './signin.ts'
-import { letters, membersOf, Refused, takesOf, setTakes, type Kind } from './lists.ts'
+import { letters, membersOf, Refused, takesOf, setTakes, elsewhere, WAITS, type Kind, type Wait } from './lists.ts'
 
 const text = (v: unknown, what: string) => { const s = String(v ?? '').trim().slice(0, 30); if (!s) throw new Refused(`${what} is needed.`); return s }
 const strings = (v: unknown) => { if (!Array.isArray(v) || v.length > 100) throw new Refused('Bad list.'); return [...new Set(v.map(String))] }
@@ -15,7 +15,18 @@ export const isGroup = (db: DB, list: string) => membersOf(db, list).length > 1
 const group = (db: DB, id: unknown) => { const l = String(id ?? ''); if (!one(db, 'SELECT 1 FROM lists WHERE id = ?', l) || !isGroup(db, l)) throw new Refused('Unknown group.', 404); return l }
 
 // ---------------------------------------------------------------- a group
-export interface GroupChange { name?: unknown, icon?: unknown, members?: unknown, owner?: unknown, series?: unknown, film?: unknown }
+export interface GroupChange { name?: unknown, icon?: unknown, members?: unknown, owner?: unknown, series?: unknown, film?: unknown, open?: unknown, wait?: unknown, tv?: unknown }
+function setWait(db: DB, l: string, wait: unknown) {
+  if (wait === undefined) return
+  if (!WAITS.includes(wait as Wait)) throw new Refused('Wait for all series, for anime, or for none.')
+  run(db, 'UPDATE lists SET wait = ? WHERE id = ?', wait, l)
+}
+function setTv(db: DB, l: string, tv: unknown) {
+  if (typeof tv !== 'boolean' || one(db, 'SELECT tv FROM lists WHERE id = ?', l)!.tv === Number(tv)) return
+  run(db, 'UPDATE lists SET tv = ? WHERE id = ?', Number(tv), l)
+  const both = [...elsewhere(db, l).keys()].map(id => one(db, 'SELECT t.name FROM queue q JOIN titles t ON t.id = q.title WHERE q.list = ? AND q.slot = 0 AND q.title = ?', l, id)?.name).find(Boolean)
+  if (both) throw new Refused(`Another group is watching ${both} on the TV. One of the two finishes it or drops it first.`, 409)
+}
 function change(db: DB, l: string, c: GroupChange) {
   if (c.name !== undefined) run(db, 'UPDATE lists SET name = ? WHERE id = ?', text(c.name, 'A name'), l)
   if (c.icon !== undefined) {
@@ -33,21 +44,26 @@ function change(db: DB, l: string, c: GroupChange) {
   for (const kind of ['series', 'film'] as Kind[]) if (c[kind] !== undefined) {
     const parts = strings(c[kind]); setTakes(db, l, kind, stylesOf(db).filter(p => parts.includes(p)))
   }
+  if (!takesOf(db, l, 'series').length && !takesOf(db, l, 'film').length) throw new Refused('A group needs something to vote on.')
+  if (typeof c.open === 'boolean') run(db, 'UPDATE lists SET open = ? WHERE id = ?', Number(c.open), l)
+  setWait(db, l, c.wait); setTv(db, l, c.tv)
   const owner = one(db, 'SELECT owner FROM lists WHERE id = ?', l)!.owner as string | null
   if (!owner || !membersOf(db, l).includes(owner)) throw new Refused('The owner has to be in the group.')
 }
-export const groupOf = (db: DB, l: { id: string, name: string, icon: string | null, owner: string }) =>
-  ({ id: l.id, name: l.name, icon: l.icon ?? '', owner: l.owner, members: membersOf(db, l.id), series: takesOf(db, l.id, 'series'), film: takesOf(db, l.id, 'film') })
-const groups = (db: DB, owner?: string) => all<{ id: string, name: string, icon: string | null, owner: string }>(db, 'SELECT id, name, icon, owner FROM lists ORDER BY sort')
+interface Row { id: string, name: string, icon: string | null, owner: string, open: number, wait: Wait, tv: number }
+export const groupOf = (db: DB, l: Row) =>
+  ({ id: l.id, name: l.name, icon: l.icon ?? '', owner: l.owner, members: membersOf(db, l.id), series: takesOf(db, l.id, 'series'), film: takesOf(db, l.id, 'film'), open: l.open === 1, wait: l.wait, tv: l.tv === 1 })
+const groups = (db: DB, owner?: string) => all<Row>(db, 'SELECT id, name, icon, owner, open, wait, tv FROM lists ORDER BY sort')
   .filter(l => isGroup(db, l.id) && (owner === undefined || l.owner === owner)).map(l => groupOf(db, l))
 
 // ---------------------------------------------------------------- by a group's owner, for that group only: names of people, never their addresses
-export const ownedBy = (db: DB, who: string) => ({ people: all<{ id: string, name: string }>(db, 'SELECT id, name FROM people ORDER BY sort'), groups: groups(db, who) })
+export const ownedBy = (db: DB, who: string) => ({ people: all<{ id: string, name: string }>(db, 'SELECT id, name FROM people ORDER BY sort'), groups: groups(db, who), tv: can(db, 'tv'), alone: (one(db, 'SELECT wait FROM lists WHERE id = ?', who)?.wait ?? null) as Wait | null })   // alone: what waits on their own list, if they have one
 export function ownerChanges(db: DB, who: string, id: unknown, c: GroupChange) {
   tx(db, () => {
+    if (id === who && !isGroup(db, who) && membersOf(db, who).includes(who)) return setWait(db, who, c.wait)   // their own list
     const l = group(db, id)
     if (one(db, 'SELECT owner FROM lists WHERE id = ?', l)!.owner !== who) throw new Refused('Only this group\'s owner can change it.', 403)
-    change(db, l, { name: c.name, icon: c.icon, members: c.members, series: c.series, film: c.film })   // handing it to somebody else is for the admin page
+    change(db, l, { name: c.name, icon: c.icon, members: c.members, series: c.series, film: c.film, open: c.open, wait: c.wait, tv: c.tv })   // handing it to somebody else is for the admin page
   })
 }
 
@@ -112,7 +128,7 @@ export function addGroup(db: DB, c: GroupChange) {
     const name = text(c.name, 'A name'); const base = slug(name) || 'group'; let id = base
     for (let n = 2; one(db, 'SELECT 1 FROM lists WHERE id = ?', id) || one(db, 'SELECT 1 FROM people WHERE id = ?', id); n++) id = `${base}-${n}`
     run(db, 'INSERT INTO lists (id, name, sort) SELECT ?, ?, COALESCE(MAX(sort), 0) + 1 FROM lists', id, name)
-    change(db, id, { icon: c.icon, members: c.members ?? [], owner: c.owner ?? '', series: c.series, film: c.film })
+    change(db, id, { icon: c.icon, members: c.members ?? [], owner: c.owner ?? '', series: c.series, film: c.film, open: c.open, wait: c.wait, tv: c.tv })
   })
 }
 export const saveGroup = (db: DB, id: unknown, c: GroupChange) => tx(db, () => change(db, group(db, id), c))

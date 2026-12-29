@@ -17,6 +17,7 @@ CREATE TABLE IF NOT EXISTS rounds (  -- open while a queue has a free place: fir
 );
 CREATE TABLE IF NOT EXISTS proposals (  -- what each person puts forward, their best first; what doesn't win stays for the next round
   list TEXT NOT NULL, style TEXT NOT NULL, person TEXT NOT NULL, title INTEGER NOT NULL, place INTEGER NOT NULL,
+  star INTEGER NOT NULL DEFAULT 0,   -- 1: picked by hand as their first, for this round; else that is their highest ranked
   PRIMARY KEY (list, style, person, title)
 );
 CREATE TABLE IF NOT EXISTS entered (  -- who has handed theirs in
@@ -45,7 +46,8 @@ CREATE TABLE IF NOT EXISTS people (
   sound TEXT, words TEXT,             -- the languages they like (lib/languages.ts); empty: not chosen
   given TEXT,                         -- which of those their Jellyfin account has been given
   main INTEGER NOT NULL DEFAULT 0,    -- 1: nothing goes from the disks before they are done with it (admin page)
-  shut INTEGER NOT NULL DEFAULT 0     -- 1: not enabled any more, so can't sign in (admin page)
+  shut INTEGER NOT NULL DEFAULT 0,    -- 1: not enabled any more, so can't sign in (admin page)
+  open INTEGER NOT NULL DEFAULT 1     -- 1: everybody here sees their favourites; 0: only the groups that share them (lib/sharing.ts)
 );
 CREATE TABLE IF NOT EXISTS sessions (  -- who is signed in with Jellyfin, on which browser (lib/signin.ts)
   id TEXT PRIMARY KEY,            -- not what the browser has, but what that comes to
@@ -56,7 +58,10 @@ CREATE TABLE IF NOT EXISTS lists (  -- the groups, and the lists of people who a
   name TEXT NOT NULL,
   sort INTEGER NOT NULL DEFAULT 0,
   icon TEXT,                       -- in its circle on the Vote page; empty: the first letter of its name
-  owner TEXT                       -- decides for the group and changes who is in it and what it votes on
+  owner TEXT,                      -- decides for the group and changes who is in it and what it votes on
+  open INTEGER NOT NULL DEFAULT 1, -- 1: its people see each other's favourites, whatever they chose for everybody else
+  wait TEXT NOT NULL DEFAULT 'anime', -- which series wait for their last episode before they come up here: all, anime, none
+  tv INTEGER NOT NULL DEFAULT 1    -- 1: they watch together on the host's TV; 0: each on a screen of their own
 );
 CREATE TABLE IF NOT EXISTS members (
   list TEXT NOT NULL REFERENCES lists(id) ON DELETE CASCADE,
@@ -80,8 +85,9 @@ CREATE TABLE IF NOT EXISTS titles (
   style TEXT,                     -- the category it is in; empty until the worker has asked Seerr
   traits TEXT,                    -- what Seerr says that the rules of the categories go by: {language, countries, genres, keywords}
   placed INTEGER NOT NULL DEFAULT 0,  -- 1: somebody chose its category ("Wrong category?"), so no rule moves it
-  airing INTEGER,                 -- anime series only: 1 while episodes still come out; empty until the worker has asked Seerr
+  airing INTEGER,                 -- series: 1 while episodes still come out; empty until the worker has asked Seerr
   air_next TEXT, air_at INTEGER,  -- the date of the next episode, if one is known; when Seerr was last asked
+  air_season INTEGER, air_episode INTEGER, newest INTEGER,  -- which one that next episode is, and the season of the last one out, counted by the seasons themselves (worker/apps.ts, placed)
   season INTEGER, aired TEXT,     -- series: the newest season with an episode out, and the date of the last one, as TMDB counts
   ours INTEGER,                   -- on disk: 1 when all of it is in Sonarr's and Radarr's folders, MEDIA_DIRS (docs/how-it-works.md "Done with it")
   seasons TEXT,                   -- series: [season, episodes out] for each, once somebody asked for "Seen part of it"
@@ -89,7 +95,7 @@ CREATE TABLE IF NOT EXISTS titles (
   found INTEGER                   -- when a search or a season's list brought it here; it isn't part of Rankarr until somebody wants it (LIVE)
 );
 CREATE UNIQUE INDEX IF NOT EXISTS titles_tmdb ON titles(kind, tmdb) WHERE tmdb IS NOT NULL;
-CREATE TABLE IF NOT EXISTS takes (  -- what a list watches, so what it votes on; no rows for a kind: everything
+CREATE TABLE IF NOT EXISTS takes (  -- what a list watches, so what it votes on; no rows for a kind: everything; one without a style: nothing
   list TEXT NOT NULL, kind TEXT NOT NULL, style TEXT NOT NULL, PRIMARY KEY (list, kind, style)
 );
 CREATE TABLE IF NOT EXISTS stars (
@@ -288,6 +294,11 @@ export function open(dir: string): DB {
     if (!db.prepare("SELECT 1 FROM pragma_table_info('people') WHERE name = 'sound'").get()) db.exec('ALTER TABLE people ADD COLUMN sound TEXT; ALTER TABLE people ADD COLUMN words TEXT; ALTER TABLE people ADD COLUMN given TEXT')
     if (!db.prepare("SELECT 1 FROM pragma_table_info('people') WHERE name = 'main'").get()) db.exec('ALTER TABLE people ADD COLUMN main INTEGER NOT NULL DEFAULT 0; UPDATE people SET main = admin')
     if (!db.prepare("SELECT 1 FROM pragma_table_info('people') WHERE name = 'shut'").get()) db.exec('ALTER TABLE people ADD COLUMN shut INTEGER NOT NULL DEFAULT 0')
+    if (!db.prepare("SELECT 1 FROM pragma_table_info('people') WHERE name = 'open'").get()) db.exec('ALTER TABLE people ADD COLUMN open INTEGER NOT NULL DEFAULT 1')
+    if (!db.prepare("SELECT 1 FROM pragma_table_info('lists') WHERE name = 'wait'").get()) db.exec("ALTER TABLE lists ADD COLUMN open INTEGER NOT NULL DEFAULT 1; ALTER TABLE lists ADD COLUMN wait TEXT NOT NULL DEFAULT 'anime'")
+    if (!db.prepare("SELECT 1 FROM pragma_table_info('titles') WHERE name = 'air_season'").get()) db.exec('ALTER TABLE titles ADD COLUMN air_season INTEGER; ALTER TABLE titles ADD COLUMN air_episode INTEGER; ALTER TABLE titles ADD COLUMN newest INTEGER')
+    if (!db.prepare("SELECT 1 FROM pragma_table_info('lists') WHERE name = 'tv'").get()) db.exec('ALTER TABLE lists ADD COLUMN tv INTEGER NOT NULL DEFAULT 1')
+    if (!db.prepare("SELECT 1 FROM pragma_table_info('proposals') WHERE name = 'star'").get()) db.exec('ALTER TABLE proposals ADD COLUMN star INTEGER NOT NULL DEFAULT 0')
     // The host has every group that has no owner; a list of one person is theirs, and holds one series at a time.
     db.exec(`UPDATE lists SET owner = CASE (SELECT COUNT(*) FROM members m WHERE m.list = lists.id) WHEN 1 THEN (SELECT person FROM members m WHERE m.list = lists.id)
       ELSE (SELECT id FROM people WHERE admin = 1) END WHERE owner IS NULL;

@@ -82,8 +82,8 @@ test('groups that chose go on watching what they watched', () => {
   C.remove(db, 'c1'); assert.deepEqual([g('us'), g('small'), g('late')], [[['c2', 'other'], ['c2', 'other']], [['other'], ['other']], [['c2', 'other'], ['c2', 'other']]]); assert.equal(one(db, "SELECT COUNT(*) n FROM takes WHERE list = 'late'")!.n, 0)
 })
 test('anime off: its titles are like any other, and nothing waits', () => {
-  const db = house(); C.anime(db, true); star(db, 'casey', 8); run(db, 'UPDATE titles SET airing = 1 WHERE id = 8'); assert.ok(L.airing(db, 8)); L.setCurrent(db, 'us', 'casey', 8); assert.throws(() => C.anime(db, false), refused(409))
-  L.endCurrent(db, 'us', 'casey', 'anime', 'finished'); C.anime(db, false); C.anime(db, false); assert.deepEqual([at(db, 8), L.airing(db, 8), hasAnime(db)], ['other', false, false]); C.add(db, { name: 'anime', rules: {} }); assert.throws(() => C.anime(db, true), refused(400))
+  const db = house(); C.anime(db, true); star(db, 'casey', 8); run(db, 'UPDATE titles SET airing = 1 WHERE id = 8'); assert.ok(L.waitsHere(db, 'us', 8)); L.setCurrent(db, 'us', 'casey', 8); assert.throws(() => C.anime(db, false), refused(409))
+  L.endCurrent(db, 'us', 'casey', 'anime', 'finished'); C.anime(db, false); C.anime(db, false); assert.deepEqual([at(db, 8), L.waitsHere(db, 'us', 8), hasAnime(db)], ['other', false, false]); C.add(db, { name: 'anime', rules: {} }); assert.throws(() => C.anime(db, true), refused(400))
 })
 test('a database with the three fixed types keeps everything, under their ids', () => {
   const d = dir(); let db = first(d); add(db, 'Casey', { solo: true }); add(db, 'Connie'); P.addGroup(db, { name: 'Us', owner: 'casey', members: ['casey', 'connie'] })

@@ -95,9 +95,10 @@ function askMessage(db: DB, who: string, now: number): Message | null {
   for (const x of news) mark(db, who, x.what, now)
   const name = (id: number) => one(db, 'SELECT name FROM titles WHERE id = ?', id)!.name as string; const m = { url: '/swipe?ask=1', tag: 'ask' }
   if (news.length > 1) return { title: `${news.length} shows to decide on`, body: `${and(news.length > 3 ? [...news.slice(0, 3).map(x => name(x.id)), `${news.length - 3} more`] : news.map(x => name(x.id)))}: now, later or not at all?`, ...m }
-  const rest = q.next ? ` ${q.half ? 'The second half' : 'More'} starts on ${new Date(q.next).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })}.` : ''
-  if (q.back !== null) return { title: `${name(q.id)}: ${q.half ? 'half a new season' : 'a new season'} ${q.anime ? 'has finished airing' : 'is out'}`, body: `You have watched the rest.${rest} Carry on with it?`, ...m }
-  return { title: `${name(q.id)}: ${q.half ? 'the first half has finished' : 'finished for now'}`, body: `${rest.trim()} Watch it now, or wait for the rest?`, ...m }
+  const c = q.comes; const part = q.next ? c.out : null
+  const rest = q.next ? ` ${c.what} starts on ${new Date(q.next).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })}${c.from}.` : ''
+  if (q.back !== null) return { title: `${name(q.id)}: ${part ?? (c.season ? `season ${c.season}` : 'a new season')} ${q.waited ? 'has finished airing' : 'is out'}`, body: `You have watched the rest.${rest} Carry on with it?`, ...m }
+  return { title: `${name(q.id)}: ${part ? `${part} is out` : 'finished for now'}`, body: `${rest.trim()} Watch it now, or wait for the rest?`, ...m }
 }
 // The disks are filling up: the host picks what goes. Once a week for as long as it lasts.
 function spaceMessage(db: DB, who: string, now: number): Message | null {

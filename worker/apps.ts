@@ -159,15 +159,30 @@ export function traitsOf(d: Json): Traits {
 // break between seasons: what is out can be watched. Nothing announced right after an episode may only mean that nobody has
 // filled it in yet, so wait a little.
 export const GAP = 45; const QUIET = 10; const DAY = 86_400_000
-export interface Airs { airing: boolean, next: string | null, season: number | null, last: string | null }
+export interface Airs { airing: boolean, next: string | null, season: number | null, last: string | null, on?: Placed | null, newest?: number | null }   // on: which episode the next one is
+export interface Placed { season: number, episode: number }
+// Which season and episode that is. TMDB goes on counting through a whole anime in its last and next episode (season 1, episode 61), while its list
+// of seasons has them apart (24, 24, 24): then it is the 13th of season 3.
+export function placed(d: Json, e: Json | null | undefined): Placed | null {
+  const season = num(e?.seasonNumber); const episode = num(e?.episodeNumber); if (!season || !episode) return null
+  const l = list(d.seasons).map(s => ({ n: num(s.seasonNumber) ?? 0, all: num(s.episodeCount) ?? 0 })).filter(s => s.n >= season).sort((a, b) => a.n - b.n)
+  let left = episode; for (const s of l) { if (left <= s.all) return { season: s.n, episode: left }; left -= s.all }
+  return { season, episode }
+}
 export function airingOf(d: Json, now = Date.now()): Airs {
   const day = (v: unknown) => { const t = Date.parse(text(v) ?? ''); return Number.isNaN(t) ? null : t }
   const last = day(d.lastEpisodeToAir?.airDate); const next = day(d.nextEpisodeToAir?.airDate); const first = day(d.firstAirDate)
   const when = next === null ? null : new Date(next).toISOString().slice(0, 10)
-  const out = { season: num(d.lastEpisodeToAir?.seasonNumber) || null, last: last === null ? null : new Date(last).toISOString().slice(0, 10) }
+  const out = { season: num(d.lastEpisodeToAir?.seasonNumber) || null, last: last === null ? null : new Date(last).toISOString().slice(0, 10), on: placed(d, d.nextEpisodeToAir), newest: placed(d, d.lastEpisodeToAir)?.season ?? null }
   if (last === null) return { airing: first === null || first > now, next: when, ...out }
   if (next !== null) return { airing: next - last <= GAP * DAY, next: when, ...out }
   return { airing: !['Ended', 'Canceled'].includes(d.status) && now - last < QUIET * DAY, next: null, ...out }
+}
+// The same for a series that isn't anime, which AniList knows nothing about: there the ten days can be left out once TMDB's list of the season is
+// through. Many put a whole season out in one day.
+export function airsOf(d: Json, now = Date.now()): Airs {
+  const a = airingOf(d, now); const n = num(d.lastEpisodeToAir?.episodeNumber); const all = num(list(d.seasons).find(s => num(s.seasonNumber) === a.season)?.episodeCount)
+  return a.airing && a.next === null && a.last !== null && n !== null && all !== null && n >= all ? { ...a, airing: false } : a
 }
 // AniList says outright whether a season is over (the ten days above were too long), so it goes first; without its word
 // it stays as Seerr had it. Seerr wins when it has a later episode dated. Its date for today's last episode is no "more to come".

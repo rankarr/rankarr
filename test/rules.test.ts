@@ -180,7 +180,7 @@ test('a round: everybody puts five forward, the best meet in a final, one vote f
   L.propose(db, 'office', 'casey', 'anime', [12, 11], false); assert.deepEqual(round(db, 'office')!.entered.size, 0)
   for (const bad of [[14], [11, 11], [11, 12, 13, 14, 15, 16]]) assert.throws(() => forward(db, 'office', 'casey', bad), refused(409))
   assert.throws(() => L.vote(db, 'office', 'casey', 'anime', { order: [11], no: [] }), refused(409)); assert.throws(() => L.confirm(db, 'office', 'casey', 11), refused(409))
-  forward(db, 'office', 'casey', [12, 11]); forward(db, 'office', 'connie', [14, 11]); assert.deepEqual(round(db, 'office')!.waiting, ['alice'])
+  L.propose(db, 'office', 'casey', 'anime', [11, 12], true, 12); L.propose(db, 'office', 'connie', 'anime', [11, 14], true, 14); assert.deepEqual(round(db, 'office')!.waiting, ['alice'])
   assert.throws(() => L.startFinal(db, 'office', 'connie', 'anime'), refused(403)); forward(db, 'office', 'alice')   // the last one: the final begins by itself
   r = round(db, 'office')!; assert.ok(r.final); assert.deepEqual(r.field.slice(0, 3).toSorted(), [12, 14, 16]); assert.equal(r.field[3], 11)   // everybody's best first
   assert.throws(() => forward(db, 'office', 'casey', [13]), refused(409))
@@ -262,11 +262,11 @@ test('a final: a place for each person and four more', () => {
 test('a group\'s owner decides for it and changes it, nobody else', () => {
   const db = world(); star(db, 'connie', 1, 2, 3); const g = (id: string) => P.everything(db).groups.find(x => x.id === id)
   assert.deepEqual([P.ownedBy(db, 'casey').groups.map(x => x.id), P.ownedBy(db, 'connie').groups], [['us', 'office', 'students'], []]); assert.ok(!('email' in P.ownedBy(db, 'casey').people[0]!))
-  assert.throws(() => P.ownerChanges(db, 'connie', 'us', { name: 'Ours' }), refused(403)); assert.throws(() => P.ownerChanges(db, 'casey', 'casey', { members: ['jude'] }), refused(404))   // a list of one is no group
+  assert.throws(() => P.ownerChanges(db, 'connie', 'us', { name: 'Ours' }), refused(403)); assert.throws(() => P.ownerChanges(db, 'connie', 'office', { open: false, wait: 'none' }), refused(403)); P.ownerChanges(db, 'casey', 'casey', { members: ['jude'], name: 'x' }); assert.deepEqual(L.membersOf(db, 'casey'), ['casey']); assert.equal(one(db, "SELECT name FROM lists WHERE id = 'casey'")!.name, 'Casey')   // a list of one is no group: only what waits there
   P.saveGroup(db, 'us', { owner: 'connie' }); assert.throws(() => L.skip(db, 'us', 'casey', 1), refused(403)); L.skip(db, 'us', 'connie', 1); assert.equal(L.view(db, 'us', 'casey').owner, 'Connie')
   P.ownerChanges(db, 'connie', 'us', { name: 'Ours', members: ['connie', 'casey', 'jude'], film: ['anime'], owner: 'jude' })
-  assert.deepEqual(g('us'), { id: 'us', name: 'Ours', icon: '', owner: 'connie', members: g('us')!.members, series: ['anime', 'other'], film: ['anime'] }); assert.ok(g('us')!.members.includes('jude'))
-  for (const bad of [{ members: ['connie'] }, { members: ['casey', 'jude'] }, { members: ['connie', 'nobody'] }, { name: ' ' }, { series: [], film: 'x' }]) assert.throws(() => P.ownerChanges(db, 'connie', 'us', bad), (e: any) => e instanceof L.Refused)
+  assert.deepEqual(g('us'), { id: 'us', name: 'Ours', icon: '', owner: 'connie', members: g('us')!.members, series: ['anime', 'other'], film: ['anime'], open: true, wait: 'anime', tv: true }); assert.ok(g('us')!.members.includes('jude'))
+  for (const bad of [{ members: ['connie'] }, { members: ['casey', 'jude'] }, { members: ['connie', 'nobody'] }, { name: ' ' }, { series: [], film: 'x' }, { wait: 'some' }, { film: [], series: [] }]) assert.throws(() => P.ownerChanges(db, 'connie', 'us', bad), (e: any) => e instanceof L.Refused)
   assert.equal(g('us')!.members.length, 3)                                    // a refused change leaves everything as it was
   L.voteFilm(db, 'office', 'alice', L.view(db, 'office', 'alice').films.at(-1)!.top[0]!.id, true); P.ownerChanges(db, 'casey', 'office', { members: ['casey', 'connie'] })
   assert.equal(all(db, "SELECT * FROM votes WHERE list = 'office' AND person = 'alice'").length, 0); assert.throws(() => L.view(db, 'office', 'alice'), refused(403))
@@ -331,7 +331,6 @@ test('a group ranks and votes only on what it watches; everybody still sees and 
   assert.equal(L.toPick(db, 'casey', 'series'), undefined)
   L.setTakes(db, 'students', 'series', ['anime', 'other'])
   assert.deepEqual(L.groupOrder(db, 'students', 'series').sort(), [11, 12, 14])
-  assert.throws(() => L.setTakes(db, 'students', 'series', []), refused(400))
   assert.deepEqual(L.cards(db, 'casey', 'mine', 'series', 'korean').cards.map(c => c.id), [13])
 })
 test('a queue for each style: its own current series, vote and turns; a queue with no series at all stays away', () => {
@@ -355,6 +354,19 @@ test('somebody new with no favourites of a type is waited for, until they hand i
   run(db, 'UPDATE titles SET airing = 1 WHERE id = 15'); assert.deepEqual([v().waiting, v().empty], [[], []])   // a favourite, but not one for now: nobody waits
   run(db, "DELETE FROM stars WHERE person = 'alice'"); assert.deepEqual(v().empty, ['Alice'])
   L.propose(db, 'office', 'alice', 'anime', [], true); assert.deepEqual([v().step, v().waiting, v().empty], ['final', ['Casey', 'Connie', 'Alice'], []])   // nothing this time, but a vote
+})
+test('your five: the highest ranked is sure of the final, unless another one has the star, for that vote only', () => {
+  const db = world(); star(db, 'casey', 11, 12, 13, 14); star(db, 'connie', 15); L.setCurrent(db, 'us', 'casey', 20); L.pick(db, 'casey', 13, [11, 12]); L.pick(db, 'casey', 13, [14]); rankAll(db, 'casey', 'series')
+  const me = () => L.view(db, 'us', 'casey').queues[0]!.round!; const order = ranking(db, 'casey', 'series').order; assert.equal(order[0], 13); const first = () => L.roundOf(db, 'us', 'anime')!.put.find(p => p.person === 'casey')!.title
+  L.propose(db, 'us', 'casey', 'anime', [...order].reverse(), false); assert.deepEqual([me().mine.map(c => c.id), me().star, first()], [order, null, 13])   // however they were put forward
+  const last = order[3]!; L.propose(db, 'us', 'casey', 'anime', order, true, last); assert.deepEqual([me().mine.map(c => c.id), me().star, first()], [order, last, last])   // the list stays by rank
+  assert.throws(() => L.propose(db, 'us', 'casey', 'anime', order.slice(0, 2), true, last), refused(409)); L.putForward(db, 'us', 'casey', order[1]!, false); assert.deepEqual([me().star, first()], [last, last]); L.putForward(db, 'us', 'casey', order[1]!, true); assert.equal(first(), last)
+  L.propose(db, 'us', 'connie', 'anime', [15], true); const f = L.roundOf(db, 'us', 'anime')!; assert.deepEqual(new Set(f.field.slice(0, 2)), new Set([last, 15])); assert.deepEqual(ranking(db, 'casey', 'series').order, order)
+  L.confirm(db, 'us', 'casey', 15); assert.deepEqual([me().star, first()], [null, 13])   // the next vote begins with the highest ranked again
+})
+test('ranked on after handing in: the final goes by how it is now', () => {
+  const db = world(); star(db, 'casey', 11, 12); star(db, 'connie', 15); L.setCurrent(db, 'us', 'casey', 20); L.pick(db, 'casey', 11, [12]); L.propose(db, 'us', 'casey', 'anime', [11, 12], true)
+  L.act(db, 'casey', 12, 'want'); L.propose(db, 'us', 'connie', 'anime', [15], true); assert.equal(L.roundOf(db, 'us', 'anime')!.put.find(p => p.person === 'casey')!.title, 12)
 })
 test('films in three: anime, Korean and the rest, each with its own top five and ranking; Korean once there is one', () => {
   const db = world(); for (const f of [1, 2]) run(db, "UPDATE titles SET style = 'anime' WHERE id = ?", f)
@@ -524,18 +536,26 @@ test('a new season: back for whoever had seen it all, not for who disliked it; s
   L.act(db, 'casey', 12, 'seen'); assert.deepEqual(of('casey'), [false, true, null, false]); L.undo(db, 'casey'); assert.deepEqual(of('casey'), [true, false, null, true]); L.redo(db, 'casey'); assert.equal(of('casey')[1], true)
   L.act(db, 'casey', 12, 'unseen'); assert.deepEqual(of('casey'), [true, false, null, true])
 })
+test('what comes next has a name: a new season, or which part of the one that is on', () => {
+  const db = world(); star(db, 'casey', 12); run(db, "UPDATE titles SET airing = 0, aired = '2026-12-18', air_next = '2027-04-02', newest = 2 WHERE id = 12"); const c = (season: number | null, episode: number | null, label = '') => {
+    run(db, 'UPDATE titles SET air_season = ?, air_episode = ? WHERE id = 12', season, episode); run(db, 'DELETE FROM season_titles'); if (label) run(db, "INSERT INTO season_titles (year, season, title, place, label, sequel, starts) VALUES (2027, 'spring', 12, 1, ?, 1, '2027-04-03')", label)
+    const x = L.askCards(db, 'casey')[0]!.ask.comes; assert.deepEqual(L.library(db, 'casey').find(t => t.id === 12)!.comes, x); return [x.out, x.what + x.from, x.whole] }
+  assert.deepEqual(c(3, 1, 'S Season 3'), [null, 'Season 3', 'season 3']); assert.deepEqual(c(3, 1), [null, 'Season 3', 'season 3'])
+  assert.deepEqual(c(2, 13, 'S Season 2 Part 2'), ['the first part of season 2', 'Part 2, with episode 13', 'part 2 of season 2']); assert.deepEqual(c(2, 25, 'S: Season 2 Cour 3'), ['part of season 2', 'Part 3, with episode 25', 'part 3 of season 2'])
+  assert.deepEqual(c(2, 13), ['part of season 2', 'The next part, with episode 13', 'the next part of season 2']); assert.deepEqual([c(null, null), c(null, null, 'S: The Harbour Arc')], [[null, 'More', 'more'], [null, 'More: S: The Harbour Arc', 'more']])
+})
 test('stopped with more to come: in a vote once somebody says "Watch now"; who waits keeps it as a favourite; a later break asks again', () => {
   const db = world(); star(db, 'casey', 11, 12); star(db, 'connie', 12); star(db, 'jude', 12); L.act(db, 'cooper', 12, 'seen'); rankAll(db, 'casey', 'series')
   run(db, "UPDATE titles SET airing = 0, aired = '2026-12-18', air_next = '2027-04-02' WHERE id = 12"); run(db, "INSERT INTO season_titles (year, season, title, place, label, sequel, starts) VALUES (2027, 'spring', 12, 1, 'S Season 3 Cour 2', 1, '2027-04-02'), (2026, 'autumn', 12, 1, 'S Season 3', 1, '2026-10-02')")
   const inVote = (l: string) => L.groupOrder(db, l, 'series').includes(12); const asks = (p: string) => L.askCards(db, p).filter(c => c.id === 12).map(c => c.ask)
-  assert.deepEqual(asks('casey'), [{ back: false, next: '2027-04-02', label: 'S Season 3 Cour 2', half: true, anime: true }]); assert.deepEqual([asks('cooper'), asks('alice')], [[], []])
+  assert.deepEqual(asks('casey'), [{ back: false, next: '2027-04-02', waited: true, comes: { season: null, out: 'the first part of the season', what: 'Part 2', whole: 'part 2 of the season', from: '' } }]); assert.deepEqual([asks('cooper'), asks('alice')], [[], []])
   assert.deepEqual([inVote('us'), inVote('students'), inVote('casey')], [false, false, false]); assert.deepEqual(L.view(db, 'us', 'connie').leftOut.map(o => [o.id, o.why, o.who]), [[12, 'stopped', 'Connie']])
   const before = ranking(db, 'casey', 'series').order
   L.answer(db, 'connie', 12, 'up'); assert.deepEqual([inVote('us'), asks('connie'), L.library(db, 'connie').find(t => t.id === 12)!.star], [false, [], true])
   L.answer(db, 'casey', 12, 'right'); assert.deepEqual([inVote('us'), inVote('students')], [true, true]); assert.deepEqual([L.candidates(db, 'us', 'casey', 'anime').includes(12), L.candidates(db, 'us', 'connie', 'anime').includes(12)], [true, false]); assert.deepEqual(ranking(db, 'casey', 'series').order, before)   // the place it had
   L.undo(db, 'casey'); assert.ok(!inVote('us')); L.redo(db, 'casey'); assert.ok(inVote('us')); L.answer(db, 'connie', 12, 'right'); assert.ok(L.candidates(db, 'us', 'connie', 'anime').includes(12))   // changed her mind
   // the rest airs, and it stops again: a new question; finished for good: back by itself for who had waited
-  run(db, "UPDATE titles SET airing = 1, aired = '2027-04-09' WHERE id = 12"); assert.deepEqual(asks('jude'), []); run(db, "UPDATE titles SET airing = 0, aired = '2027-06-18', air_next = '2027-10-01' WHERE id = 12"); assert.deepEqual([asks('casey').length, asks('casey')[0]!.half, inVote('us')], [1, false, false])
+  run(db, "UPDATE titles SET airing = 1, aired = '2027-04-09' WHERE id = 12"); assert.deepEqual(asks('jude'), []); run(db, "UPDATE titles SET airing = 0, aired = '2027-06-18', air_next = '2027-10-01' WHERE id = 12"); assert.deepEqual([asks('casey').length, asks('casey')[0]!.comes.what, inVote('us')], [1, 'More', false])
   L.answer(db, 'casey', 12, 'left'); assert.equal(L.library(db, 'casey').find(t => t.id === 12)!.star, false); L.answer(db, 'connie', 12, 'up'); run(db, "UPDATE titles SET aired = '2027-12-17', air_next = NULL WHERE id = 12"); L.finishedAiring(db, 12); assert.ok(inVote('us')); assert.deepEqual(L.justFinished(db, 'connie'), [12])
 })
 test('really want to watch this, from a backlog: it comes up, and stays when others come up', () => {
@@ -790,7 +810,7 @@ test('hate watch: no favourite, a vote of its own with the most wanted first, th
   L.act(db, 'connie', 11, 'unstar'); assert.deepEqual(next(), [11, 1]); L.act(db, 'connie', 11, 'seen'); assert.equal(next(), null); L.act(db, 'casey', 13, 'unhate')
   // still airing: no vote yet, but the page says that it is there and why; after the last episode it is in the vote by itself
   const later = (list = 'us') => L.view(db, list, 'casey').hateLater.map(h => [h.id, h.by])
-  L.act(db, 'connie', 4, 'hate'); assert.deepEqual(later(), []); run(db, 'UPDATE titles SET airing = 1 WHERE id = 4'); assert.ok(!hate('us').includes(4)); assert.deepEqual([later(), later('casey')], [[[4, ['Connie']]], []])
+  L.act(db, 'connie', 4, 'hate'); assert.deepEqual(later(), []); run(db, 'UPDATE titles SET airing = 1 WHERE id = 4'); assert.ok(hate('us').includes(4)); run(db, "UPDATE lists SET wait = 'all'"); assert.ok(!hate('us').includes(4)); assert.deepEqual([later(), later('casey')], [[[4, ['Connie']]], []])
   assert.throws(() => L.voteHate(db, 'us', 'casey', 4, true), refused(409)); assert.throws(() => L.chooseHate(db, 'us', 'casey', 4), refused(409)); run(db, 'UPDATE titles SET airing = 0 WHERE id = 4'); assert.ok(hate('us').includes(4)); assert.deepEqual(later(), [])
   L.act(db, 'casey', 4, 'seen'); L.act(db, 'casey', 4, 'done'); assert.ok(hate('us').includes(4)); assert.deepEqual(later(), [])   // he can say no
 })

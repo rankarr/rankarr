@@ -9,9 +9,9 @@ export interface House {
   notify: Hours, weekly: Hours       // when notifications may come, and the weekly one
   aheadAt: string, aNight: number    // favourites asked for ahead of time: when ("03:45", after Seerr's own nightly reading), and how many titles
   stopUnder: number, lowUnder: number   // TB free: with less nothing is asked for ahead of time, and the host is asked to clean up. 0: never
-  tvApp: string, fullScreen: boolean    // as Jellyfin's dashboard calls it; and whether starting something switches it to full screen
+  tvApp: string, fullScreen: boolean    // as Jellyfin's dashboard calls it, empty: whatever the TV's user has open; and whether starting something switches it to full screen
 }
-export const DEFAULTS: House = { name: 'Rankarr', notify: { from: 9, to: 22 }, weekly: { from: 18, to: 21 }, aheadAt: '03:45', aNight: 4, stopUnder: 2, lowUnder: 3, tvApp: 'Jellium Desktop', fullScreen: true }
+export const DEFAULTS: House = { name: 'Rankarr', notify: { from: 9, to: 22 }, weekly: { from: 18, to: 21 }, aheadAt: '03:45', aNight: 4, stopUnder: 0.2, lowUnder: 0.3, tvApp: '', fullScreen: false }
 
 const line = (v: unknown, most: number) => typeof v === 'string' && v.trim() && v.trim().length <= most && !/[\p{Cc}\u2028\u2029]/u.test(v) ? v.trim() : null
 const number = (v: unknown, most: number) => typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= most ? v : null
@@ -23,7 +23,7 @@ const FITS: { [K in keyof House]: [(v: unknown) => House[K] | null, string] } = 
   aheadAt: [v => typeof v === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(v) ? v : null, 'A time is needed, such as 03:45.'],
   aNight: [v => Number.isInteger(number(v, 20)) ? v as number : null, 'How many a night: a whole number up to 20.'],
   stopUnder: [v => number(v, 1000), 'How much room: a number of TB, such as 0.5.'], lowUnder: [v => number(v, 1000), 'How much room: a number of TB, such as 0.5.'],
-  tvApp: [v => line(v, 60), 'The name of the app on the TV is needed.'], fullScreen: [v => typeof v === 'boolean' ? v : null, 'Full screen: yes or no.'],
+  tvApp: [v => typeof v === 'string' && !v.trim() ? '' : line(v, 60), 'The name of the app on the TV: 60 letters at most.'], fullScreen: [v => typeof v === 'boolean' ? v : null, 'Full screen: yes or no.'],
 }
 const KEYS = Object.keys(DEFAULTS) as (keyof House)[]
 export const within = (h: number, w: Hours) => w.from < w.to ? h >= w.from && h < w.to : h >= w.from || h < w.to

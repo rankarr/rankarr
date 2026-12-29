@@ -6,8 +6,8 @@ import { categoryFor, settle } from '../lib/categories.ts'
 import { all, hasAnime, one, run, tx, ANIME, LIVE, SEASONS, type DB, type Season } from '../lib/db.ts'
 import { FIRST_YEAR, seasonRead } from '../lib/lists.ts'
 import { inJellyfin, listUsers } from './accounts.ts'
-import { airingOf, HttpError, list, num, OVER, text, traitsOf, tmdbPoster, withSaid, type AniList, type Jellyfin, type Json, type Listed, type Seerr } from './apps.ts'
-import { fromSeerr, saidOf, saveTitle } from './sync.ts'
+import { airingOf, airsOf, HttpError, list, num, OVER, text, traitsOf, tmdbPoster, withSaid, type AniList, type Jellyfin, type Json, type Listed, type Seerr } from './apps.ts'
+import { fromSeerr, saidOf, saveAirs, saveTitle } from './sync.ts'
 import type { At, Seasons } from '../lib/upto.ts'
 
 const DAY = 86_400_000
@@ -32,16 +32,16 @@ function add(db: DB, kind: 'film' | 'series', tmdb: number, d: Json): number {
   })
 }
 // Everything Seerr says about one title: its type if nobody chose one, and whether it is still airing. For one that was only found, as
-// soon as somebody wants it: an anime that is still airing must not come up in a vote meanwhile.
+// soon as somebody wants it: what is still airing must not come up meanwhile in a vote that waits for that.
 export async function learn(db: DB, sr: Seerr, id: number, d?: Json, listed = false) {   // listed: in a season's list, so it is anime
   const t = one(db, 'SELECT kind, tmdb, style FROM titles WHERE id = ?', id)
   if (!t?.tmdb) return
   d ??= await sr.details(t.kind, t.tmdb)
-  const traits = traitsOf(d); const style = t.style ?? (listed && hasAnime(db) ? ANIME : categoryFor(db, id, traits)); const a = style === ANIME ? withSaid(airingOf(d), saidOf(db, id)) : airingOf(d)
+  const traits = traitsOf(d); const style = t.style ?? (listed && hasAnime(db) ? ANIME : categoryFor(db, id, traits)); const a = style === ANIME ? withSaid(airingOf(d), saidOf(db, id)) : airsOf(d)
   tx(db, () => {
     saveTitle(db, fromSeerr(t.kind, t.tmdb, d))
     settle(db, id, traits, style)
-    if (t.kind === 'series') run(db, 'UPDATE titles SET airing = ?, air_next = ?, air_at = ?, season = COALESCE(?, season), aired = COALESCE(?, aired) WHERE id = ?', style === ANIME ? Number(a.airing) : null, a.next, Date.now(), a.season, a.last, id)
+    if (t.kind === 'series') saveAirs(db, id, a, Date.now())
   })
 }
 

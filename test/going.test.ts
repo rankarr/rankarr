@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { all, one, run } from '../lib/db.ts'
 import { open } from './house.ts'
+import { setHouse } from '../lib/house.ts'
 import { canGo, cleans, dropPicks, goingOf, pickToGo, space, toLetGo } from '../lib/going.ts'
 import * as L from '../lib/lists.ts'
 import { jellyfin, seerr } from '../worker/apps.ts'
@@ -57,7 +58,7 @@ test('the clean up page: the longest ago first, by the last of the two', () => {
 test('room on the disks: low under 3 TB, unknown after a day; sizes of what can go, all files together', async (t) => {
   const F = (name: string, tmdb: number, more: Partial<Made> = {}): Made => ({ type: 'Movie', name, tmdb, year: 2020, rating: 7, genres: [], ...more })
   const f = fakes([F('Film', 1), F('Show', 2, { type: 'Series', episodes: 12 }), F('Other', 3)], [], ['casey', 'connie']); const base = await f.start(); t.after(() => f.server.close())
-  const dir = mkdtempSync(join(tmpdir(), 'rankarr-')); const db = open(dir); const jf = jellyfin(base, 'jk'); const sr = seerr(`${base}/api/v1`, 'sk'); await sync(db, dir, jf, sr); assert.equal(space(db), null)
+  const dir = mkdtempSync(join(tmpdir(), 'rankarr-')); const db = open(dir); const jf = jellyfin(base, 'jk'); const sr = seerr(`${base}/api/v1`, 'sk'); await sync(db, dir, jf, sr); assert.equal(space(db), null); setHouse(db, { lowUnder: 3 })
   f.setRoom(2.9e12); await readSpace(db, sr); assert.deepEqual(space(db), { free: 2.9e12, low: true }); assert.equal(space(db, Date.now() + 2 * DAY), null)
   f.setRoom(3.1e12); await readSpace(db, sr); assert.equal(space(db)!.low, false); f.setRoom(null); await readSpace(db, sr); assert.equal(space(db)!.free, 3.1e12)
   for (const n of ['Film', 'Show']) for (const p of ['casey', 'connie']) { const id = one(db, 'SELECT id FROM titles WHERE name = ?', n)!.id; L.act(db, p, id, 'seen'); L.act(db, p, id, 'done') }
@@ -73,7 +74,7 @@ test('everything that keeps it, each with its reason', () => {
     ['a hate watch', db => L.act(db, 'jude', 1, 'hate'), /^A hate watch of Jude$/],
     ['a queue', db => run(db, "INSERT INTO queue VALUES ('students', 'anime', 1, 1, 1)"), /^In the plans of Students$/],
     ['started from Browse', db => run(db, "INSERT INTO direct VALUES (1, 'office', 'casey', 1)"), /^In the plans of Office$/],
-    ['put forward', db => run(db, "INSERT INTO proposals VALUES ('office', 'anime', 'alice', 1, 1)"), /^In the plans of Office$/],
+    ['put forward', db => run(db, "INSERT INTO proposals (list, style, person, title, place) VALUES ('office', 'anime', 'alice', 1, 1)"), /^In the plans of Office$/],
     ['in a final', db => run(db, "INSERT INTO finalists VALUES ('office', 'anime', 1, 1)"), /^In the plans of Office$/],
     ['chosen for tonight', db => run(db, "INSERT INTO tonight VALUES ('us', 1, ?)", Date.now()), /^In the plans of Us$/],
     ['on the TV', db => run(db, "INSERT INTO plays (item, title, name, was, state, at) VALUES ('x', 1, 'S1 E1', '{}', 'on', 1)"), /^It is on the TV now$/],

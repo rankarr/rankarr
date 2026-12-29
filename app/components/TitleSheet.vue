@@ -18,7 +18,7 @@ async function getIt() {
   catch (e) { say((e as Error).message) } finally { busy.value = false }
 }
 // The same question as on the card in Swipe; here an answer can be changed.
-const asking = computed(() => props.t.back || (props.t.more && props.t.star && !props.t.seen) ? { back: props.t.back, next: props.t.more, anime: props.t.part === 'anime' } : null)
+const asking = computed(() => props.t.back || (props.t.more && props.t.star && !props.t.seen) ? { back: props.t.back, next: props.t.more, comes: props.t.comes } : null)
 async function answer(way: 'left' | 'up' | 'right') {
   busy.value = true
   try { await api('ask', { title: props.t.id, way }); say(`${props.t.name}: ${askWays(asking.value!)[way].toLowerCase()}`, () => turnBack('undo', titleChanged)); titleChanged(); refreshMe().catch(() => {}) }
@@ -83,7 +83,7 @@ onUnmounted(() => { removeEventListener('keydown', key); document.body.style.ove
           <p v-else-if="t.sequel && !asking" class="small gold">You have watched the rest, and a new season is out{{ t.sequel === 'out' ? ', not downloaded yet' : '' }}</p>
           <p v-else-if="t.partway" class="muted small">You are partway through</p>
           <p v-if="others.length" class="muted small">{{ and(others) }} would rewatch it</p>
-          <p v-if="t.airing" class="small gold">Still airing{{ t.airNext ? `, next episode ${until(t.airNext)}` : '' }}. It joins the votes when it has finished.</p>
+          <p v-if="t.airing" class="small gold">Still airing{{ t.airNext ? `, next episode ${until(t.airNext)}` : '' }}{{ t.waits === 'all' ? '. It joins the votes when it has finished' : t.waits ? '. Some of your groups only vote on it when it has finished' : '' }}.</p>
           <p v-if="t.asked && ['waiting', 'done'].includes(t.asked.state)" class="small gold">Asked for by {{ t.asked.by }}. It turns up here once it has been downloaded.</p>
           <p v-else-if="t.asked?.state === 'refused'" class="small">Not asked for: {{ t.asked.why }}</p>
           <p v-if="t.coming && t.onDisk && t.coming.seasons.length" class="small gold">Season {{ and(t.coming.seasons.map(String)) }}: {{ away(t) }}</p>

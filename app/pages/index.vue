@@ -8,7 +8,12 @@ watch(hating, (on) => { localStorage.setItem('hating', on ? '1' : ''); red(on) }
 function red(on: boolean) { document.documentElement.classList.toggle('hate', on); document.querySelector('meta[name=theme-color]')?.setAttribute('content', on ? '#250d14' : '#15121b') }
 onUnmounted(() => red(false))
 const hateKind = ref<'film' | 'series' | ''>('')   // chosen by hand; else where there is something
-const hates = computed(() => { const l = v.value?.hate ?? []; const late = v.value?.hateLater ?? []; const kind = hateKind.value || (l[0] ? l.find(c => c.kind === 'film') ?? l[0] : late.find(c => c.kind === 'film') ?? late[0])?.kind || 'film'; return { kind, next: v.value?.hateNext[kind], list: l.filter(c => c.kind === kind), later: late.filter(c => c.kind === kind) } })
+const KINDS = [{ id: 'film' as const, name: 'Films' }, { id: 'series' as const, name: 'Series' }]
+const hates = computed(() => {
+  const l = v.value?.hate ?? []; const late = v.value?.hateLater ?? []; const kinds = v.value?.kinds ?? []; const some = l.length ? l : late
+  const kind = kinds.find(k => k === hateKind.value) ?? (some.find(c => c.kind === 'film') ?? some[0])?.kind ?? kinds[0] ?? 'film'
+  return { kind, next: v.value?.hateNext[kind], list: l.filter(c => c.kind === kind), later: late.filter(c => c.kind === kind) }
+})
 const route = useRoute()   // a notification opens its own group: /?list=office
 const show = useState('show', () => '')   // the section on screen; every start of the app begins with the first
 watch(() => route.query, (q) => { if (me.value!.lists.some(x => x.id === q.list)) { chosen.value = String(q.list); show.value = String(q.show ?? ''); hating.value = false; navigateTo('/', { replace: true }) } }, { immediate: true })
@@ -65,7 +70,7 @@ let timer: ReturnType<typeof setInterval>
 onMounted(() => { timer = setInterval(() => { if (!document.hidden) load().catch(() => {}) }, 4000) })
 onUnmounted(() => clearInterval(timer))
 // Started from Browse, so it isn't what the group is on: a panel of its own, for Pause and for who isn't there.
-const beside = computed(() => { const d = v.value?.tv.done; const x = v.value?.tv.on ?? (d && d.people.length > 1 ? d : null); return x && x.title !== v.value!.tonight?.id && !v.value!.queues.some(q => q.queue[0]?.id === x.title) ? x : null })
+const beside = computed(() => { const d = v.value?.tv.done; const x = v.value?.tv.on ?? (d && d.people.length > 1 ? d : null); return x && x.title !== v.value!.tonight?.id && !v.value!.queues.some(q => q.queue.some(c => c?.id === x.title)) ? x : null })
 const waiting = ref<string[]>([]); watch(v, (x) => { if (x) waiting.value = x.waiting })   // stays while another group loads
 const group = computed(() => (v.value?.members.length ?? 0) > 1)
 
@@ -98,11 +103,12 @@ const leftOut = computed(() => {
   return { mine: l.filter(o => o.mine), others: l.filter(o => !o.mine) }
 })
 const FEW = 4; const allMine = ref(false); watch([chosen, at], () => { allMine.value = false })
+const more = (o: Out) => ('whole' in o && o.whole) || 'more'
 const reason = (o: Out) => ({
   'elsewhere': `can't come up now: ${o.who} is watching it`, 'airing': 'is still airing, it waits for the last episode', 'not here': 'You said "Not for this group"',
   'not found': 'was asked for, but not found yet. It comes back by itself when it is here',
   'not now': `You said "Not now" here, until ${until(o.until ?? 0)}`, 'not now anywhere': `You said "Not now" for everywhere, until ${until(o.until ?? 0)}`,
-  'stopped': o.mine ? `More to come on ${until(o.until ?? 0)}` : `has more to come on ${until(o.until ?? 0)}. Nobody here has said "Watch now" yet`,
+  'stopped': o.mine ? `${capital(more(o))} starts on ${until(o.until ?? 0)}` : `has more to come${more(o) === 'more' ? '' : `: ${more(o)},`} on ${until(o.until ?? 0)}. Nobody here has said "Watch now" yet`,
   'done': 'You have seen it. Done with it',
 }[o.why])
 </script>
@@ -126,7 +132,7 @@ const reason = (o: Out) => ({
       </section>
       <section v-if="hating" class="stack" aria-label="Hate watch">
         <HateSearch @marked="marked">
-        <KindSwitch :kind="hates.kind" part="" :parts="[]" @update:kind="hateKind = $event" />
+        <KindSwitch :kind="hates.kind" part="" :kinds="KINDS.filter(k => v!.kinds.includes(k.id))" :parts="[]" @update:kind="hateKind = $event" />
         <p v-if="hates.list.length" class="muted small">{{ group ? `So bad it's good, says somebody here. ${v.decides ? 'You choose' : `${v.owner} chooses`} when it's time for one.` : 'So bad it\'s good, you said.' }}</p>
         <p v-else-if="!hates.later.length" class="muted">No {{ hates.kind === 'film' ? 'films' : 'series' }} to hate watch here yet. Search for one above{{ hates.next ? ', or start with the one below' : '' }}. In Swipe and in a title's own window you can mark one too.</p>
         <ul class="stack"><HateRow v-for="c in hates.list" :key="c.id" :c="c" :decides="v.decides" :group="group" :busy="busy" @act="act" /></ul>

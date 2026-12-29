@@ -68,7 +68,7 @@ test('not out yet: passed over, and the next one moves up', async (t) => {
   assert.deepEqual(await w.states(), { 'Cinema only': 'later', 'Discs in May': 'later', Streaming: 'ask', New: 'new' }); await w.night(); assert.deepEqual(w.asked(), ['seerr-admin 13'])
 })
 test('under 2 TB free, or nobody says how much: nothing', async (t) => {
-  const w = await world(t, [film('A', 11)]); w.star('casey', 11); await w.read()
+  const w = await world(t, [film('A', 11)]); w.star('casey', 11); await w.read(); setHouse(w.db, { stopUnder: 2 })
   for (const room of [1.9e12, null]) { w.f.setRoom(room); await w.night(); assert.deepEqual(w.asked(), []) }
   assert.match(w.log[0]!, /1\.9 TB free/); w.f.setRoom(2.1e12); await w.night(); assert.equal(w.asked().length, 1)
 })

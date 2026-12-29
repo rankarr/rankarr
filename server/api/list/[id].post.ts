@@ -10,7 +10,7 @@ export default route(async ({ db, who, event, body }) => {
     case 'vote-film': L.voteFilm(db, list, who, title(), body.yes === null ? null : body.yes === true); break
     case 'vote-hate': L.voteHate(db, list, who, title(), body.yes === true); break
     case 'choose-hate': L.chooseHate(db, list, who, title()); break
-    case 'propose': L.propose(db, list, who, oneOf(body.style, ...stylesOf(db)), ints(body.titles), body.done === true); break
+    case 'propose': L.propose(db, list, who, oneOf(body.style, ...stylesOf(db)), ints(body.titles), body.done === true, body.star == null ? null : int(body.star)); break
     case 'final': L.startFinal(db, list, who, oneOf(body.style, ...stylesOf(db))); break
     case 'vote': L.vote(db, list, who, oneOf(body.style, ...stylesOf(db)), { order: ints(body.order), no: ints(body.no) }); break
     case 'undo': L.takeBack(db, list, who, int(body.id)); break

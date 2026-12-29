@@ -35,7 +35,7 @@ async function world(t: any) {
   const mine = (who: string) => { const x = L.library(db, who).find(x => x.id === s)!; return { star: x.star, seen: x.seen, partway: x.partway, upto: x.upto } }
   const votedIn = () => { run(db, "INSERT INTO queue VALUES ('us', 'anime', 0, ?, ?)", s, Date.now()); run(db, "INSERT INTO history (list, title, what, detail, at) VALUES ('us', ?, 'voted in', '{}', ?)", s, Date.now()) }
   const next = () => T.tvView(db, 'us', 'casey').next[s] ?? null
-  return { f, db, sr, s, show, log, read, work, seasons, say, has, mark, mine, votedIn, next, look: () => lounge.look(), to: () => L.view(db, 'us', 'casey').queues.find(q => q.style === 'anime')!.seenTo,
+  return { f, db, sr, s, show, log, read, work, seasons, say, has, mark, mine, votedIn, next, look: () => lounge.look(), to: () => L.view(db, 'us', 'casey').queues.find(q => q.style === 'anime')!.seenTo[0],
     decided: () => askDecided(db, sr, w, m => log.push(m)), asked: () => f.requests.splice(0).map(r => `S${r.seasons}`) }
 }
 const ONE = '1'.repeat(12); const NONE = '0'.repeat(12)

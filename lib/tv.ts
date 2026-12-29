@@ -1,7 +1,7 @@
 // The TV: who may play what there, whose evening it is, and who gets it marked as watched (docs/how-it-works.md "Play on TV").
 // Only the database; the worker does what is decided here (worker/tv.ts).
 import { all, can, one, run, tx, type DB } from './db.ts'
-import { decides, membersOf, person, Refused } from './lists.ts'
+import { decides, membersOf, onTv, person, Refused } from './lists.ts'
 import { THREE, type Reads } from './settings.ts'
 
 const DAY = 86_400_000
@@ -16,7 +16,7 @@ const listName = (db: DB, list: string) => (one(db, 'SELECT name FROM lists WHER
 // A list is on a series while it is anywhere in its queue, or chosen for tonight (a hate watch), or somebody started it from Browse.
 const decided = (db: DB, list: string, title: number) => !!one(db, 'SELECT 1 FROM queue WHERE list = :l AND title = :t UNION SELECT 1 FROM tonight WHERE list = :l AND title = :t', { l: list, t: title })
 const direct = (db: DB, list: string, title: number) => one<{ person: string, at: number }>(db, 'SELECT person, at FROM direct WHERE title = ? AND list = ?', title, list)
-export const isOn = (db: DB, list: string, title: number) => decided(db, list, title) || !!direct(db, list, title)
+export const isOn = (db: DB, list: string, title: number) => onTv(db, list) && (decided(db, list, title) || !!direct(db, list, title))
 // The decision it began with. From Browse: goes on where whoever pressed it is. Voted in: from the first episode. Set by hand: `from` was partway already, so it goes on where they are.
 export function runOf(db: DB, list: string, title: number): { run: string, from: string | null } {
   const d = decided(db, list, title) ? undefined : direct(db, list, title); if (d) return { run: `direct ${d.at}`, from: d.person }
@@ -30,24 +30,25 @@ export const tvRun = (db: DB, title: number) => one<Run>(db, 'SELECT * FROM tv_r
 // what was only started from Browse gives way to everybody.
 export function mayHave(db: DB, list: string, title: number) {
   const r = tvRun(db, title)
-  return !r || r.list === list || r.saved !== null || !decided(db, r.list, title) || (alone(db, r.list) && !alone(db, list) && playing(db)?.title !== title)
+  return !r || r.list === list || r.saved !== null || !onTv(db, r.list) || !decided(db, r.list, title) || (alone(db, r.list) && !alone(db, list) && playing(db)?.title !== title)
 }
 // What the groups are on now and the TV isn't ready for yet. Somebody's own list gets there when they press Play.
 export const toPrepare = (db: DB) => all<{ list: string, title: number }>(db, `SELECT q.list, q.title FROM queue q JOIN titles t ON t.id = q.title WHERE q.slot = 0 AND t.on_disk = 1
   UNION SELECT o.list, o.title FROM tonight o JOIN titles t ON t.id = o.title WHERE t.kind = 'series' AND t.on_disk = 1`)
-  .filter(a => !alone(db, a.list) && !isReady(db, a.list, a.title) && mayHave(db, a.list, a.title))
+  .filter(a => !alone(db, a.list) && onTv(db, a.list) && !isReady(db, a.list, a.title) && mayHave(db, a.list, a.title))
 export function isReady(db: DB, list: string, title: number) { const r = tvRun(db, title); return !!r && r.list === list && r.saved === null && r.run === runOf(db, list, title).run }
 
 // ---------------------------------------------------------------- Play on TV
-// Anybody on the list may press it, for the series it is on or for tonight's choice. Checked by the web app and once more by the worker.
+// Anybody on the list may press it, for the series it is on or for tonight's choice; and whoever decides for it, for what comes after that in the queue. Checked by the web app and once more by the worker.
 // From Browse: anything that is downloaded, only for themselves, by whoever has that on the admin page.
 export function mayPlay(db: DB, list: string, who: string, title: number, browse = false) {
   if (!can(db, 'tv')) throw new Refused('Playing on the TV is switched off.', 409)
   if (browse && (list !== who || membersOf(db, who).join() !== who)) throw new Refused('From Browse you play for yourself, and that needs "Watches alone too" on the admin page.', 403)
   if (!membersOf(db, list).includes(who)) throw new Refused('You are not in this group.', 403)
+  if (!onTv(db, list)) throw new Refused('This group doesn\'t watch on the TV. Its owner can change that in Settings.', 409)
   const t = one(db, 'SELECT id, kind, name, on_disk, jellyfin FROM titles WHERE id = ?', title)
   if (browse && !person(db, who)?.direct) throw new Refused('Playing from Browse is not switched on for you.', 403)
-  if (!t || (!browse && !one(db, 'SELECT 1 FROM queue WHERE list = :l AND title = :t AND slot = 0 UNION SELECT 1 FROM tonight WHERE list = :l AND title = :t', { l: list, t: title }))) throw new Refused('That is not on now. Look again.', 409)
+  if (!t || (!browse && !one(db, 'SELECT 1 FROM queue WHERE list = :l AND title = :t AND (slot = 0 OR :any) UNION SELECT 1 FROM tonight WHERE list = :l AND title = :t', { l: list, t: title, any: Number(decides(db, list, who)) }))) throw new Refused('That is not on now. Look again.', 409)
   if (!t.on_disk || !t.jellyfin) throw new Refused(`${t.name} is not downloaded yet.`, 409)
   if (t.kind === 'series' && !mayHave(db, list, title)) {
     const l = tvRun(db, title)!.list; throw new Refused(`${membersOf(db, l).includes(who) ? listName(db, l) : 'Another group'} is watching ${t.name} on the TV. They finish it or drop it first.`, 409)
@@ -187,9 +188,9 @@ export function tvView(db: DB, list: string, who: string) {
   const on = playing(db); const mine = on?.list === list
   const last = one<Play>(db, 'SELECT * FROM plays WHERE list = ? AND at > ? ORDER BY id DESC LIMIT 1', list, now - DAY)
   const done = one<Play>(db, "SELECT * FROM plays WHERE list = ? AND state = 'done' AND ended > ? ORDER BY id DESC LIMIT 1", list, now - DAY / 2)
-  const off = !can(db, 'tv'); if (off) return { off, on: null, busy: false, failed: null, done: null, next: {} as Record<number, string>, checks: [] }   // no TV here: nothing about it on the page
+  const off = !onTv(db, list); if (!can(db, 'tv')) return { off, on: null, busy: false, failed: null, done: null, next: {} as Record<number, string>, checks: [] }   // no TV here: nothing about it on the page
   return {
-    off, on: on && mine ? show(on) : null, busy: !!on && !mine,   // what other people watch is theirs
+    off, on: on && mine ? show(on) : null, busy: !off && !!on && !mine,   // what other people watch is theirs
     failed: last?.state === 'failed' && now - (last.ended ?? 0) < 120_000 ? last.title : null,
     done: done ? show(done) : null,
     next: Object.fromEntries(all(db, 'SELECT title, next FROM tv_runs WHERE list = ? AND saved IS NULL AND next IS NOT NULL', list).map(r => [r.title, r.next as string])) as Record<number, string>,

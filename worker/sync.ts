@@ -7,12 +7,14 @@ import { caughtUp, finishedAiring, isSequel, newSeason } from '../lib/lists.ts'
 import { counted, type Ep } from '../lib/upto.ts'
 import { plainId } from '../lib/signin.ts'
 import { inJellyfin, inSeerr, listUsers, mayRequest, putOut } from './accounts.ts'
-import { airingOf, isNewSeason, list, num, text, tmdbPoster, traitsOf, withSaid, type Jellyfin, type Json, type Said, type Seerr } from './apps.ts'
+import { airingOf, airsOf, isNewSeason, list, num, text, tmdbPoster, traitsOf, withSaid, type Airs, type Jellyfin, type Json, type Said, type Seerr } from './apps.ts'
 
 // Where Sonarr and Radarr keep what is theirs. Anything else never goes through "Done with it".
 const folders = (process.env.MEDIA_DIRS ?? '').split(',').map(s => s.trim().replace(/\/+$/, '')).filter(Boolean)
 export const isOurs = (path: unknown, dirs = folders) => typeof path === 'string' && !path.split('/').includes('..') && (!dirs.length || dirs.some(d => path.startsWith(`${d}/`) && path.length > d.length + 1))
 
+export const saveAirs = (db: DB, id: number, a: Airs, at: number) => run(db, 'UPDATE titles SET airing = ?, air_next = ?, air_at = ?, season = COALESCE(?, season), aired = COALESCE(?, aired), air_season = ?, air_episode = ?, newest = ? WHERE id = ?',
+  Number(a.airing), a.next, at, a.season, a.last, a.next ? a.on?.season ?? null : null, a.next ? a.on?.episode ?? null : null, a.newest ?? null, id)
 // What AniList says about the newest season of an anime that has begun, from the season lists (find.ts); null when it isn't in one that was read these days.
 export const saidOf = (db: DB, id: number, now = Date.now()) => one<Said>(db, `SELECT x.state, x.ends FROM season_titles x JOIN season_reads r ON r.year = x.year AND r.season = x.season
   WHERE x.title = ? AND x.state <> 'NOT_YET_RELEASED' AND r.at > ? ORDER BY x.year DESC, INSTR('winter spring summer autumn', x.season) DESC LIMIT 1`, id, now - 3 * 86_400_000) ?? null
@@ -168,14 +170,13 @@ export async function sync(db: DB, dir: string, jf: Jellyfin, sr: Seerr) {
   }
   sortAll(db)   // what stayed behind when the categories changed, because it was in a group's queue
 
-  // --- series: a new season? Anime: still airing? Once a day. The first answer is only written down; a season more, and from
+  // --- series: a new season? Still airing? Once a day. The first answer is only written down; a season more, and from
   // airing to finished, is news.
   for (const t of all(db, `SELECT id, tmdb, style, airing, season, aired FROM titles t WHERE kind = 'series' AND style IS NOT NULL AND tmdb IS NOT NULL AND COALESCE(air_at, 0) < ? AND ${LIVE}`, began - 23 * 3_600_000)) {
     try {
-      const seerr = airingOf(await sr.details('series', t.tmdb)); const a = t.style === ANIME ? withSaid(seerr, saidOf(db, t.id)) : seerr
+      const d = await sr.details('series', t.tmdb); const a = t.style === ANIME ? withSaid(airingOf(d), saidOf(db, t.id)) : airsOf(d)
       tx(db, () => {
-        const anime = t.style === ANIME
-        run(db, 'UPDATE titles SET airing = ?, air_next = ?, air_at = ?, season = COALESCE(?, season), aired = COALESCE(?, aired) WHERE id = ?', anime ? Number(a.airing) : null, a.next, began, a.season, a.last, t.id)
+        saveAirs(db, t.id, a, began)
         if (isNewSeason(t.style, { season: t.season, aired: t.aired }, a)) newSeason(db, t.id)
         if (t.airing === 1 && !a.airing) finishedAiring(db, t.id)
       })

@@ -1,7 +1,8 @@
 // "Done with it" (docs/how-it-works.md): what could go from the disk because all main users are done with it, why the rest stays, and what the host
 // has picked to go. Only lists: nothing in Rankarr can remove a file, or asks Sonarr or Radarr to.
-import { all, one, run, tx, mains, SEEN, type DB } from './db.ts'
+import { all, one, run, tx, mains, ANIME, SEEN, type DB } from './db.ts'
 import { appName, house } from './house.ts'
+import { likesOf } from './sharing.ts'
 
 const DAY = 86_400_000
 export const GOING_DAYS = 3          // from the host's pick to the removal: time for an undo, or for somebody to keep it
@@ -16,8 +17,10 @@ const and = (n: string[]) => n.length < 2 ? n.join('') : `${n.slice(0, -1).join(
 const has = (n: string[]) => n.length > 1 ? "haven't" : "hasn't"
 
 // Every title on disk that at least one main user is done with.
-export function goingOf(db: DB, now = Date.now()): Map<number, Going> {
-  const people = all<{ id: string, name: string }>(db, 'SELECT id, name FROM people ORDER BY sort')
+// who: for this person's eyes. What somebody doesn't show them is "somebody else"; the main users are known to all.
+export function goingOf(db: DB, now = Date.now(), who?: string): Map<number, Going> {
+  const likes = who ? likesOf(db, who) : null; const theirs = new Set(who ? all(db, 'SELECT l.name FROM lists l JOIN members m ON m.list = l.id WHERE m.person = ?', who).map(l => l.name as string) : [])
+  const people = all<{ id: string, name: string, main: number }>(db, 'SELECT id, name, main FROM people ORDER BY sort').map(p => ({ ...p, name: !likes || p.main || likes.has(p.id) ? p.name : 'somebody else' }))
   const by = (sql: string, ...args: any[]) => { const m = new Map<number, Set<string>>(); for (const r of all(db, sql, ...args)) m.set(r.title, (m.get(r.title) ?? new Set()).add(r.person)); return m }
   const seen = by(`SELECT title, person FROM seen s WHERE ${SEEN}`)
   const done = by("SELECT title, person FROM deck WHERE choice = 'done'"); const go = by("SELECT title, person FROM lets WHERE answer = 'go'")
@@ -33,11 +36,11 @@ export function goingOf(db: DB, now = Date.now()): Map<number, Going> {
   const on = new Set(all(db, "SELECT title FROM plays WHERE state IN ('starting', 'on')").map(r => r.title as number))
   const coming = new Set(all(db, 'SELECT title FROM coming WHERE got IS NULL').map(r => r.title as number)); const picks = new Map(all(db, 'SELECT title, person, at FROM removals').map(r => [r.title as number, { by: people.find(p => p.id === r.person)?.name ?? r.person as string, due: r.at + GOING_DAYS * DAY }]))
   const out = new Map<number, Going>(); const main = mains(db)
-  for (const t of all<{ id: number, ours: number | null, airing: number | null }>(db, 'SELECT id, ours, airing FROM titles WHERE on_disk = 1')) {
+  for (const t of all<{ id: number, ours: number | null, airing: number | null, style: string | null }>(db, 'SELECT id, ours, airing, style FROM titles WHERE on_disk = 1')) {
     const is = (m: Map<number, Set<string>>, p: string) => m.get(t.id)?.has(p) ?? false
     const said = (p: string) => !is(keep, p) && (is(seen, p) ? is(done, p) : is(go, p))
     if (!main.some(said)) continue
-    const names = (f: (p: string) => boolean) => people.filter(p => f(p.id)).map(p => p.name)
+    const names = (f: (p: string) => boolean) => [...new Set(people.filter(p => f(p.id)).map(p => p.name))]
     const line = (n: string[], s: (n: string[]) => string) => n.length ? [s(n)] : []
     const holds = [
       ...line(names(p => is(keep, p)), n => `${and(n)} asked to keep it`),
@@ -47,8 +50,8 @@ export function goingOf(db: DB, now = Date.now()): Map<number, Going> {
       ...line(names(p => is(rest, p)), n => `${and(n)} said "Not now", so it may come back`),
       ...line(names(p => is(asked, p)), n => `${and(n)} ${has(n)} said yet whether to carry on with the new season`),
       ...line(names(p => is(begun, p) && !is(seen, p) && !is(stars, p) && !is(go, p)), n => `${and(n)} ${n.length > 1 ? 'are' : 'is'} partway through it`),
-      ...line([...new Set(lists.get(t.id))], n => `In the plans of ${and(n)}`),
-      ...on.has(t.id) ? ['It is on the TV now'] : [], ...coming.has(t.id) ? ['More of it is on its way'] : [], ...t.airing === 1 ? ['It is still airing'] : [],
+      ...line([...new Set(lists.get(t.id)?.map(l => who && !theirs.has(l) ? 'another group' : l))], n => `In the plans of ${and(n)}`),
+      ...on.has(t.id) ? ['It is on the TV now'] : [], ...coming.has(t.id) ? ['More of it is on its way'] : [], ...t.airing === 1 && t.style === ANIME ? ['It is still airing'] : [],
       ...t.ours === 1 ? [] : [t.ours === 0 ? "Sonarr and Radarr don't look after it" : `${appName(db)} has yet to look where it is`],
     ]
     const open = main.filter(p => !said(p) && !is(keep, p)); const name = (p: string) => people.find(x => x.id === p)?.name ?? p
@@ -71,7 +74,7 @@ export function space(db: DB, now = Date.now()): { free: number, low: boolean } 
   return s && now - s.at < DAY ? { free: s.free, low: s.free < house(db).lowUnder * 1e12 } : null
 }
 // What can go, whoever was done with it longest ago first.
-export const canGo = (db: DB, now = Date.now()) => [...goingOf(db, now)].flatMap(([id, g]) => g.since === null ? [] : [{ id, since: g.since, picked: g.picked, why: g.why, bytes: (one(db, 'SELECT bytes FROM titles WHERE id = ?', id)?.bytes ?? null) as number | null }])
+export const canGo = (db: DB, now = Date.now(), who?: string) => [...goingOf(db, now, who)].flatMap(([id, g]) => g.since === null ? [] : [{ id, since: g.since, picked: g.picked, why: g.why, bytes: (one(db, 'SELECT bytes FROM titles WHERE id = ?', id)?.bytes ?? null) as number | null }])
   .sort((a, b) => a.since - b.since || a.id - b.id)
 // Picked, or not after all. False: it can't go any more.
 export function pickToGo(db: DB, who: string, id: number, on: boolean, now = Date.now()): boolean {

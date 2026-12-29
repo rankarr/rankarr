@@ -10,8 +10,8 @@ What it does and why, for who wants to know, or wants to change it. The code poi
 - One of them is the **host**: the person whose house it is, with the disks and the TV. That is the first one to be enabled, until another is chosen on the admin page.
 - A **group** is the people who watch together. It has an owner, who decides for the group: what is on, what is locked in, what is skipped. That can be undone for 30 days.
 - Somebody can also have a list of their own, for watching alone: no vote, just their best five and "Watch this".
-- Everybody sees everybody's favourites and votes.
-- Films and series can be sorted into **categories**, each ranked and voted on by itself, with a queue of its own. See "Categories" below. A group chooses which it watches.
+- Who sees whose favourites is up to each person and each group. See "Who sees what" below.
+- Films and series can be sorted into **categories**, each ranked and voted on by itself, with a queue of its own. See "Categories" below. A group chooses which it watches, and can leave out all films or all series.
 
 **Categories**
 
@@ -19,7 +19,7 @@ What it does and why, for who wants to know, or wants to change it. The code poi
 - The rules go by what Seerr has from TMDB: original language, country, genre and keyword. Every row that is filled in has to fit, and of a row one is enough. A category without rules only holds what somebody puts there.
 - A title goes into the first category that fits, from the top of the list, so it is only ever in one. What fits nowhere is in the last, "Other", which can be called something else.
 - "Wrong category?" in a title's window puts it right for everybody, and no rule moves it after that.
-- **Anime** is built in, to be switched on or off, because more hangs on it: Seasons in Swipe, and waiting for the last episode. It is what has TMDB's keyword "anime", and animation in Japanese, Chinese or Korean.
+- **Anime** is built in, to be switched on or off, because more hangs on it: Seasons in Swipe, and a choice to wait for the last episode of anime alone. It is what has TMDB's keyword "anime", and animation in Japanese, Chinese or Korean.
 - Changing the rules moves titles, never favourites or rankings. What is in a group's queue stays where it is until it is out of it. A category can't be removed while a group has something of it in its queue.
 - Everything is kept by a category's id, so another name changes nothing else. Languages, countries and genres are TMDB's codes and numbers, so it doesn't matter which language Seerr is set to.
 
@@ -30,17 +30,17 @@ What it does and why, for who wants to know, or wants to change it. The code poi
 
 **Series**
 
-- A queue of three: what is on now, and two after it. When one ends, the rest move up. While a place is free there is a **round** for it:
-  1. **Your five.** Your favourites come up one at a time, best first. You put forward up to five.
-  2. **The final** begins when everybody has handed in, or when the group's owner says so. In it are everybody's number one and the strongest of the rest: four more titles than there are people. Everybody puts them in order. Every title then meets every other one, and what wins the most meetings wins. So what everybody has second can beat three different firsts.
+- A queue of three: what is on now, and two after it. When one ends, the rest move up. Tap the second or third to see how far you are with it; the group's owner can play it on the TV as well, and the order stays. While a place is free there is a **round** for it:
+  1. **Your five.** Your favourites come up one at a time, best first. You put forward up to five. The one with the star is sure of a place in the final: your highest ranked, unless you give the star to another one, for that vote only.
+  2. **The final** begins when everybody has handed in, or when the group's owner says so. In it are everybody's starred one and the strongest of the rest: four more titles than there are people. Everybody puts them in order. Every title then meets every other one, and what wins the most meetings wins. So what everybody has second can beat three different firsts.
 - One final fills one place. The owner locks a title in, or skips to the next.
-- Two groups are never on the same series at the same time: the TV keeps one place in it.
+- Two groups that watch on the TV are never on the same series at the same time: the TV has one Jellyfin account, with one place in it. A group whose people each have a screen of their own can be on any series, and so can everybody where there is no TV in Rankarr.
 - What everybody in the group has seen leaves the vote. What only you have seen counts as your recommendation, unless you rated it 4 or less.
 
 **Not in a vote yet**
 
-- **An anime that is still airing** waits for its last episode. It can be a favourite and be ranked. AniList says when it is over, or else Seerr.
-- **An anime that stopped halfway**, with a date for more, asks "Watch now", "Wait for the rest" or "Not for me".
+- **What is still airing** can be a favourite and be ranked. Whether it waits for its last episode before it comes up in a vote is chosen for each group, by its owner, and for your own list, by you: all series, only anime (how it starts), or none. AniList says when an anime is over, or else Seerr; for every other series Seerr does. In a group that doesn't wait, a series that is voted in while it airs is asked for with the episodes that are out, and the rest follow as they come.
+- **What stopped halfway**, with a date for more, asks whoever waits for last episodes: "Watch now", "Wait for the rest" or "Not for me". It says what comes: a new season and its number, or the next part of the one that is on and the episode it begins with.
 - **A new season** of something you had seen all of asks "Carry on", "Not now" or "Done with it".
 - Vote says what is left out and why, under each category.
 
@@ -50,7 +50,7 @@ What it does and why, for who wants to know, or wants to change it. The code poi
 | --- | --- |
 | Skip | Nothing. It goes to the back of the deck |
 | Not now, on Vote | You don't put it forward in that group for 1 month, then 3, 6 and 12 |
-| Not now, in Pick or Swipe | The same, in every group |
+| Not now, on something you have seen ("Fancy a rewatch?" in Pick, and Watched in Swipe) | No rewatch for as long, in any group. Browse, "Not now" lists what is put away, to bring it back sooner |
 | Not for this group | You don't put it forward there again. Your other groups notice nothing |
 | Done with it | For something you have seen: it doesn't come up for you again |
 
@@ -82,6 +82,14 @@ How many picks that takes, simulated with somebody whose taste is steady:
 
 **A group's order** is the average of everybody's scores: from 1 for their top title down to 0, and 0.5 for a favourite they haven't placed yet. What nobody has seen goes before what somebody has.
 
+## Who sees what
+
+- **In a group**, everybody always sees each other's votes, what each of them put forward, and who has seen something. That is what the group decides on.
+- **Favourites**, with hate watches and ratings: each person chooses under Settings whether everybody in Rankarr sees theirs (how it starts), or only the groups that share them.
+- **Each group** shares favourites or doesn't, which its owner chooses. Where it does, the people in it see each other's, whatever each of them chose for everybody else. Settings says in which groups yours are shared.
+- **Friends who are in no group together** can stay strangers. What somebody keeps to their groups doesn't get into anybody else's deck, and a title that is only in Rankarr because of them isn't in Browse either. It can still turn up by itself, because it is in the library or somebody searches for it; nothing says then that somebody likes it.
+- Where a page has to say why something stays, and the name isn't yours to know, it says "somebody else". The main users are known to everybody.
+
 ## Notifications
 
 Web push, encrypted for each browser. On an iPhone they only work in the app on the home screen.
@@ -106,7 +114,7 @@ A group doesn't need a TV here. Its people vote, and then watch in a Jellyfin wa
 
 ## Play on TV
 
-For people on the couch, at the host's TV. Off until `tv` is in `WRITE`.
+For people on the couch, at the host's TV. Off until `tv` is in `WRITE`. After that it can be switched off for a group (Settings, or the admin page): then its people have no Play on TV there, and it keeps no other group from a series.
 
 The TV is signed in to Jellyfin as a user of its own, `TV_USER`. Rankarr knows which list pressed Play, and marks for its people.
 
@@ -123,7 +131,7 @@ Rankarr asks Seerr, and Seerr decides.
 - **Ahead of time** (`ahead` in `WRITE`), at 03:45, at most four titles a night (admin page, Settings): for each person who watches alone too and may request in Seerr, their five best films and the first season of their five best series. Only places that their own picks have settled count.
 - A series that a group has voted in is asked for whole, and a film chosen for tonight too, at once. That needs a group whose owner may request in Seerr; for somebody who watches alone, they have to be allowed to themselves.
 - Requests ahead of time are made as the user Seerr's key belongs to. What was declined in Seerr isn't asked for again. Whatever happens, no more than 60 requests a day (`REQUESTS_PER_DAY`).
-- Nothing is asked for ahead of time with less room than was set on the admin page (2 TB, unless changed).
+- Nothing is asked for ahead of time with less room than was set on the admin page (0.2 TB, unless changed).
 
 ## Done with it
 

@@ -3,7 +3,7 @@
 import type { Rules } from '~/components/CategoryRules.vue'
 interface Person { id: string, account: string, name: string, email: string | null, may: boolean, solo: boolean, direct: boolean, main: boolean, jellyfin: boolean, off: boolean, phones: number, trouble: string | null }
 interface Other { jellyfin: string, name: string, off: boolean }   // in Jellyfin, not enabled here
-interface Group { id: string, name: string, icon: string, owner: string, members: string[], series: PartName[], film: PartName[] }
+interface Group { id: string, name: string, icon: string, owner: string, members: string[], series: PartName[], film: PartName[], open: boolean, wait: Wait, tv: boolean }
 interface Category { id: string, name: string, rules: Rules, film: number, series: number }
 interface Hours { from: number, to: number }
 interface House { name: string, notify: Hours, weekly: Hours, aheadAt: string, aNight: number, stopUnder: number, lowUnder: number, tvApp: string, fullScreen: boolean }
@@ -15,7 +15,7 @@ const was = ref<Record<string, string>>({})   // as saved, to see what has been 
 const note = ref(''); const bad = ref(false); const busy = ref(false)
 const login = reactive({ name: '', password: '' })
 const fresher = ref<Record<string, { name: string, email: string, solo: boolean, direct: boolean, main: boolean }>>({})   // ticked, not saved yet, by Jellyfin's id
-const fresh = (): Group => ({ id: '', name: '', icon: '', owner: '', members: [], series: d.value.categories.map(c => c.id), film: d.value.categories.map(c => c.id) })
+const fresh = (): Group => ({ id: '', name: '', icon: '', owner: '', members: [], series: d.value.categories.map(c => c.id), film: d.value.categories.map(c => c.id), open: true, wait: 'anime', tv: true })
 const group = ref(fresh())
 
 // Tabs. The one that is open is in the address, so a reload stays there; what is typed in the others stays too.
@@ -49,7 +49,7 @@ const asForm = (a: All): Form => ({ ...JSON.parse(JSON.stringify(a.house)) as Ho
 const form = ref<Form | null>(null); const saidSo = ref(''); const edited = computed(() => !!form.value && JSON.stringify(form.value) !== saidSo.value)
 const saveSettings = () => run(async () => { const f = form.value!; show(await call<All>('save', { do: 'settings', ...f, language: f.language || null }), 'settings') }, 'Settings saved')
 const clock = (h: number) => `${String(h).padStart(2, '0')}:00`; const HOURS = Array.from({ length: 24 }, (_, h) => h)
-const key = (g: Group) => JSON.stringify([g.name, g.icon, g.owner, [...g.members].sort(), [...g.series].sort(), [...g.film].sort()])
+const key = (g: Group) => JSON.stringify([g.name, g.icon, g.owner, [...g.members].sort(), [...g.series].sort(), [...g.film].sort(), g.open, g.wait, g.tv])
 const ruled = (c: { name: string, rules: Rules }) => JSON.stringify([c.name, c.rules])
 const changed = (kind: string, x: { id: string }) => was.value[`${kind} ${x.id}`] !== undefined && was.value[`${kind} ${x.id}`] !== (kind === 'p' ? JSON.stringify(x) : kind === 'g' ? key(x as Group) : ruled(x as Category))
 async function run(f: () => Promise<void>, done = '') {
@@ -169,9 +169,11 @@ const flip = <T,>(l: T[], x: T) => l.includes(x) ? l.splice(l.indexOf(x), 1) : l
     </section>
     <section v-show="tab === 'groups'" aria-label="Groups">
       <p class="muted small">The owner locks in what the group watches, and can change its members and what it watches in the app, under Settings.
-        The arrows set the order of the circles on Vote, for everybody.</p>
+        The arrows set the order of the circles on Vote, for everybody.
+        What waits for the last episode only comes up in the vote once the season that is airing has finished. Where a group shares favourites, its people see each other's, whatever each of them chose under Settings; where it doesn't, that is up to them.<template v-if="d.tv">
+        On the TV: they watch together on it. It keeps one place in a series, so two of those groups are never on the same one. Any other group can be.</template></p>
       <table>
-        <thead><tr><th>Order</th><th>Name</th><th>Circle</th><th>Owner</th><th>Who is in it</th><template v-if="d.categories.length > 1"><th>Series they vote on</th><th>Films they vote on</th></template><th /></tr></thead>
+        <thead><tr><th>Order</th><th>Name</th><th>Circle</th><th>Owner</th><th>Who is in it</th><template v-if="d.categories.length > 1"><th>Series they vote on</th><th>Films they vote on</th></template><th v-else>What they vote on</th><th>Waits for the last episode</th><th>Shares favourites</th><th v-if="d.tv">On the TV</th><th /></tr></thead>
         <tbody>
           <tr v-for="(g, i) in [...d.groups, group]" :key="g.id || 'new'" :data-group="g.id || 'new'" :class="{ new: !g.id, changed: g.id && changed('g', g) }">
             <td class="order"><template v-if="g.id"><button :disabled="busy || i === 0" :aria-label="`Move ${g.id} up`" @click="moveGroup(g, 'up')">↑</button><button :disabled="busy || i === d.groups.length - 1" :aria-label="`Move ${g.id} down`" @click="moveGroup(g, 'down')">↓</button></template></td>
@@ -180,8 +182,12 @@ const flip = <T,>(l: T[], x: T) => l.includes(x) ? l.splice(l.indexOf(x), 1) : l
             <td><select v-model="g.owner" :aria-label="g.id ? `Owner of ${g.id}` : 'New group owner'"><option value="" disabled>Owner</option><option v-for="p in d.people.filter(p => g.members.includes(p.id))" :key="p.id" :value="p.id">{{ p.name }}</option></select></td>
             <td><label v-for="p in d.people" :key="p.id" class="tick"><input type="checkbox" :checked="g.members.includes(p.id)" @change="flip(g.members, p.id)">{{ p.name }}</label></td>
             <template v-if="d.categories.length > 1"><td v-for="kind in (['series', 'film'] as const)" :key="kind"><label v-for="x in d.categories" :key="x.id" class="tick"><input type="checkbox" :checked="g[kind].includes(x.id)" @change="flip(g[kind], x.id)">{{ x.name }}</label></td></template>
+            <td v-else><label v-for="(label, kind) in ({ series: 'Series', film: 'Films' } as const)" :key="kind" class="tick"><input type="checkbox" :checked="g[kind].length > 0" @change="g[kind] = g[kind].length ? [] : d.categories.map(c => c.id)">{{ label }}</label></td>
+            <td><select :value="waitNow(g.wait, !!isAnime)" :disabled="!g.series.length" :aria-label="g.id ? `What waits in ${g.id}` : 'What waits in the new group'" @change="g.wait = ($event.target as HTMLSelectElement).value as Wait"><option v-for="w in waitChoice(!!isAnime)" :key="w.id" :value="w.id">{{ w.name }}</option></select></td>
+            <td class="mid"><input v-model="g.open" type="checkbox" :aria-label="g.id ? `${g.id} shares favourites` : 'The new group shares favourites'"></td>
+            <td v-if="d.tv" class="mid"><input v-model="g.tv" type="checkbox" :aria-label="g.id ? `${g.id} watches on the TV` : 'The new group watches on the TV'"></td>
             <td class="acts"><template v-if="g.id"><button :class="{ main: changed('g', g) }" :disabled="busy || !changed('g', g)" @click="saveGroup(g)">Save</button><button class="plain" :disabled="busy" @click="removeGroup(g)">Remove</button></template>
-              <button v-else :disabled="busy || !g.name || !g.owner || g.members.length < 2" @click="addGroup">Add</button></td>
+              <button v-else :disabled="busy || !g.name || !g.owner || g.members.length < 2 || !(g.series.length + g.film.length)" @click="addGroup">Add</button></td>
           </tr>
         </tbody>
       </table>
@@ -190,7 +196,7 @@ const flip = <T,>(l: T[], x: T) => l.includes(x) ? l.splice(l.indexOf(x), 1) : l
       <p class="muted small wide">Each category is ranked and voted on by itself, and has a queue of its own for series. With none of them, everything is together.
         A title goes into the first one whose rules fit, from the top: every row that is filled in, and of a row one is enough. If it is the wrong one, "wrong category?" in the title's window puts it right.</p>
       <div class="panel cat" data-category="anime"><label class="tick"><input type="checkbox" :checked="!!isAnime" :disabled="busy" @change="setAnime"><b>Anime</b></label><span v-if="isAnime" class="muted small">{{ some(isAnime) }}</span>
-        <p class="muted small">Built in, and always first. It brings Seasons in Swipe, and what is still airing waits for its last episode before it comes up in a vote.</p></div>
+        <p class="muted small">Built in, and always first. It brings Seasons in Swipe, and each group can wait for the last episode of anime alone, or of all series, before it votes on them.</p></div>
       <div v-for="(c, i) in own" :key="c.id" class="panel cat" :class="{ edited: changed('c', c) }" :data-category="c.id">
         <div class="head"><button :disabled="busy || i === 0" :aria-label="`Move ${c.name} up`" @click="moveCategory(c, 'up')">↑</button><button :disabled="busy || i === own.length - 1" :aria-label="`Move ${c.name} down`" @click="moveCategory(c, 'down')">↓</button>
           <input v-model="c.name" maxlength="30" :aria-label="`Name of category ${i + 1}`"><span class="muted small">{{ some(c) }}</span>
@@ -239,9 +245,9 @@ const flip = <T,>(l: T[], x: T) => l.includes(x) ? l.splice(l.indexOf(x), 1) : l
         <fieldset v-if="d.tv" class="panel"><legend>The TV</legend>
           <label>Language of the house <select v-model="form.language" aria-label="Language of the house"><option value="">Not set</option><option v-for="x in languageNames(d.languages)" :key="x.id" :value="x.id">{{ x.name }}</option></select></label>
           <p class="muted small">What is spoken in another one gets subtitles in this, unless you choose otherwise in Rankarr's own Settings. Not set: no subtitles.</p>
-          <label>The app on the TV <input v-model="form.tvApp" maxlength="60" aria-label="The app on the TV"></label>
+          <label>The app on the TV <input v-model="form.tvApp" maxlength="60" placeholder="Any" aria-label="The app on the TV"></label>
           <label class="tick"><input v-model="form.fullScreen" type="checkbox"> Switch it to full screen when something starts</label>
-          <p class="muted small">The app's name as on Jellyfin's dashboard. The switch goes both ways: untick it for an app that is full screen already.</p></fieldset>
+          <p class="muted small">The app's name as on Jellyfin's dashboard, for when the TV's user is signed in to more than one. Full screen goes both ways: leave it off for an app that is full screen already.</p></fieldset>
         <p class="line"><button :class="{ main: edited }" :disabled="busy || !edited">Save</button><b role="status" :class="bad ? 'names no' : 'names'">{{ tab === 'settings' ? note : '' }}</b></p>
       </form>
     </section>

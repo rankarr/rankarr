@@ -9,7 +9,7 @@ import { all, one, run, type Season } from '../lib/db.ts'
 import { open } from './house.ts'
 import * as L from '../lib/lists.ts'
 import * as P from '../lib/people.ts'
-import { anilist, airingOf, isNewSeason, jellyfin, seerr, traitsOf, withSaid } from '../worker/apps.ts'
+import { anilist, airingOf, airsOf, isNewSeason, jellyfin, placed, seerr, traitsOf, withSaid } from '../worker/apps.ts'
 import { answer, dueSeasons, readSeason, tidy } from '../worker/find.ts'
 import { starNews, sync } from '../worker/sync.ts'
 import { doTasks } from '../worker/tasks.ts'
@@ -113,6 +113,16 @@ test('still airing, a break between seasons, finished', () => {
   assert.equal(is('2026-12-20', null), true); assert.equal(is('2026-12-10', null), false); assert.equal(is('2026-12-22', null, 'Ended'), false)
   assert.equal(is(null, '2027-01-10', 'Planned', '2027-01-10'), true); assert.equal(is(null, null, 'Returning Series', '2015-01-01'), false); assert.equal(is(null, null, 'Planned', ''), true)
 })
+test('which episode comes next: counted by the seasons, where TMDB counts right through them', () => {
+  const at = (counts: number[], seasonNumber: number, episodeNumber: number | null) => { const p = placed({ seasons: [{ seasonNumber: 0, episodeCount: 9 }, ...counts.map((episodeCount, i) => ({ seasonNumber: i + 1, episodeCount }))] }, { seasonNumber, episodeNumber }); return p && [p.season, p.episode] }
+  assert.deepEqual([at([13, 2], 2, 1), at([12, 12, 25], 3, 13), at([24, 24, 24], 1, 61), at([25, 25, 1], 1, 51)], [[2, 1], [3, 13], [3, 13], [3, 1]])
+  assert.deepEqual([at([12], 1, 13), at([12], 1, null), placed({}, null), placed({}, { seasonNumber: 2, episodeNumber: 4 })], [[1, 13], null, null, { season: 2, episode: 4 }])   // the list isn't always up to date
+})
+test('a series that isn\'t anime: over once every episode of its season is out, also a whole season on one day', () => {
+  const now = Date.parse('2026-12-24T18:00:00Z'); const is = (episode: number, many: number | null, next: string | null = null) => airsOf({ firstAirDate: '2026-12-20', status: 'Returning Series', seasons: many ? [{ seasonNumber: 0, episodeCount: 3 }, { seasonNumber: 1, episodeCount: many }] : [],
+    lastEpisodeToAir: { airDate: '2026-12-20', seasonNumber: 1, episodeNumber: episode }, nextEpisodeToAir: next && { airDate: next, seasonNumber: 1 } }, now).airing
+  assert.deepEqual([is(8, 8), is(3, 8), is(8, null), is(8, 8, '2026-12-27')], [false, true, true, true])
+})
 test('AniList says whether a season is over; Seerr wins with a later episode, and an earlier part says nothing', () => {
   const now = Date.parse('2026-12-27T18:00:00Z'); const seerr = (last: string | null, next: string | null = null, airing = true) => ({ airing, last, next, season: 1 })
   const is = (a: ReturnType<typeof seerr>, state: string, ends: string | null = null) => withSaid(a, { state, ends }, now)
@@ -139,7 +149,7 @@ test('an anime that finishes airing is asked about once, and Seerr once a day', 
   const { f, db, id, read } = await world(t); const m: Made = { ...film('Weekly', 20), type: 'Series', genres: ['Animation'] }; const day = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10)
   m.airs = { last: day(-3), next: day(4), status: 'Returning Series' }; f.known.push(m); f.stars.set('casey', [m]); await read()
   const airing = () => one(db, 'SELECT airing, air_next FROM titles WHERE tmdb = 20')!; const pending = () => L.justFinished(db, 'casey').length
-  assert.deepEqual({ ...airing() }, { airing: 1, air_next: day(4) }); assert.equal(one(db, 'SELECT airing FROM titles WHERE id = ?', id(3))!.airing, null)   // only anime
+  assert.deepEqual({ ...airing() }, { airing: 1, air_next: day(4) }); assert.equal(one(db, 'SELECT airing FROM titles WHERE id = ?', id(3))!.airing, 0)   // and every other series, for who waits for those
   m.airs = { last: day(0), status: 'Ended' }; await read(); assert.equal(airing().airing, 1)   // not asked again today
   run(db, 'UPDATE titles SET air_at = 0'); await read(); assert.deepEqual([airing().airing, pending()], [0, 1])
   run(db, 'DELETE FROM finished; '); run(db, 'UPDATE titles SET air_at = 0'); await read(); assert.equal(pending(), 0)

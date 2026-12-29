@@ -17,7 +17,7 @@ function pickOther() { if (other.value) start(other.value); other.value = '' }
     <section v-if="now" class="panel now">
       <PosterImg :c="now" open />
       <div class="stack"><p class="tag gold">Watching now</p><h2>{{ now.name }}</h2><p class="muted small">{{ facts(now) }}</p>
-        <PlayTv :title="now.id" :tv="tv" :on-disk="now.onDisk" :away="away(now)" :seen-to="q.seenTo" :busy="busy" @act="b => emit('act', b)" />
+        <PlayTv :title="now.id" :tv="tv" :on-disk="now.onDisk" :away="away(now)" :seen-to="q.seenTo[0]" :busy="busy" @act="b => emit('act', b)" />
         <div class="row"><button :disabled="busy" @click="emit('act', { do: 'finished', style: q.style })">Finished it</button><button class="plain" :disabled="busy" @click="emit('act', { do: 'dropped', style: q.style })">Drop it</button></div></div>
     </section>
     <UndoLast :u="q.undo" :r="q.redo" :busy="busy" @act="b => emit('act', b)" />

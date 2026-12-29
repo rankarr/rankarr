@@ -23,9 +23,9 @@ export function filmOut(d: Json, now: number) {
 }
 // Every episode has been on, or it stopped halfway with a date for more: then somebody here has said "Watch now". Seerr's "last episode"
 // counts seasons in another way than its list of seasons, so each season's own dates are looked at (such as Jujutsu Kaisen).
-async function seasonOut(sr: Seerr, tmdb: number, d: Json, season: number, now: number) {
+async function seasonOut(sr: Seerr, tmdb: number, d: Json, season: number, now: number, early = false) {
   const episodes = await sr.season(tmdb, season); const out = episodes.filter(e => past(e.airDate, now)).length
-  return out > 0 && (out === episodes.length || !airingOf(d, now).airing)
+  return out > 0 && (early || out === episodes.length || !airingOf(d, now).airing)
 }
 
 export async function look(db: DB, sr: Seerr, w: Wish, now = Date.now()): Promise<Row | null> {
@@ -57,7 +57,7 @@ export async function look(db: DB, sr: Seerr, w: Wish, now = Date.now()): Promis
   if (!want.length) return row(t.on_disk ? 'here' : 'later')
   if (failed && list(failed.seasons).some(s => want.includes(num(s.seasonNumber)!) && ![4, 5].includes(status.get(num(s.seasonNumber)) ?? 0))) return again()
   const ask: number[] = []; let later = false; let refused = false
-  for (const n of want.filter(free)) if (no(n)) refused = true; else if (await seasonOut(sr, t.tmdb, d, n, now)) ask.push(n); else later = true
+  for (const n of want.filter(free)) if (no(n)) refused = true; else if (await seasonOut(sr, t.tmdb, d, n, now, w.early)) ask.push(n); else later = true
   if (ask.length) return num(d.externalIds?.tvdbId) ? row('ask', ask) : row('new')
   if (want.some(n => onTheWay.has(n) || [2, 3].includes(status.get(n) ?? 0))) return asked()
   const part = want.filter(n => status.get(n) === 4)

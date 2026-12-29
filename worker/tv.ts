@@ -145,8 +145,8 @@ export function tv(db: DB, jf: Jellyfin, write: Set<string>, log: (m: string) =>
     const u = await me(); if (!u) throw new Refused('Jellyfin has no user for the TV yet.')
     let s = await screen()
     if (s && s.SupportsRemoteControl !== true) { await jf.listens(String(s.Id)); s = await screen() }
-    if (!s) throw new Refused(`The TV is not on, or ${house(db).tvApp} is not open there.`)
-    if (s.SupportsRemoteControl !== true) throw new Refused(`The TV is not listening. Wake it up, or close ${house(db).tvApp} there and open it again.`)
+    if (!s) throw new Refused(`The TV is not on, or ${house(db).tvApp || 'Jellyfin'} is not open there.`)
+    if (s.SupportsRemoteControl !== true) throw new Refused(`The TV is not listening. Wake it up, or close ${house(db).tvApp || 'Jellyfin'} there and open it again.`)
     const cur = playing(db)
     if (cur?.state === 'starting' && Date.now() - cur.at < START) throw new Refused('It is starting already.')
     // Their own makes room by itself; what others watch, or was started by hand, doesn't.

@@ -111,7 +111,7 @@ Rankarr has three parts: the pages people open, the admin page, and a worker tha
 - In both, the pages ask Jellyfin about passwords, and call no other app. For the rest they write down what somebody wants; the worker checks that and does it.
 - The admin page has a port of its own (8081; a container of its own in the hardened one), and a login of its own.
 - All of it runs without root and without capabilities, and can't change its own program files. The only place it can write is `/data`, the volume with the database and the posters. Your films and series aren't mounted.
-- Everybody in the house sees everybody's favourites and votes. That is on purpose.
+- In a group, everybody sees each other's votes. Favourites are shared too, until a person or a group says otherwise.
 
 Found a hole? [`SECURITY.md`](SECURITY.md).
 

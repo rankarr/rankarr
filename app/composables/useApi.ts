@@ -1,3 +1,4 @@
+import type { Comes } from '../../lib/coming'
 import type { askCards, cards, card, fancy, forwards, library, seasonCards, view, Kind } from '../../lib/lists'
 import type { directView, tvView } from '../../lib/tv'
 
@@ -26,6 +27,7 @@ export interface Me {
   late: boolean, asks: boolean, mayRequest: boolean, mayPlay: boolean, cleans: boolean, low: boolean,
   failed: { id: number, kind: string, name: string }[], synced: number, pushKey: string | null,
   types: { id: PartName, name: string }[], source: string, signOut: boolean, host: string, mains: { id: string, name: string }[]   // whose house it is; whose "Done with it" counts
+  sharing: { open: boolean, groups: string[] }, hasAnime: boolean   // their favourites: seen by everybody here, and the groups that share them whatever that says
 }
 
 // The categories of the admin page (lib/categories.ts), by id, in their order. With only one there is nothing to choose, and nothing says which.
@@ -34,6 +36,11 @@ export const allTypes = () => useMe().value?.types ?? []
 export const typeName = (p: PartName) => allTypes().find(t => t.id === p)?.name ?? ''
 export const inText = (p: PartName) => p === 'anime' ? 'anime' : typeName(p)   // in a sentence
 export const typeChoice = () => allTypes().length > 1 ? allTypes().map(t => ({ part: t.id })) : []   // for KindSwitch
+
+// Which series wait for their last episode before they come up in a vote. Anime by itself is only a choice where there is such a category.
+export type Wait = 'all' | 'anime' | 'none'
+export const waitChoice = (hasAnime: boolean) => [{ id: 'all' as Wait, name: 'All series' }, ...(hasAnime ? [{ id: 'anime' as Wait, name: 'Only anime' }] : []), { id: 'none' as Wait, name: 'None' }]
+export const waitNow = (w: Wait, hasAnime: boolean): Wait => w === 'anime' && !hasAnime ? 'none' : w
 
 // Languages by the browser's own names for them, in the order of those.
 export const languageNames = (codes: string[]) => { const n = new Intl.DisplayNames(['en'], { type: 'language' }); return codes.map(id => ({ id, name: n.of(id) ?? id })).sort((a, b) => a.name.localeCompare(b.name)) }
@@ -56,7 +63,7 @@ export async function api<T = unknown>(path: string, body?: object): Promise<T> 
   if (r.type === 'opaqueredirect' || r.status === 401) { location.reload(); return new Promise<T>(() => {}) }
   const data = await r.json().catch(() => null)
   if (!r.ok) throw new Error(data?.message || 'Something went wrong.')
-  if (body && !['undo', 'redo', 'phone', 'settings'].includes(path) && useMe().value) useMe().value!.redo = false   // something new
+  if (body && !['undo', 'redo', 'phone', 'settings', 'sharing'].includes(path) && useMe().value) useMe().value!.redo = false   // something new
   return data as T
 }
 
@@ -86,9 +93,11 @@ export const useTitleChanged = () => useState('title-changed', () => 0)
 export async function titleChanged() { useTitleChanged().value++; await loadLibrary().catch(e => say(e.message)) }
 export const until = (at: number | string) => new Date(at).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })
 // Carry on, or watch it now? The words of the card in Swipe and of the title's window.
-export const askText = (a: { back: boolean, next: string | null, half?: boolean, anime?: boolean, label?: string | null }) => [
-  a.back ? `You have watched the rest, and ${a.half ? 'the first half of a new season' : 'a new season'} ${a.anime === false ? 'is out' : 'has finished airing'}.` : a.half ? 'The first half of the season is out.' : 'Finished for now.',
-  a.next && `${a.half ? 'The second half' : 'More'} starts on ${until(a.next)}${a.label ? `: ${a.label}` : ''}.`].filter(Boolean).join(' ')
+export function askText(a: { back: boolean, next: string | null, waited?: boolean, comes: Comes | null }) {
+  const c = a.comes; const part = a.next ? c?.out : null
+  return [a.back ? `You have watched the rest, and ${part ?? (c?.season ? `season ${c.season}` : 'a new season')} ${a.waited ? 'has finished airing' : 'is out'}.` : part ? `${capital(part)} is out.` : 'Finished for now.',
+    a.next && `${c?.what ?? 'More'} starts on ${until(a.next)}${c?.from ?? ''}.`].filter(Boolean).join(' ')
+}
 export const askWays = (a: { back: boolean, next: string | null }) => ({ left: a.back ? 'Done with it' : 'Not for me', up: a.next ? 'Wait for the rest' : 'Not now', right: a.next ? 'Watch now' : 'Carry on', down: 'Skip', hate: 'Hate watch' })
 export const plain = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()   // to search in: no accents, no capitals
 export const and = (names: string[]) => names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`

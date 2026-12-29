@@ -13,6 +13,7 @@ import { answer } from '../worker/find.ts'
 import { sync } from '../worker/sync.ts'
 import { doTasks } from '../worker/tasks.ts'
 import { setHouse } from '../lib/house.ts'
+import { ownerChanges } from '../lib/people.ts'
 import { languagesFor, setHouseLanguage, setLanguages } from '../lib/languages.ts'
 import { reads } from '../lib/settings.ts'
 import { tv } from '../worker/tv.ts'
@@ -26,7 +27,7 @@ async function world(t: any, writes = 'stars,seen,requests,tv') {
   const base = await f.start(); t.after(() => f.server.close())
   const dir = mkdtempSync(join(tmpdir(), 'rankarr-tv-')); const db = open(dir); const log: string[] = []
   const jf = jellyfin(base, 'jk'); const sr = seerr(`${base}/api/v1`, 'sk'); const w = new Set(writes.split(','))
-  run(db, "INSERT OR REPLACE INTO meta VALUES ('write', ?), ('language', 'en')", JSON.stringify([...w]))
+  run(db, "INSERT OR REPLACE INTO meta VALUES ('write', ?), ('language', 'en')", JSON.stringify([...w])); setHouse(db, { tvApp: 'Jellium Desktop', fullScreen: true })
   const told: any[] = []; const make = () => tv(db, jf, w, m => log.push(m), 0, (who, m) => told.push({ who, ...m })); let lounge = make()
   await sync(db, dir, jf, sr); const id = (n: number) => one(db, 'SELECT id FROM titles WHERE tmdb = ?', n)!.id as number
   const work = () => doTasks(db, jf, sr, w, () => {}); const read = () => sync(db, dir, jf, sr)
@@ -69,9 +70,10 @@ test('voted in: from the first episode, whatever was watched before; full screen
   await watch(0.95); assert.equal(has('casey'), '1001'); assert.equal(has('connie'), '1000'); assert.equal(has('alice'), '0000'); assert.equal(has('tv'), '1000')
   assert.equal(T.tvView(db, 'us', 'casey').next[s], 'S1 E2'); assert.equal((await ask('us', 'casey', s)).name, 'S1 E2')
 })
-test('another app on the TV: called by its name, and full screen is left alone if the owner says so', async (t) => {
+test('any app on the TV, or one by its name; full screen is left alone unless the host says so', async (t) => {
   const { f, db, id, ask, look } = await world(t); const s = id(3); votedIn(db, 'us', s); setHouse(db, { tvApp: 'Other Player', fullScreen: false })
   assert.ok((await ask('us', 'casey', s)).ok); await look(); assert.ok(f.tv.item); assert.equal(f.tv.full, false)
+  f.show(null); await look(); f.tv.on = false; assert.match((await ask('us', 'casey', s)).no, /Other Player is not open/); setHouse(db, { tvApp: ' ' }); assert.match((await ask('us', 'casey', s)).no, /or Jellyfin is not open/); f.tv.on = true; assert.ok((await ask('us', 'casey', s)).ok)
 })
 test('paused from a phone by anybody in the group, and it says who', async (t) => {
   const { f, db, id, ask, pause, look, last } = await world(t); const s = id(3); votedIn(db, 'us', s)
@@ -187,6 +189,16 @@ test('two groups are never on the same series', async (t) => {
   run(db, 'INSERT INTO stars VALUES (?, ?, 0)', 'alice', s); const v = L.view(db, 'office', 'alice'); assert.ok(!v.queues.some(q => q.round?.next.some(c => c.id === s)))
   assert.deepEqual(v.leftOut.map(o => [o.id, o.why, o.who]), [[s, 'elsewhere', 'Another group']]); assert.equal(L.view(db, 'office', 'casey').leftOut[0]!.who, 'Us')
   L.setCurrent(db, 'connie', 'connie', s); assert.match((await ask('connie', 'connie', s)).no, /Us is watching/)   // alone, somewhere else, is fine; on the TV it isn't
+})
+test('only groups on the TV keep each other off a series; without a TV, nobody does', async (t) => {
+  const { db, id, ask, has, look } = await world(t); const s = id(3); const other = "INSERT INTO takes VALUES ('office', 'series', 'other')"; run(db, other); votedIn(db, 'us', s); await look()
+  const flag = (l: string, tv: boolean) => ownerChanges(db, one(db, 'SELECT owner FROM lists WHERE id = ?', l)!.owner as string, l, { tv }); const now = (l: string) => L.setCurrent(db, l, one(db, 'SELECT owner FROM lists WHERE id = ?', l)!.owner as string, s)
+  flag('office', false); now('office'); assert.ok(!L.view(db, 'us', 'casey').leftOut.some(o => o.why === 'elsewhere'))
+  assert.deepEqual([T.tvView(db, 'office', 'casey').off, T.tvView(db, 'us', 'casey').off], [true, false]); assert.match((await ask('office', 'casey', s)).no, /doesn't watch on the TV/)
+  assert.throws(() => flag('office', true), /Another group is watching/); assert.equal((await ask('us', 'casey', s)).name, 'S1 E1'); await look(); assert.equal(T.tvRun(db, s)!.list, 'us')
+  flag('us', false); flag('office', true)                             // the TV is the other group's now, once what is on has ended
+  assert.ok(T.mayHave(db, 'office', s)); assert.ok(!T.isOn(db, 'us', s)); assert.throws(() => flag('us', true), /Another group is watching/)
+  run(db, "UPDATE meta SET value = '[]' WHERE key = 'write'"); flag('us', true); now('us'); assert.ok(T.tvView(db, 'us', 'casey').off)   // no TV here at all: all free
 })
 test('a list of one gives way to a group', async (t) => {
   const { db, id, ask, has, mark, watch, look } = await world(t); const s = id(3); mark('connie', 'i1e0'); L.setCurrent(db, 'connie', 'connie', s)

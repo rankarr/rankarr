@@ -164,7 +164,7 @@ watch([deck, kind, part, season], () => { if (quiet) { quiet = false; return } l
               <p v-if="c.stars.length" class="small gold">Favourite of {{ and(c.stars) }}</p>
               <p v-if="c.hates.length" class="small gold">Hate watch of {{ and(c.hates) }}</p>
               <p v-if="c.score" class="small gold">You gave it {{ c.score }}</p>
-              <p v-if="c.airing && !c.airs" class="small gold">Still airing: no votes until it has finished</p>
+              <p v-if="c.airing && !c.airs" class="small gold">Still airing{{ c.waits === 'all' ? ': no votes until it has finished' : c.waits ? ': some of your groups wait until it has finished' : '' }}</p>
               <p v-if="!c.onDisk && !c.airs" class="small">Not downloaded yet</p>
               <p class="overview small">{{ c.overview }}</p>
             </div>
