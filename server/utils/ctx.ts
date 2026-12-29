@@ -19,7 +19,13 @@ export const useDb = () => db ??= open(DATA)
 
 let keys: ReturnType<typeof createRemoteJWKSet> | undefined
 const peer = (event: H3Event) => (event.node.req.socket.remoteAddress ?? '').replace(/^::ffff:/, '')
-export function fromProxy(event: H3Event) { if (PROXY.length && !PROXY.includes(peer(event))) throw createError({ statusCode: 403, statusMessage: 'Forbidden' }) }
+const refused = new Set<string>()   // said once for each address, and no more than a few: which one Docker shows for a proxy is hard to guess
+export function fromProxy(event: H3Event) {
+  const at = peer(event); if (!PROXY.length || PROXY.includes(at)) return
+  const setting = E.ADMIN === '1' ? 'ADMIN_PROXY' : 'TRUSTED_PROXY'
+  if (at && refused.size < 20 && !refused.has(at)) { refused.add(at); console.log(`refused ${at}: it is not in ${setting}. Is that your reverse proxy? Then put this address there`) }
+  throw createError({ statusCode: 403, statusMessage: 'Forbidden' })
+}
 // Which computer asks: as the reverse proxy saw it, and only if there is one. Anybody can write that header.
 export const whereFrom = (event: H3Event) => PROXY.length ? (getHeader(event, 'x-forwarded-for') ?? '').split(',').at(-1)!.trim() : peer(event)
 // Cloudflare's signed answer about who somebody is.

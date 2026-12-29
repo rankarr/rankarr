@@ -26,7 +26,7 @@ It is a website that installs as an app on a phone, with notifications.
 
 ## Installing it
 
-This is the quick way: at home, signing in with Jellyfin passwords. The better one, if you have a domain, is a tunnel with single sign-on in front, see [Away from home](#away-from-home): it works everywhere, with notifications. You can start with this and change over later; everything is kept.
+This is the quick way to try it: at home, signing in with Jellyfin passwords, over plain `http`. To keep it, give it [`https` with a real certificate](#https-with-a-real-certificate), or, for away from home too, [a tunnel with single sign-on](#away-from-home). You can change over later; everything is kept.
 
 1. In a new folder, save [`compose.example.yml`](compose.example.yml) as `compose.yml` and [`.env.example`](.env.example) as `.env`. Nothing else of this repository is needed. It runs in one container.
 2. **Keys:** in Jellyfin, Dashboard, API Keys, make one for Rankarr. Seerr's is under Settings, General.
@@ -38,7 +38,38 @@ This is the quick way: at home, signing in with Jellyfin passwords. The better o
 
 It starts by **only reading**: `WRITE` is empty, and `docker compose logs rankarr` says what it would have changed. Happy with that? Switch things on one at a time.
 
-Over plain `http` everything works but notifications, and on some phones installing it as an app: browsers only allow those on `https`. A reverse proxy you have at home already can do that: point it at port 8080, put its address in `TRUSTED_PROXY` and the new address in `PUBLIC_ORIGIN`.
+## `https`, with a real certificate
+
+**Recommended, at home too.** Over plain `http`, passwords cross your network readable: people's Jellyfin passwords, and the one of the admin page. Browsers also allow notifications only on `https`, and some phones only then install it as an app. A real certificate is trusted by every phone and computer by itself.
+
+You need a domain of your own, and a reverse proxy at home, such as [Caddy](https://caddyserver.com), [Traefik](https://traefik.io), [Nginx Proxy Manager](https://nginxproxymanager.com) or [SWAG](https://docs.linuxserver.io/general/swag/). Going for the tunnel below? That gives the pages `https` already; then this is for the admin page only.
+
+1. **Two names**, such as `rankarr.example.com` and `rankarr-admin.example.com`, that lead to the proxy's address at home. In your own DNS at home if you have one, otherwise with your domain's DNS provider. Do they not open? Some routers refuse a public name that leads to a home address ("DNS rebind protection"): allow your domain there.
+2. **The certificate** from [Let's Encrypt](https://letsencrypt.org), which costs nothing, with the **DNS challenge**: the proxy shows through your DNS provider that the domain is yours. So no port has to be open to the internet. All four can do it; Caddy needs [the module for your provider](https://caddyserver.com/docs/automatic-https#dns-challenge).
+3. **In the proxy**, send the first name to port 8080 and the second to port 8081 of the machine that runs Rankarr. In a Caddyfile, with Cloudflare for the DNS:
+
+   ```
+   {
+     acme_dns cloudflare {env.CLOUDFLARE_API_TOKEN}
+   }
+   rankarr.example.com {
+     reverse_proxy 192.168.0.10:8080
+   }
+   rankarr-admin.example.com {
+     reverse_proxy 192.168.0.10:8081
+   }
+   ```
+4. **In `.env`**, then `docker compose up -d`:
+
+   ```
+   PUBLIC_ORIGIN=https://rankarr.example.com
+   ADMIN_ORIGIN=https://rankarr-admin.example.com
+   TRUSTED_PROXY=<the proxy's address>
+   ADMIN_PROXY=<the proxy's address>
+   ```
+   From then on only the proxy gets an answer, so the old addresses with a port stop working. Is it refused itself ("Forbidden")? Docker can show a proxy on the same machine under another address: `docker compose logs rankarr` says which one it refused. Put that one there. (If that is Docker's own, such as `172.18.0.1`, the other containers on that machine get an answer too.)
+
+This doesn't make it safe to open to the internet: that is the next part.
 
 ## Away from home
 
@@ -47,7 +78,7 @@ Over plain `http` everything works but notifications, and on some phones install
 | How | What it takes |
 | --- | --- |
 | **A tunnel with single sign-on in front** (zero trust access), recommended | People sign in once, at home and away, before anything reaches Rankarr. No port open at home, nothing to install on their phones, and notifications work. You need a domain. Rankarr works directly with [Cloudflare Access](#with-cloudflare-access) today |
-| **A VPN**, such as [Tailscale](https://tailscale.com) or [WireGuard](https://www.wireguard.com) | Nothing changes in Rankarr. Only devices you let in can see it. Do people open it at another address there? Add that to `PUBLIC_ORIGIN`, with a comma, and if it is this machine's own address in the VPN, also as a second pair of `ports` |
+| **A VPN**, such as [Tailscale](https://tailscale.com) or [WireGuard](https://www.wireguard.com) | Nothing changes in Rankarr. Only devices you let in can see it. With a real certificate (above) people can use the same address there, if the VPN leads to your proxy. Do they open it at another one? Add that to `PUBLIC_ORIGIN`, with a comma, and if it is this machine's own address in the VPN, also as a second pair of `ports` |
 | **The same with something else**, such as Authentik, Authelia or Pangolin | Works too, but for now people sign in twice: there, and with Jellyfin. Put its address in `TRUSTED_PROXY` |
 | Straight on the internet | Your own risk. At the least use `https`, [`compose.hardened.yml`](compose.hardened.yml) with `SIGN_IN=jellyfin`, and good passwords in Jellyfin: whoever guesses one is in, and a user without one lets anybody in |
 
@@ -62,7 +93,7 @@ Nobody has to use Cloudflare: it is the one service of its kind that Rankarr und
 1. At Cloudflare, make a [tunnel](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/), with a public hostname such as `rankarr.example.com` that goes to `http://rankarr:8080`. Make an Access application for the same hostname, with a policy that lists the email addresses of your people.
 2. Save `compose.hardened.yml` as your `compose.yml`. In `.env`, fill in the part for away from home, `PUBLIC_ORIGIN=https://rankarr.example.com`, and a name for the admin page that leads to this machine at home, such as `ADMIN_ORIGIN=https://rankarr-admin.home.arpa`.
 3. `docker compose up -d --remove-orphans`.
-4. Let your computer trust the admin page's certificate: `docker compose cp caddy:/data/caddy/pki/authorities/local/root.crt rankarr.crt`, then add that file to your browser's or computer's trusted authorities. Don't get used to clicking the warning away: it is what tells you when somebody else answers.
+4. Let your computer trust the admin page's certificate: `docker compose cp caddy:/data/caddy/pki/authorities/local/root.crt rankarr.crt`, then add that file to your browser's or computer's trusted authorities. Don't get used to clicking the warning away: it is what tells you when somebody else answers. Would you rather have a real certificate here too? Then use an image of Caddy that has the module for your DNS provider, and in the Caddyfile at the bottom of `compose.yml` its `tls { dns ... }` in place of `tls internal`.
 5. On the admin page, give everybody the email address they sign in with.
 
 At home people then use the same address.
