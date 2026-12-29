@@ -23,7 +23,7 @@ button.main { background: var(--gold); border-color: var(--gold); color: #241700
 button.plain { background: none; border-color: transparent; color: var(--muted); padding: .4rem .6rem; }
 button.yes[aria-pressed="true"] { background: var(--yes); border-color: var(--yes); color: #06281a; }
 button.no[aria-pressed="true"] { background: var(--no); border-color: var(--no); color: #350c05; }
-/* "Can't wait": on fire. Held, it lights up; without movement for who doesn't want any. */
+/* "Must watch": on fire. Held, it lights up; without movement for who doesn't want any. */
 .burning { border-color: var(--fire) !important; background: var(--fire) !important; color: #2b0f00 !important; box-shadow: 0 0 0 3px #ffb62e, 0 0 22px 6px var(--fire); animation: burn .5s ease-in-out infinite alternate; }
 @keyframes burn { from { box-shadow: 0 0 0 3px #ffb62e, 0 0 14px 3px var(--fire); } to { box-shadow: 0 0 0 4px #ffd36e, 0 0 32px 10px var(--fire); } }
 .holds { touch-action: manipulation; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }

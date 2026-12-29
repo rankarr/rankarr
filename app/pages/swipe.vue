@@ -97,7 +97,7 @@ async function fly(way: Way, score?: number, hot = false) {
   const sent = c.ask ? api('ask', { title: c.id, way }) : deck.value === 'season' ? api('season', { title: c.id, ...season.value, way, hot }) : api('swipe', { title: c.id, deck: deck.value, way, score, hot })   // send while the card flies off
   swipes++; last = sent; const here = place.value
   if (score) { try { await sent; c.score = score; say(`${c.name}: ${score}. Now keep it for a rewatch, or done?`) } catch (e) { say((e as Error).message) } return }
-  show(way, `${hot ? "Can't wait" : c.ask ? labels.value[way] : DID[deck.value][way]}: ${c.name}`, hot)
+  show(way, `${hot ? 'Must watch' : c.ask ? labels.value[way] : DID[deck.value][way]}: ${c.name}`, hot)
   if (hot) learnt(); else if (way === 'right' && burns.value) learnt(1)
   drag.out = way; useToast().value = ''   // what was said about the last card
   await new Promise(r => setTimeout(r, 180))
@@ -119,7 +119,7 @@ async function rest() {
 }
 async function again() { try { await (deck.value === 'season' ? api('season', { ...season.value, again: true }) : api('again', { deck: deck.value, kind: kind.value, part: part.value })); done.value = 0; await load() } catch (e) { say((e as Error).message) } }
 
-// Kept to the right for half a second it catches fire: "Can't wait". Let go then to say so; back to the middle, and it goes out.
+// Kept to the right for half a second it catches fire: "Must watch". Let go then to say so; back to the middle, and it goes out.
 const burns = computed(() => !!top.value && !top.value.ask && deck.value !== 'watched')
 const fire = ref(false); let kindle: ReturnType<typeof setTimeout> | undefined
 const quench = () => { clearTimeout(kindle); kindle = undefined; fire.value = false }
@@ -180,7 +180,7 @@ watch([deck, kind, part, season], () => { if (quiet) { quiet = false; return } l
               <p class="overview small">{{ c.overview }}</p>
             </div>
             <span v-if="c === top && !c.ask" class="count" :class="[near, { away: lean }]" role="status">{{ togo }} left</span>
-            <template v-if="c === top && lean"><i class="tint" :class="hot ? 'to-fire' : `to-${lean.way}`" :style="{ opacity: lean.part * .5 }" /><span class="stamp" :class="[`to-${lean.way}`, { sure: lean.part === 1, 'to-fire': hot }]" :style="{ opacity: lean.part === 1 ? 1 : lean.part * .75 }">{{ hot ? "Can't wait" : labels[lean.way] }}</span></template>
+            <template v-if="c === top && lean"><i class="tint" :class="hot ? 'to-fire' : `to-${lean.way}`" :style="{ opacity: lean.part * .5 }" /><span class="stamp" :class="[`to-${lean.way}`, { sure: lean.part === 1, 'to-fire': hot }]" :style="{ opacity: lean.part === 1 ? 1 : lean.part * .75 }">{{ hot ? 'Must watch' : labels[lean.way] }}</span></template>
           </article>
         </div>
         <div v-if="rating" class="panel stack">
@@ -189,7 +189,7 @@ watch([deck, kind, part, season], () => { if (quiet) { quiet = false; return } l
           <button class="plain" @click="rating = false">Cancel</button>
         </div>
         <div v-else class="grid main-three">
-          <button class="no to-left" :class="lit('left')" @click="go('left')">{{ labels.left }}</button><button class="to-up" :class="lit('up')" @click="go('up')">{{ labels.up }}</button><button class="yes to-right holds" :class="[lit('right'), { burning: hot }]" v-on="holds('right')">{{ hot ? "Can't wait" : labels.right }}</button>
+          <button class="no to-left" :class="lit('left')" @click="go('left')">{{ labels.left }}</button><button class="to-up" :class="lit('up')" @click="go('up')">{{ labels.up }}</button><button class="yes to-right holds" :class="[lit('right'), { burning: hot }]" v-on="holds('right')">{{ hot ? 'Must watch' : labels.right }}</button>
         </div>
       </template>
       <div v-else class="panel stack done">
@@ -210,7 +210,7 @@ watch([deck, kind, part, season], () => { if (quiet) { quiet = false; return } l
         </template>
         <button @click="back">Undo</button>
       </div>
-      <p class="did small" :class="did ? did.hot ? 'to-fire' : `to-${did.way}` : 'tip'" role="status">{{ did?.text ?? (news && burns ? `Hold ${labels.right} for "Can't wait"` : '') }}</p>
+      <p class="did small" :class="did ? did.hot ? 'to-fire' : `to-${did.way}` : 'tip'" role="status">{{ did?.text ?? (news && burns ? `Hold ${labels.right} for "Must watch"` : '') }}</p>
       <i v-if="glow" :key="glow.n" class="glow" :class="[glow.hot ? 'to-fire' : `to-${glow.way}`, glow.way]" aria-hidden="true" />
     </template>
     <div v-else-if="trouble" class="panel stack done"><p>{{ trouble }}</p><button class="main" @click="load().catch(() => {})">Try again</button></div>

@@ -7,15 +7,15 @@ export interface Stand { mean: number, doubt: number }   // doubt: the variance
 export interface Ranking {
   order: number[]       // best first
   settled: number       // how many places from the top are sure enough
-  unplaced: number[]    // nothing known: never picked for or against, no "Can't wait", not pinned
+  unplaced: number[]    // nothing known: never picked for or against, no "Must watch", not pinned
   ask: number[] | null  // the next titles to choose from; null: sure enough, or everything useful is put off
   sure: boolean         // sure enough about the top `want`
   placing: number | null // the new favourite that question is about, once the others have been ranked
 }
 export interface Known {
   now?: number
-  hot?: ReadonlySet<number>                             // "Can't wait": they begin higher
-  pin?: number                                          // "Move to top": number 1 whatever its score, and never asked about
+  hot?: ReadonlySet<number>                             // "Must watch": they begin higher
+  pin?: number                                          // Pinned: number 1 whatever its score, and never asked about
   again?: ReadonlyMap<number, { at: number, keep: boolean, low?: number }>   // ranked again since then: from nothing, or from the score it had but with doubt. low: turned down, from that score
   later?: ReadonlySet<string>                           // pairs put off ("Can't decide")
   first?: number                                        // the title somebody wants a place for now: in every question until its first pick

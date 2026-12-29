@@ -16,7 +16,8 @@ const SHOW: Record<string, [string, (t: Title) => boolean]> = {
   unranked: ['Not ranked yet', t => !t.seen && !t.ranked && !t.place],
   fresh: ['Never looked at', t => t.fresh],
   passed: ['Passed on ✕', t => t.passed],
-  hot: ["Can't wait", t => t.hot && t.star],
+  hot: ['Must watch', t => t.hot && t.star],
+  pinned: ['Pinned', t => t.want],
   others: ['Favourites of others', t => t.stars.length > Number(t.star)],
   hate: ['Hate watches', t => t.hates.length > 0],
   unseen: ['Not watched', t => !t.seen],
@@ -73,13 +74,13 @@ async function heart(t: Title) {
   try { await api('title', { title: t.id, do: on ? 'star' : 'unstar' }); say(on ? `${t.name} is a favourite` : `${t.name}: no longer a favourite`); refreshMe().catch(() => {}); loadLibrary().catch(() => {}) }
   catch (e) { put(!on); say((e as Error).message) } finally { adding.value = 0 }
 }
-// Held: on fire, "Can't wait"; and held once more a favourite like any other. A hold never takes a favourite away.
+// Held: on fire, "Must watch"; and held once more a favourite like any other. A hold never takes a favourite away.
 async function fire(t: Title) {
   if (adding.value) return
   adding.value = t.id
   const on = !(t.hot && t.star); const was = { star: t.star, hot: t.hot }; const put = (v: { star: boolean, hot: boolean }) => { Object.assign(t, v); const x = far.value?.titles.find(x => x.id === t.id); if (x) Object.assign(x, v) }
   put({ star: true, hot: on })
-  try { await api('title', { title: t.id, do: on ? 'hot' : 'cool' }); say(on ? `You can't wait for ${t.name}` : `${t.name} is a favourite like any other`, () => turnBack('undo', titleChanged)); refreshMe().catch(() => {}); loadLibrary().catch(() => {}) }
+  try { await api('title', { title: t.id, do: on ? 'hot' : 'cool' }); say(on ? `${t.name} is a must watch` : `${t.name} is a favourite like any other`, () => turnBack('undo', titleChanged)); refreshMe().catch(() => {}); loadLibrary().catch(() => {}) }
   catch (e) { put(was); say((e as Error).message) } finally { adding.value = 0 }
 }
 const { hot: lit, on: hearts } = useHold<Title>(heart, fire)
@@ -111,7 +112,7 @@ onMounted(() => { eye = new IntersectionObserver((e) => { if (e[0]!.isIntersecti
 watch([end, some], () => { eye?.disconnect(); if (end.value) eye?.observe(end.value) }, { flush: 'post' })
 onUnmounted(() => eye?.disconnect())
 
-const mark = (t: Title) => [t.star && 'favourite', t.star && t.hot && 'can\'t wait', t.hate && 'hate watch', t.place && `place ${t.place}`, t.seen && 'watched', t.score && `you gave it ${t.score}`, t.passed && 'passed on', t.airing && 'still airing', !t.onDisk && 'not downloaded'].filter(Boolean).join(', ')
+const mark = (t: Title) => [t.star && 'favourite', t.star && t.hot && 'must watch', t.want && 'pinned', t.hate && 'hate watch', t.place && `place ${t.place}`, t.seen && 'watched', t.score && `you gave it ${t.score}`, t.passed && 'passed on', t.airing && 'still airing', !t.onDisk && 'not downloaded'].filter(Boolean).join(', ')
 </script>
 
 <template>
@@ -150,7 +151,7 @@ const mark = (t: Title) => [t.star && 'favourite', t.star && t.hot && 'can\'t wa
               <span class="name">{{ t.name }}</span><span class="muted small">{{ t.kind === 'film' ? 'Film' : 'Series' }}{{ t.year ? `, ${t.year}` : '' }}</span>
             </button>
             <button class="heart tick" :aria-pressed="t.seen" :aria-label="`${t.name}: watched`" :disabled="adding === t.id" @click="tick(t)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg></button>
-            <button v-if="!t.seen" class="heart holds" :class="{ hot: t.star && t.hot, burning: lit?.id === t.id }" :aria-pressed="t.star" :aria-label="`${t.name}: favourite${t.star && t.hot ? `, can't wait` : ''}`" title="Hold for: can't wait" :disabled="adding === t.id" v-on="hearts(t)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.5S3.5 15.4 3.5 9.3A4.7 4.7 0 0 1 12 6.6a4.7 4.7 0 0 1 8.5 2.7c0 6.1-8.5 11.2-8.5 11.2z" /></svg></button>
+            <button v-if="!t.seen" class="heart holds" :class="{ hot: t.star && t.hot, burning: lit?.id === t.id }" :aria-pressed="t.star" :aria-label="`${t.name}: favourite${t.star && t.hot ? `, must watch` : ''}`" title="Hold for: must watch" :disabled="adding === t.id" v-on="hearts(t)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.5S3.5 15.4 3.5 9.3A4.7 4.7 0 0 1 12 6.6a4.7 4.7 0 0 1 8.5 2.7c0 6.1-8.5 11.2-8.5 11.2z" /></svg></button>
           </li>
         </ul>
         <p v-if="busy" class="muted small" role="status">Searching Seerr…</p>

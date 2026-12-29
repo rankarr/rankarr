@@ -105,7 +105,7 @@ watch(kind, () => { all.value = null; rewatch.value = []; part.value = ''; load(
         <section class="stack">
           <h2>Your order{{ allTypes().length > 1 ? `: ${inText(p.part)}` : '' }}</h2>
           <ol><li v-for="(c, i) in whole ? p.order : p.order.slice(0, FEW)" :key="c.id" class="row spread" :class="{ guess: i >= p.settled }">
-            <span><b>{{ i + 1 }}</b>{{ c.name }}<i v-if="c.top" class="up" role="img" aria-label="moved to the top"><ActIcon of="top" /></i><i v-if="c.hot" class="hot" role="img" aria-label="can't wait"><ActIcon of="fire" /></i></span><button class="plain small" :disabled="busy" @click="send('rank-again', { title: c.id })">Rank it again</button></li></ol>
+            <span><b>{{ i + 1 }}</b>{{ c.name }}<i v-if="c.top" class="up" role="img" aria-label="pinned"><ActIcon of="pin" /></i><i v-if="c.hot" class="hot" role="img" aria-label="must watch"><ActIcon of="fire" /></i></span><button v-if="c.top" class="plain small" :disabled="busy" @click="send('title', { title: c.id, do: 'unwant' }, `${c.name} is no longer pinned`)">Unpin</button><button v-else class="plain small" :disabled="busy" @click="send('rank-again', { title: c.id })">Rank it again</button></li></ol>
           <button v-if="p.order.length > FEW" class="plain more" :aria-expanded="whole" @click="whole = !whole">{{ whole ? `Only the top ${FEW}` : `Show all ${p.order.length}` }}</button>
           <p v-if="p.settled < p.total" class="muted small">Dimmed places are a best guess.</p>
         </section>

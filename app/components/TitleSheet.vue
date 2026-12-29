@@ -47,16 +47,24 @@ function watched() {
 }
 const more = ref(false)
 const toPick = () => navigateTo(`/pick?kind=${props.t.kind}&part=${props.t.part ?? ''}`, { replace: true })
-async function rank() { if (await act('rank', `${props.t.name} is up for a place`)) await toPick() }
-// Number 1 until they have seen it or take it off; one in each category.
-const want = () => props.t.want ? act('unwant', 'Off the top. Its own score says where it stands now', {}, undo) : act('want', `${props.t.name} is your number 1`, {}, undo)
-const hot = () => props.t.hot ? act('cool', `${props.t.name} is a favourite like any other`, {}, undo) : act('hot', `You can't wait for ${props.t.name}`, {}, undo)
+async function rank() { if (await act('rank', `${props.t.name} is ${props.t.want ? 'no longer pinned, and ' : ''}up for a place`)) await toPick() }
+// Pinned: number 1 until they have seen it or take the pin out. One in each category, so it asks before another one loses its pin.
+const all = useState<Title[] | null>('library', () => null)
+const pinned = computed(() => all.value?.find(x => x.want && x.id !== props.t.id && x.kind === props.t.kind && x.part === props.t.part))
+const swap = ref(false); watch(() => pinned.value?.id, () => { swap.value = false })
+function pin() {
+  if (props.t.want) return act('unwant', 'No longer pinned. Its own score says where it stands now', {}, undo)
+  if (pinned.value && !swap.value) { swap.value = true; return }
+  const over = pinned.value; swap.value = false
+  return act('want', over ? `${props.t.name} is pinned instead of ${over.name}` : `${props.t.name} is pinned as your number 1`, { over: over?.id ?? null }, undo).then(ok => { if (!ok) titleChanged() })   // pinned on another phone meanwhile: look again
+}
+const hot = () => props.t.hot ? act('cool', `${props.t.name} is a favourite like any other`, {}, undo) : act('hot', `${props.t.name} is a must watch`, {}, undo)
 const rate = (n: number) => act('rate', `You gave it ${n}`, { score: n })
 const standing = computed(() => {
   const t = props.t
   if (!t.star || t.rest) return ''
-  const it = t.want ? 'Your number 1, until you have seen it' : t.place ? `Number ${t.place} in your ranking` : t.ranked ? 'Somewhere below your top 5' : t.hot ? 'Not ranked yet' : 'A favourite, not ranked yet'
-  return t.hot && !t.want ? `Can't wait. ${it}` : it
+  const it = t.want ? 'Pinned at number 1, until you have seen it' : t.place ? `Number ${t.place} in your ranking` : t.ranked ? 'Somewhere below your top 5' : t.hot ? 'Not ranked yet' : 'A favourite, not ranked yet'
+  return t.hot && !t.want ? `Must watch. ${it}` : it
 })
 const others = computed(() => props.t.rewatch.filter(n => n !== useMe().value!.name))
 const key = (e: KeyboardEvent) => { if (e.key === 'Escape') emit('close') }
@@ -110,9 +118,13 @@ onUnmounted(() => { removeEventListener('keydown', key); document.body.style.ove
       <button v-if="canGet" class="main wide" :disabled="busy" @click="getIt"><ActIcon of="get" />Get it now</button>
       <PutForward v-if="t.kind === 'series'" :t="t" />
       <div v-if="t.known && !t.seen" class="pair">
-        <button class="fire" :aria-pressed="t.hot && t.star" :disabled="busy" @click="hot"><ActIcon of="fire" />Can't wait</button>
-        <button class="want" :aria-pressed="t.want" :disabled="busy" @click="want"><ActIcon of="top" />{{ t.want ? 'At the top' : t.place === 1 ? 'Keep at the top' : 'Move to top' }}</button>
+        <button class="fire" :aria-pressed="t.hot && t.star" :disabled="busy" @click="hot"><ActIcon of="fire" />Must watch</button>
+        <button class="want" :aria-pressed="t.want" :aria-expanded="pinned && !t.want ? swap : undefined" :disabled="busy" @click="pin"><ActIcon of="pin" />{{ t.want ? 'Pinned' : 'Pin' }}</button>
         <button :disabled="busy" @click="rank"><ActIcon of="rank" />{{ t.ranked || t.place ? 'Rank it again' : 'Rank it now' }}</button>
+      </div>
+      <div v-if="swap && pinned && !t.want" class="hint stack" role="group" aria-label="Another one is pinned">
+        <p class="small"><strong>{{ pinned.name }} is pinned already.</strong> You can pin one {{ t.kind === 'film' ? 'film' : 'series' }}{{ allTypes().length > 1 ? ' in each category' : '' }}.</p>
+        <div class="row"><button class="main" :disabled="busy" @click="pin">Pin this one instead</button><button :disabled="busy" @click="swap = false">Leave it as it is</button></div>
       </div>
       <div v-if="t.seen" class="pair">
         <button class="yes" :aria-pressed="t.shelf === 'rewatch'" :disabled="busy" @click="act(t.shelf === 'rewatch' ? 'shelf' : 'rewatch', t.shelf === 'rewatch' ? 'Off your rewatch list' : 'On your rewatch list')"><ActIcon of="again" />Rewatch someday</button>

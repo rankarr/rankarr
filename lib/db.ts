@@ -140,7 +140,7 @@ CREATE TABLE IF NOT EXISTS reviews (  -- favourites that dropped that way: does 
 CREATE TABLE IF NOT EXISTS laters (   -- "can't decide right now": this pair isn't asked about until then (a < b)
   person TEXT NOT NULL, a INTEGER NOT NULL, b INTEGER NOT NULL, until INTEGER NOT NULL, PRIMARY KEY (person, a, b)
 );
-CREATE TABLE IF NOT EXISTS hots (   -- "Can't wait": a favourite whose score begins higher
+CREATE TABLE IF NOT EXISTS hots (   -- "Must watch": a favourite whose score begins higher
   person TEXT NOT NULL, title INTEGER NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (person, title)
 );
 CREATE TABLE IF NOT EXISTS agains (   -- to be ranked again since then. keep: from the score it had, with more doubt; otherwise from nothing. low: turned down three times, from that score
@@ -156,7 +156,7 @@ CREATE TABLE IF NOT EXISTS finishes (   -- where a favourite stood when this per
 CREATE TABLE IF NOT EXISTS rated (   -- every rating ever given; the one that counts is in ratings
   id INTEGER PRIMARY KEY, person TEXT NOT NULL, title INTEGER NOT NULL, score INTEGER NOT NULL, at INTEGER NOT NULL
 );
-CREATE TABLE IF NOT EXISTS wants (   -- "Move to top": number 1, one in each category, until they have seen it or take it off
+CREATE TABLE IF NOT EXISTS wants (   -- Pinned: number 1, one in each category, until they have seen it or take it off
   person TEXT NOT NULL, title INTEGER NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (person, title)
 );
 CREATE TABLE IF NOT EXISTS finished (   -- a favourite that has finished airing: its place is asked again, first of all, until its first pick
@@ -299,7 +299,7 @@ export function open(dir: string): DB {
   db.exec('PRAGMA busy_timeout = 5000; PRAGMA temp_store = MEMORY; PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA foreign_keys = ON;')
   db.exec(SCHEMA + QUEUES)
   tx(db, () => {
-    // Until 2026-12-29 the order was proven from the picks, with a shortlist and a backlog (tables shortlist and moved, left alone). "Move to top" ended with the first pick then.
+    // Until 2026-12-29 the order was proven from the picks, with a shortlist and a backlog (tables shortlist and moved, left alone). A pin was called Pinned and ended with the first pick then.
     if (!db.prepare("SELECT 1 FROM meta WHERE key = 'scores'").get()) db.exec(`DELETE FROM wants WHERE EXISTS (SELECT 1 FROM facts f WHERE f.person = wants.person AND wants.title IN (f.winner, f.loser));
       INSERT INTO rated (person, title, score, at) SELECT person, title, score, at FROM ratings ORDER BY at; DELETE FROM goals; INSERT INTO meta VALUES ('scores', '1')`)
     if (!db.prepare("SELECT 1 FROM pragma_table_info('people') WHERE name = 'jellyfin'").get()) db.exec('ALTER TABLE people ADD COLUMN jellyfin TEXT')

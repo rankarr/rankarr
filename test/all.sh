@@ -2,6 +2,7 @@
 # Builds Rankarr (type checks and unit tests are part of the build), then clicks through it in a browser: browser.mjs,
 # browser-tv.mjs, browser-upto.mjs, browser-fit.mjs and browser-first.mjs at the same time, each with a made-up house of its own.
 # test/all.sh OUTDIR [STORY...]   STORY: one of those five, twice to see if it fails now and then; without: each once.
+# BESIDE=1: somebody has the made-up house open (demo-up.sh): it is left alone.
 # (OUTDIR: logs and screenshots; the run before stays in OUTDIR.before). Exit 0: everything passed.
 set -uo pipefail
 cd "$(dirname "$0")/.."
@@ -43,7 +44,7 @@ story() { # test file, DEMO ("", 2, 3...)
   docker rm -f "${all[@]}" >/dev/null 2>&1
   return $r
 }
-n=""; jobs=(); bad=0
+n=${BESIDE:+2}; jobs=(); bad=0
 for t in "$@"; do story "$t" "$n" & jobs+=($!); n=$((${n:-1} + 1)); done
 for j in "${jobs[@]}"; do wait "$j" || bad=1; done
 exit $bad

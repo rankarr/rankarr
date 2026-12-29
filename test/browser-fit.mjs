@@ -45,7 +45,7 @@ await Promise.all([['android', chromium, 'casey'], ['iphone', webkit, 'connie']]
   await pick.getByRole('button', { name: 'Episode 2', exact: true }).tap(); await pick.getByRole('button', { name: /^Add: up to/ }).tap(); await sheet.getByText('You have seen up to').waitFor(); await all('window seen part')
   await sheet.getByRole('button', { name: /^Watched to/ }).tap(); await pick.getByRole('button', { name: 'Take it back' }).tap(); await sheet.getByRole('button', { name: 'Watched', exact: true }).waitFor()
   // What the demo hasn't: a film at the top, and the same one seen. By tapping, so that is tried in both engines too.
-  await open(lib.find(sorts['film here'])); const top = sheet.getByRole('button', { name: /^(Move to top|Keep at the top|At the top)$/ }); await top.tap(); await sheet.getByText('Your number 1, until you have seen it').waitFor(); await all('window at the top')
+  await open(lib.find(sorts['film here'])); const top = sheet.getByRole('button', { name: /^(Pin|Pinned)$/ }); await top.tap(); await sheet.getByText('Pinned at number 1, until you have seen it').waitFor(); await all('window at the top')
   await sheet.getByRole('button', { name: 'Hate watch' }).tap(); await sheet.locator('[aria-pressed="true"]', { hasText: 'Hate watch' }).waitFor(); assert.equal(await sheet.getByRole('button', { name: 'Favourite', exact: true }).getAttribute('aria-pressed'), 'false')
   await sheet.getByRole('button', { name: 'Watched', exact: true }).tap(); await sheet.getByRole('button', { name: 'Rewatch someday' }).waitFor(); await all('window film watched'); await sheet.getByRole('button', { name: '9', exact: true }).tap(); await sheet.locator('.scores [aria-pressed="true"]').waitFor()
   await browser.close(); assert.deepEqual(errors, [], name)

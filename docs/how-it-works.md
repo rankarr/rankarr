@@ -75,8 +75,8 @@ Three ways to say more than a pick does:
 
 | | What it does |
 | --- | --- |
-| **Can't wait:** swipe right and hold until the card catches fire, or hold the button below it, or hold the heart in Browse | A favourite that begins higher. Picks can still move it down. Once more on the heart or the button makes it a favourite like any other |
-| **Move to top** | Your number 1, whatever its score, until you have seen it or take it off. One in each category. It counts as one pick as well, over the two that were on top |
+| **Must watch:** swipe right and hold until the card catches fire, or hold the button below it, or hold the heart in Browse | A favourite that begins higher. Picks can still move it down. Once more on the heart or the button makes it a favourite like any other |
+| **Pin** | Your number 1, whatever its score, until you have seen it or take the pin out. One in each category, and it asks before another one loses its pin. It counts as one pick as well, over the two that were on top |
 | **Rank it again** | Its score starts again, and the next question is about it |
 
 **When you have seen it**, its score, its place and the day are kept, to compare with your rating later. Was that a mistake? Take "Watched" back, and it stands where it stood. A new season you carry on with begins at the score it had, with more doubt. Every rating you ever gave is kept too; the last one counts.
@@ -90,7 +90,7 @@ How many picks it takes, simulated with somebody whose taste is steady, without 
 | 40 | 35 | 92% |
 | 80 | 59 | 93% |
 
-**A group's order** is the average of everybody's scores: from 1 for their top title down to 0, and 0.5 for a favourite nothing is known about yet (0.25 in a list of more than 20). What somebody moved to the top counts a little more than a number 1. What nobody has seen goes before what somebody has.
+**A group's order** is the average of everybody's scores: from 1 for their top title down to 0, and 0.5 for a favourite nothing is known about yet (0.25 in a list of more than 20). What somebody pinned counts a little more than a number 1. What nobody has seen goes before what somebody has.
 
 ## Who sees what
 
@@ -138,7 +138,7 @@ The TV is signed in to Jellyfin as a user of its own, `TV_USER`. Rankarr knows w
 Rankarr asks Seerr, and Seerr decides.
 
 - **Get it now** is a request in the name of whoever presses it, with their rights in Seerr: at most 20 a day each (`REQUESTS_PER_PERSON`), and for a series the first season.
-- **Ahead of time** (`ahead` in `WRITE`), at 03:45, at most four titles a night (admin page, Settings): for each person who watches alone too and may request in Seerr, their five best films and the first season of their five best series. Only places that their own picks are sure enough about count, and what they moved to the top.
+- **Ahead of time** (`ahead` in `WRITE`), at 03:45, at most four titles a night (admin page, Settings): for each person who watches alone too and may request in Seerr, their five best films and the first season of their five best series. Only places that their own picks are sure enough about count, and what they pinned.
 - A series that a group has voted in is asked for whole, and a film chosen for tonight too, at once. That needs a group whose owner may request in Seerr; for somebody who watches alone, they have to be allowed to themselves.
 - Requests ahead of time are made as the user Seerr's key belongs to. What was declined in Seerr isn't asked for again. Whatever happens, no more than 60 requests a day (`REQUESTS_PER_DAY`).
 - Nothing is asked for ahead of time with less room than was set on the admin page (0.2 TB, unless changed).

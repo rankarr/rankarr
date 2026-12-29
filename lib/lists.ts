@@ -105,7 +105,7 @@ function setWant(db: DB, who: string, id: number, at: number | null, ops?: Op[])
   else run(db, 'INSERT OR REPLACE INTO wants VALUES (?, ?, ?)', who, id, at)
   ops?.push({ t: 'want', title: id, at: was })
 }
-// "Can't wait".
+// "Must watch".
 const isHot = (db: DB, who: string, id: number) => !!one(db, 'SELECT 1 FROM hots WHERE person = ? AND title = ?', who, id)
 function setHot(db: DB, who: string, id: number, on: boolean, ops?: Op[]) {
   if (isHot(db, who, id) === on) return
@@ -201,7 +201,7 @@ function pooled(db: DB, who: string, kind: Kind, only = stylesOf(db)): number[] 
   const rating = new Map(all(db, 'SELECT t.id, t.rating FROM stars s JOIN titles t ON t.id = s.title WHERE s.person = ?', who).map(r => [r.id as number, (r.rating ?? 0) as number]))
   return favourites(db, who, kind, only).sort((a, b) => (mates.get(b) ?? 0) - (mates.get(a) ?? 0) || (rating.get(b) ?? 0) - (rating.get(a) ?? 0))
 }
-// "Move to top": number 1 of its category, until they have seen it or take it off. The newest first, should a title have changed category.
+// Pinned: number 1 of its category, until they have seen it or take it off. The newest first, should a title have changed category.
 const wantedOf = (db: DB, who: string): number[] =>
   ids(all(db, 'SELECT w.title AS id FROM wants w JOIN stars s ON s.person = w.person AND s.title = w.title WHERE w.person = ? ORDER BY w.at DESC, w.title', who))
 const pinsLike = (db: DB, who: string, id: number) =>
@@ -343,7 +343,7 @@ function rankPool(db: DB, who: string, pool: number[], want = TOP): Ranking {
   return rank(pool, factsOf(db, who), want, { ...knownOf(db, who), pin: wantedOf(db, who).find(id => pool.includes(id)), first: pool.includes(asked) && !pickedOf(db, who).has(asked) ? asked : justFinished(db, who, pool)[0] })
 }
 // The favourites somebody's own picks are sure enough about, for requests ahead of time: the top 5, then what else belongs in the top 10. What they never
-// picked for or against doesn't put those in doubt: one new one would, every time. "Move to top" needs no picks. may: what can be asked for at all.
+// picked for or against doesn't put those in doubt: one new one would, every time. Pinned needs no picks. may: what can be asked for at all.
 export function provenOf(db: DB, who: string, order: number[], may: (id: number) => boolean): number[] {
   const wanted = wantedOf(db, who).filter(id => order.includes(id) && may(id))
   const facts = factsOf(db, who).filter(([w]) => !wanted.includes(w))   // that something else goes before them says nothing about their own order
@@ -679,7 +679,7 @@ const notFound = (db: DB) => new Set(ids(all(db, 'SELECT DISTINCT c.title AS id 
 // ---------------------------------------------------------------- one title by hand, from Browse or a vote
 export const ACTS = ['star', 'unstar', 'hot', 'cool', 'want', 'unwant', 'rank', 'seen', 'unseen', 'rewatch', 'done', 'shelf', 'rate', 'rest', 'wake', 'hate', 'unhate', 'hate-no', 'go', 'keep', 'unkeep'] as const
 export const MONTHS = [1, 3, 6, 12]   // "Not now": this long the first time, the second...
-export function act(db: DB, who: string, id: number, what: typeof ACTS[number], score?: unknown, months?: unknown): number | null {
+export function act(db: DB, who: string, id: number, what: typeof ACTS[number], score?: unknown, months?: unknown, over?: unknown): number | null {   // over: with 'want', the one they know is pinned now, or null
   return tx(db, () => {
     const t = title(db, id)
     const ops: Op[] = []
@@ -695,7 +695,9 @@ export function act(db: DB, who: string, id: number, what: typeof ACTS[number], 
     else if (what === 'cool') setHot(db, who, id, false, ops)
     else if (what === 'unstar') { setStar(db, who, id, false, ops); if (!hasSeen) setDeck(db, who, id, 'leave', ops) }
     else if (what === 'rank') { if (!starred(db, who, id)) favourite(); rankNow(db, who, id, ops) }
-    else if (what === 'want') { if (!starred(db, who, id)) favourite(); pin(db, who, id, ops) }
+    else if (what === 'want') { if (!starred(db, who, id)) favourite()
+      const now = pinsLike(db, who, id)[0]; if (over !== undefined && (now ?? null) !== over) throw new Refused(now ? `${title(db, now).name} is pinned already.` : 'That one is no longer pinned. Try again.', 409)
+      pin(db, who, id, ops) }
     else if (what === 'unwant') setWant(db, who, id, null, ops)   // still a favourite, to be ranked like any other
     else if (what === 'seen') { if (!hasSeen) markSeen(db, who, id, ops) }
     else if (what === 'wake') { /* done above */ }
