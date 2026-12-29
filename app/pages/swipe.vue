@@ -53,9 +53,9 @@ const goTo = (m: Cards['more'][number]) => { deck.value = m.deck; kind.value = m
 const rating = ref(false)
 // Which way did it go? The card takes on the colour of where it is going, the edge it left by glows for a moment with its button, and a line says what
 // happened to it until the next one.
-const did = ref<{ way: Way, text: string, hot: boolean } | null>(null)
-const glow = ref<{ way: Way, n: number, hot: boolean } | null>(null); let count = 0; let fade: ReturnType<typeof setTimeout> | undefined
-function show(way: Way, text: string, hot = false) { did.value = { way, text, hot }; glow.value = { way, n: ++count, hot }; clearTimeout(fade); fade = setTimeout(() => { glow.value = null }, 600) }
+const did = ref<{ way: Way, text: string, hot: boolean, ask: boolean } | null>(null)
+const glow = ref<{ way: Way, n: number, hot: boolean, ask: boolean } | null>(null); let count = 0; let fade: ReturnType<typeof setTimeout> | undefined
+function show(way: Way, text: string, hot = false, ask = false) { did.value = { way, text, hot, ask }; glow.value = { way, n: ++count, hot, ask }; clearTimeout(fade); fade = setTimeout(() => { glow.value = null }, 600) }
 onUnmounted(() => clearTimeout(fade))
 const drag = reactive({ on: false, x: 0, y: 0, out: '' as '' | Way })
 // What has to be decided (a show that is back, or stopped halfway) lies on top of Everything, films or series, and doesn't count for the ten.
@@ -96,7 +96,7 @@ async function fly(way: Way, score?: number, hot = false) {
   const sent = c.ask ? api('ask', { title: c.id, way }) : deck.value === 'season' ? api('season', { title: c.id, ...season.value, way, hot }) : api('swipe', { title: c.id, deck: deck.value, way, score, hot })   // send while the card flies off
   sent.catch(() => {}); const here = place.value   // what goes wrong is said below
   if (score) { try { await sent; c.score = score; say(`${c.name}: ${score}. Now keep it for a rewatch, or done?`) } catch (e) { say((e as Error).message) } return }
-  show(way, `${hot ? 'Must watch' : c.ask ? labels.value[way] : DID[deck.value][way]}: ${c.name}`, hot)
+  show(way, `${hot ? 'Must watch' : c.ask ? labels.value[way] : DID[deck.value][way]}: ${c.name}`, hot, !!c.ask)
   if (hot) learnt(); else if (way === 'right' && burns.value) learnt(1)
   drag.out = way; useToast().value = ''   // what was said about the last card
   let counted = () => {}; off = new Promise<void>((r) => { counted = r })
@@ -145,7 +145,8 @@ const lean = computed<{ way: Way, part: number } | null>(() => {
   const [w, part] = ([[drag.x < 0 ? 'left' : 'right', Math.abs(drag.x) / 90], ['up', -drag.y / 100], ['down', drag.y / 90]] as [Way, number][]).reduce((a, b) => b[1] > a[1] ? b : a)
   return part > .15 ? { way: w, part: Math.min(.99, part) } : null
 })
-const lit = (w: Way) => ({ lit: (drag.out || way.value || glow.value?.way) === w })
+// (not by the glow of a question once an ordinary card lies there, or the other way round: that button says something else)
+const lit = (w: Way) => ({ lit: (drag.out || way.value || (glow.value?.ask === !!top.value?.ask ? glow.value?.way : '')) === w })
 const spot = computed((): [number, number] => {
   const o = drag.out
   return o === 'left' ? [-600, 0] : o === 'right' ? [600, 0] : o === 'up' ? [0, -800] : o === 'down' ? [0, 150] : o === 'hate' ? [0, 800] : [drag.x, drag.y]
@@ -170,8 +171,8 @@ watch([deck, kind, part, season], () => { if (quiet) { quiet = false; return } l
     <KindSwitch v-else v-model:kind="kind" v-model:part="part" :parts="typeChoice()" any />
     <template v-if="cards">
       <template v-if="top">
-        <div class="deck">
-          <article v-for="c in pile" :key="c.id" :style="c === top ? moved : undefined" :class="{ under: c !== top, burning: c === top && hot }" :aria-hidden="c !== top"
+        <div class="deck" :class="{ asking: top.ask }">
+          <article v-for="c in pile" :key="c.id" :style="c === top ? moved : undefined" :class="{ under: c !== top, burning: c === top && hot, question: c.ask }" :aria-hidden="c !== top"
             v-on="c === top ? { pointerdown: down, pointermove: move, pointerup: up, pointercancel: up, click: () => tap(c) } : {}">
             <PosterImg :c="c" bare />
             <div class="about">
@@ -188,6 +189,7 @@ watch([deck, kind, part, season], () => { if (quiet) { quiet = false; return } l
             </div>
             <button v-if="c === top && !rating" class="info" :aria-label="`About ${c.name}`" @pointerdown.stop @click.stop="openTitle(c.id)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 11v6M12 7.2v.1" /></svg></button>
             <span v-if="c === top && !c.ask" class="count" :class="[near, { away: lean }]" role="status">{{ togo }} left</span>
+            <span v-if="c.ask" class="badge" :class="{ away: c === top && lean }">{{ c.ask.back ? 'New season' : 'On a break' }}</span>
             <i v-if="c === top && lean" class="tint" :class="hot ? 'to-fire' : `to-${lean.way}`" :style="{ opacity: lean.part * .5 }" />
           </article>
           <span v-if="lean" class="stamp" :class="[`to-${lean.way}`, { sure: lean.part === 1, 'to-fire': hot, out: drag.out }]" :style="{ opacity: lean.part === 1 ? 1 : lean.part * .75, '--x': `${spot[0]}px`, '--y': `${spot[1]}px`, rotate: `${spot[0] / 24}deg` }">{{ hot ? 'Must watch' : labels[lean.way] }}</span>
@@ -197,7 +199,7 @@ watch([deck, kind, part, season], () => { if (quiet) { quiet = false; return } l
           <div class="scores"><button v-for="n in 10" :key="n" :aria-pressed="top.score === n" @click="go('up', n)">{{ n }}</button></div>
           <button class="plain" @click="rating = false">Cancel</button>
         </div>
-        <div v-else class="grid main-three">
+        <div v-else class="grid main-three" :class="{ asking: top.ask }">
           <button class="no to-left" :class="lit('left')" @click="go('left')">{{ labels.left }}</button><button class="to-up" :class="lit('up')" @click="go('up')">{{ labels.up }}</button><button class="yes to-right holds" :class="[lit('right'), { burning: hot }]" v-on="holds('right')">{{ hot ? 'Must watch' : labels.right }}</button>
         </div>
       </template>
@@ -219,8 +221,8 @@ watch([deck, kind, part, season], () => { if (quiet) { quiet = false; return } l
         </template>
         <button @click="back">Undo</button>
       </div>
-      <p class="did small" :class="did ? did.hot ? 'to-fire' : `to-${did.way}` : 'tip'" role="status">{{ did?.text ?? (news && burns ? `Hold ${labels.right} for "Must watch"` : '') }}</p>
-      <i v-if="glow" :key="glow.n" class="glow" :class="[glow.hot ? 'to-fire' : `to-${glow.way}`, glow.way]" aria-hidden="true" />
+      <p class="did small" :class="did ? [did.hot ? 'to-fire' : `to-${did.way}`, { asking: did.ask }] : 'tip'" role="status">{{ did?.text ?? (news && burns ? `Hold ${labels.right} for "Must watch"` : '') }}</p>
+      <i v-if="glow" :key="glow.n" class="glow" :class="[glow.hot ? 'to-fire' : `to-${glow.way}`, glow.way, { asking: glow.ask }]" aria-hidden="true" />
     </template>
     <div v-else-if="trouble" class="panel stack done"><p>{{ trouble }}</p><button class="main" @click="load().catch(() => {})">Try again</button></div>
     <p v-else-if="deck === 'season' && slow" class="muted" role="status">Fetching {{ where }}, this takes a few seconds the first time.</p>
@@ -245,13 +247,20 @@ article :deep(img) { height: 100%; border-radius: 0; }
 .info { position: absolute; top: .35rem; left: .35rem; display: grid; place-items: center; width: 44px; min-width: 0; min-height: 44px; padding: 0; border: 0; background: none; } .info svg { width: 28px; height: 28px; padding: 3px; border-radius: 50%; background: #15121bcc; fill: none; stroke: var(--text); stroke-width: 2.8; stroke-linecap: round; }
 .stamp { position: absolute; z-index: 1; pointer-events: none; top: 1.2rem; left: 50%; translate: calc(-50% + var(--x)) max(var(--y), -.6rem); padding: .4rem 1rem; border-radius: 10px; background: var(--text); color: var(--ink); font-weight: 800; font-size: 1.2rem; white-space: nowrap; }
 .to-left { --to: var(--no); } .to-right { --to: var(--yes); } .to-up { --to: #8cc4ff; } .to-down { --to: #cbbfe0; } .to-hate { --to: #e5484d; } .to-fire { --to: var(--fire); } .tip { --to: var(--muted); font-weight: 500; }
+/* A question isn't about liking: colours of its own for its three answers. Skip and Hate watch do what they always do. */
+.asking.to-left, .asking .to-left { --to: var(--ask-no); } .asking.to-right, .asking .to-right { --to: var(--ask-yes); } .asking.to-up, .asking .to-up { --to: var(--ask-wait); }
+.main-three.asking button { border-color: var(--to); }
+/* And its card has an outline, with the reason it lies on top in the corner. */
+.question::after { content: ''; position: absolute; inset: 0; border: 4px solid var(--ask-yes); border-radius: inherit; pointer-events: none; }
+.badge { position: absolute; top: .8rem; right: .8rem; padding: .15rem .7rem; border-radius: 999px; background: var(--ask-yes); color: var(--ink); font-weight: 700; font-size: .85rem; white-space: nowrap; pointer-events: none; } .question .asks { color: var(--ask-yes); }
+@media (max-height: 640px) { .badge { right: .6rem; padding-inline: .45rem; font-size: .75rem; } }   /* beside the i on a small card */
 article.burning { background: var(--panel) !important; color: inherit !important; }
 .stamp { background: var(--to); transition: scale .12s; scale: .9; } .stamp.sure { scale: 1.08; } 
 /* It lies on the card and goes along with it, as far as the edge of the screen: however far somebody swipes, they can read what it does. */
 .stamp.to-right { left: 1.1rem; translate: min(var(--x), 50vw + 50cqw - 2rem - 100%) max(var(--y), -.6rem); }
 .stamp.to-left { left: auto; right: 1.1rem; translate: max(var(--x), 2rem + 100% - 50vw - 50cqw) max(var(--y), -.6rem); }
 .stamp.out { translate: var(--x) var(--y); transition: translate .2s ease-out; }
-.count.away { opacity: 0; }
+.count.away, .badge.away { opacity: 0; }
 .tint { position: absolute; inset: 0; background: var(--to); pointer-events: none; }
 .grid button { transition: background-color .25s, color .25s, border-color .25s; } .grid button.lit { background: var(--to); border-color: var(--to); color: var(--ink); opacity: 1; transition: none; }
 .did { height: 1.3rem; margin-top: -.45rem; line-height: 1.3rem; text-align: center; font-weight: 600; color: var(--to); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

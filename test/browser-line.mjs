@@ -16,9 +16,9 @@ const has = async (names, yes) => { const l = await stars(); for (const n of nam
 await p.goto(`${base}/as/alice`); await p.locator('nav').waitFor(); await nav('Swipe', '/swipe'); await p.getByRole('tab', { name: 'Series' }).click(); await p.locator('article:not(.under) .about', { hasText: 'episodes' }).waitFor()
 
 await step('a good connection: each thing goes out once, and nothing is asked twice', async () => {
-  const from = posts.length; const gets = []; const saw = r => { if (r.method() === 'GET' && /\/api\/deck/.test(r.url())) gets.push(r.url()) }; p.on('request', saw)
+  const from = posts.length; const gets = []; const saw = r => { if (r.method() === 'GET' && /\/api\/deck/.test(r.url())) gets.push(`${Math.round(performance.now())} ${r.url()}`) }; p.on('request', saw)
   const names = [await swipe(), await swipe(), await swipe()]; await p.waitForTimeout(500); assert.equal(posts.length - from, 3); assert.equal(gets.length, 0); await has(names, true)
-  for (const n of names.toReversed()) { await undo.click(); await top.getByText(n, { exact: true }).waitFor() } assert.equal(posts.length - from, 6); assert.equal(gets.length, 3); p.off('request', saw); await has(names, false)
+  for (const n of names.toReversed()) { await undo.click(); await top.getByText(n, { exact: true }).waitFor() } assert.equal(posts.length - from, 6); assert.equal(gets.length, 3, `asked: ${gets.join(', ')}`); p.off('request', saw); await has(names, false)
 })
 
 // Every request takes up to 0.9 s, so they overtake each other, and what goes wrong takes turns; but the third time the same one gets through.

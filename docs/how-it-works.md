@@ -48,6 +48,17 @@ This page explains what Rankarr does and why, for people who are curious or want
 - **A new season** of a series you had completely seen gives you the choice "Carry on", "Not now" or "Done with it".
 - Under each category, Vote shows which titles are left out and why.
 
+**On top of the deck in Swipe**
+
+Two kinds of card don't wait for their turn. They lie on top of Everything, films or series, whichever category is chosen:
+
+| Card | Why it is on top | Left, up, right |
+| --- | --- | --- |
+| **New season** | A series you had completely seen has a new season. If one of your lists waits for last episodes, the card comes when the season has finished airing | Done with it, Not now, Carry on |
+| **On a break** | One of your favourites has stopped airing, with a date for more, and one of your lists waits for last episodes | Not for me, Wait for the rest, Watch now |
+
+They are questions, not titles to like or dislike. That is why they have an outline, the reason in the corner, and other colours for their answers. If more of the new season is still to come, the card says "New season" and offers "Wait for the rest" and "Watch now". Questions don't count for the ten, and a skipped one comes back the next day. A question isn't asked while the series is in the queue of one of your groups.
+
 **Saying no, from mild to final**
 
 | Button | What it does |

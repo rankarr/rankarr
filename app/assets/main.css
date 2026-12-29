@@ -1,6 +1,6 @@
 :root {
   --ink: #15121b; --panel: #211c2b; --raised: #2d263a; --line: #3b334b; --text: #f3eefb; --muted: #b0a6c4;
-  --gold: #ffb62e; --yes: #6fd6a8; --no: #ff8a78; --fire: #ff7a1a; --nav: #1b1723; --r: 14px;
+  --gold: #ffb62e; --yes: #6fd6a8; --no: #ff8a78; --fire: #ff7a1a; --ask-yes: #b79bff; --ask-wait: #ffd166; --ask-no: #ff8fc7; --nav: #1b1723; --r: 14px;
   --edges: calc(env(safe-area-inset-top) + env(safe-area-inset-bottom));   /* the clock and the home bar of an iPhone, when installed: 100dvh has them in it */
   color-scheme: dark; font: 16px/1.45 ui-rounded, "SF Pro Rounded", system-ui, "Segoe UI", Roboto, sans-serif;
 }
