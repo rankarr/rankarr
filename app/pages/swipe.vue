@@ -139,9 +139,12 @@ const lean = computed<{ way: Way, part: number } | null>(() => {
   return part > .15 ? { way: w, part: Math.min(.99, part) } : null
 })
 const lit = (w: Way) => ({ lit: (drag.out || way.value || glow.value?.way) === w })
-const moved = computed(() => {
+const spot = computed((): [number, number] => {
   const o = drag.out
-  const [x, y] = o === 'left' ? [-600, 0] : o === 'right' ? [600, 0] : o === 'up' ? [0, -800] : o === 'down' ? [0, 150] : o === 'hate' ? [0, 800] : [drag.x, drag.y]
+  return o === 'left' ? [-600, 0] : o === 'right' ? [600, 0] : o === 'up' ? [0, -800] : o === 'down' ? [0, 150] : o === 'hate' ? [0, 800] : [drag.x, drag.y]
+})
+const moved = computed(() => {
+  const o = drag.out; const [x, y] = spot.value
   return { transform: `translate(${x}px, ${y}px) rotate(${x / 24}deg)${o === 'down' ? ' scale(.85)' : ''}`, opacity: o === 'down' ? 0 : 1, transition: drag.on ? 'none' : 'transform .2s ease-out, opacity .2s' }
 })
 function key(e: KeyboardEvent) { const w = ({ ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down' } as Record<string, Way>)[e.key]; if (w && !rating.value) { e.preventDefault(); if (!e.repeat) go(w, undefined, w === 'right' && e.shiftKey && burns.value) } }
@@ -177,8 +180,9 @@ watch([deck, kind, part, season], () => { if (quiet) { quiet = false; return } l
               <p class="overview small">{{ c.overview }}</p>
             </div>
             <span v-if="c === top && !c.ask" class="count" :class="[near, { away: lean }]" role="status">{{ togo }} left</span>
-            <template v-if="c === top && lean"><i class="tint" :class="hot ? 'to-fire' : `to-${lean.way}`" :style="{ opacity: lean.part * .5 }" /><span class="stamp" :class="[`to-${lean.way}`, { sure: lean.part === 1, 'to-fire': hot }]" :style="{ opacity: lean.part === 1 ? 1 : lean.part * .75 }">{{ hot ? 'Must watch' : labels[lean.way] }}</span></template>
+            <i v-if="c === top && lean" class="tint" :class="hot ? 'to-fire' : `to-${lean.way}`" :style="{ opacity: lean.part * .5 }" />
           </article>
+          <span v-if="lean" class="stamp" :class="[`to-${lean.way}`, { sure: lean.part === 1, 'to-fire': hot, out: drag.out }]" :style="{ opacity: lean.part === 1 ? 1 : lean.part * .75, '--x': `${spot[0]}px`, '--y': `${spot[1]}px`, rotate: `${spot[0] / 24}deg` }">{{ hot ? 'Must watch' : labels[lean.way] }}</span>
         </div>
         <div v-if="rating" class="panel stack">
           <h2>How good was {{ top.name }}?</h2>
@@ -221,7 +225,7 @@ watch([deck, kind, part, season], () => { if (quiet) { quiet = false; return } l
 .lower button { padding: .3rem; min-height: 44px; font-size: min(.88rem, 4.6vw); font-weight: 500; white-space: nowrap; background: none; border-color: var(--line); color: var(--muted); }
 .tabs { display: grid; grid-template-columns: repeat(4, auto); margin: 0; padding: 3px 0; } .tabs button { position: relative; padding-inline: .3rem; font-size: clamp(.78rem, 3.75vw, 1rem); } .tabs i { position: absolute; top: .35rem; right: .45rem; width: 7px; height: 7px; border-radius: 50%; background: var(--gold); }
 .page { gap: .8rem; justify-items: stretch; }
-.deck { position: relative; width: min(100%, calc((100dvh - var(--edges) - 22.1rem) * .667)); min-width: 128px; aspect-ratio: 2 / 3; margin: 0 auto; }
+.deck { position: relative; container-type: inline-size; width: min(100%, calc((100dvh - var(--edges) - 22.1rem) * .667)); min-width: 128px; aspect-ratio: 2 / 3; margin: 0 auto; }
 article { position: absolute; inset: 0; border-radius: 18px; overflow: hidden; touch-action: none; user-select: none; cursor: grab; background: var(--panel); }
 article.under { transform: scale(.95) translateY(12px); filter: brightness(.5); }
 article :deep(img) { height: 100%; border-radius: 0; }
@@ -230,10 +234,14 @@ article :deep(img) { height: 100%; border-radius: 0; }
 .gold { color: var(--gold); } .asks { font-weight: 600; line-height: 1.3; margin: .3rem 0; } .about:has(.asks) .overview { -webkit-line-clamp: 2; }
 @media (max-height: 640px) { .asks { font-size: .92rem; } .about:has(.asks) > :not(h1, .asks) { display: none; } }   /* a small card: the name and the question */
 .overview { display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; margin-top: .4rem; }
-.stamp { position: absolute; top: 1.2rem; left: 50%; translate: -50% 0; padding: .4rem 1rem; border-radius: 10px; background: var(--text); color: var(--ink); font-weight: 800; font-size: 1.2rem; white-space: nowrap; }
+.stamp { position: absolute; z-index: 1; pointer-events: none; top: 1.2rem; left: 50%; translate: calc(-50% + var(--x)) max(var(--y), -.6rem); padding: .4rem 1rem; border-radius: 10px; background: var(--text); color: var(--ink); font-weight: 800; font-size: 1.2rem; white-space: nowrap; }
 .to-left { --to: var(--no); } .to-right { --to: var(--yes); } .to-up { --to: #8cc4ff; } .to-down { --to: #cbbfe0; } .to-hate { --to: #e5484d; } .to-fire { --to: var(--fire); } .tip { --to: var(--muted); font-weight: 500; }
 article.burning { background: var(--panel) !important; color: inherit !important; }
-.stamp { background: var(--to); transition: scale .12s; scale: .9; } .stamp.sure { scale: 1.08; } .stamp.to-right { left: 1.1rem; translate: none; } .stamp.to-left { left: auto; right: 1.1rem; translate: none; }   /* on the side that leaves the screen last */
+.stamp { background: var(--to); transition: scale .12s; scale: .9; } .stamp.sure { scale: 1.08; } 
+/* It lies on the card and goes along with it, as far as the edge of the screen: however far somebody swipes, they can read what it does. */
+.stamp.to-right { left: 1.1rem; translate: min(var(--x), 50vw + 50cqw - 2rem - 100%) max(var(--y), -.6rem); }
+.stamp.to-left { left: auto; right: 1.1rem; translate: max(var(--x), 2rem + 100% - 50vw - 50cqw) max(var(--y), -.6rem); }
+.stamp.out { translate: var(--x) var(--y); transition: translate .2s ease-out; }
 .count.away { opacity: 0; }
 .tint { position: absolute; inset: 0; background: var(--to); pointer-events: none; }
 .grid button { transition: background-color .25s, color .25s, border-color .25s; } .grid button.lit { background: var(--to); border-color: var(--to); color: var(--ink); opacity: 1; transition: none; }

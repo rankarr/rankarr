@@ -238,13 +238,24 @@ await step('friends see only their own groups, and in Settings their own sound a
   await l.getByLabel('Sound').selectOption('original'); await alice.getByText('Saved').waitFor(); await l.getByLabel('Subtitles').selectOption('de'); await alice.waitForFunction(async () => { const m = await (await fetch('/api/me')).json(); return m.languages.sound === 'original' && m.languages.words === 'de' })
   await alice.reload(); await l.waitFor(); assert.deepEqual([await l.getByLabel('Sound').inputValue(), await l.getByLabel('Subtitles').inputValue()], ['original', 'de']); await shot(alice, 'languages'); await nav(alice, 'Vote')
 })
+// However far a card is pulled, and also once a held one says "Must watch": what the swipe does can be read. The mouse is down, and on its way right.
+const stays = async (p, box, stamp) => {
+  const { width, height } = p.viewportSize(); const [x, y] = [box.x + 100, box.y + 150]; const [left, up] = await p.locator('.main-three button').allInnerTexts()
+  for (const [text, tx, ty] of [['Must watch', width - 2, y], [left, 2, y], [up, x, 2], ['Must watch', width - 2, y], [left, 2, 2]]) {
+    await p.mouse.move(x, y); await p.mouse.move(tx, ty, { steps: 6 }); await stamp.getByText(text, { exact: true }).waitFor(); await p.waitForTimeout(150); const b = await stamp.boundingBox()
+    assert.ok(b.x >= 0 && b.y >= 0 && b.x + b.width <= width && b.y + b.height <= height, `the stamp "${text}" stays on the screen: ${JSON.stringify(b)} of ${width} x ${height}`)
+    await shot(p, `stamp-${width}-${text.replace(' ', '-')}`)
+  }
+  await p.mouse.move(box.x + 260, box.y + 160)
+}
 await step('swiping: drag right stars, buttons work, undo brings it back', async () => {
   await nav(alice, 'Swipe'); const h = alice.locator('article:not(.under) h1'); await h.waitFor()
   await shot(alice, 'swipe')
   const first = await h.innerText(); const box = await alice.locator('article:not(.under)').boundingBox()
   await alice.mouse.move(box.x + 100, box.y + 150); await alice.mouse.down(); // which way: the stamp and the colour come up on the way there, then the button lights up, the edge glows and a line says what happened
   const stamp = alice.locator('.stamp'); const strong = l => l.evaluate(e => Number(e.style.opacity)); await alice.mouse.move(box.x + 150, box.y + 152, { steps: 3 }); assert.equal(await stamp.innerText(), 'Add'); assert.ok(await strong(stamp) < .7); const faint = await strong(alice.locator('.tint')); await shot(alice, 'swipe-lean')
-  await alice.mouse.move(box.x + 260, box.y + 160, { steps: 6 }); assert.deepEqual([await strong(stamp), await alice.locator('button.lit').allInnerTexts()], [1, ['Add']]); await alice.waitForTimeout(150); const sb = await stamp.boundingBox(); assert.ok(sb.x >= 0 && sb.x + sb.width <= await alice.evaluate(() => innerWidth), 'the stamp stays on the screen'); assert.ok(await strong(alice.locator('.tint')) > faint); await shot(alice, 'swipe-drag')
+  await alice.mouse.move(box.x + 260, box.y + 160, { steps: 6 }); assert.deepEqual([await strong(stamp), await alice.locator('button.lit').allInnerTexts()], [1, ['Add']]); assert.ok(await strong(alice.locator('.tint')) > faint); await shot(alice, 'swipe-drag')
+  await stays(alice, box, stamp)
   await alice.evaluate(() => { window.__glows = []; new MutationObserver(l => l.forEach(m => m.addedNodes.forEach(n => { if (n.classList?.contains('glow')) window.__glows.push(n.className) }))).observe(document.querySelector('main'), { childList: true }) })
   await alice.mouse.move(box.x + 100, box.y + 150); await alice.mouse.move(box.x + 260, box.y + 160); /* again: the pictures took so long that it was on fire */ await alice.mouse.up(); await alice.locator('.did', { hasText: `Added: ${first}` }).waitFor(); assert.ok((await alice.evaluate(() => window.__glows)).some(g => /\bright\b/.test(g))); await alice.locator('button.lit').waitFor({ state: 'detached' }); await shot(alice, 'swipe-did')
   await alice.waitForFunction(t => document.querySelector('article:not(.under) h1')?.textContent !== t, first)
