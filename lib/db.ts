@@ -254,6 +254,9 @@ CREATE TABLE IF NOT EXISTS tv_runs (  -- whose place in a series the TV's own ma
 CREATE TABLE IF NOT EXISTS direct (  -- series started from Browse, beside every queue: whose they are and where they began (who pressed it)
   title INTEGER PRIMARY KEY, list TEXT NOT NULL, person TEXT NOT NULL, at INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS abouts (  -- what a title's window says about it (About), fetched when somebody opens it (worker/about.ts); until: then it is asked for again
+  title INTEGER PRIMARY KEY, at INTEGER NOT NULL, until INTEGER NOT NULL, data TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS season_titles (  -- one anime season as AniList lists it, only what Seerr knows too
   year INTEGER NOT NULL, season TEXT NOT NULL, title INTEGER NOT NULL,
   place INTEGER NOT NULL, label TEXT NOT NULL, sequel INTEGER NOT NULL,   -- by popularity; AniList's name for it ("... Season 3"); not its first season
@@ -271,6 +274,9 @@ CREATE TABLE IF NOT EXISTS asks (  -- a question from the web app that somebody 
 );
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 `
+
+// text: null where TMDB's own is the better one; trailer: YouTube's id; cover: there is a picture to put behind it; shots: the episodes there is a picture of.
+export interface About { text: string | null, tags: string[], studio: string | null, from: string | null, trailer: string | null, cover: boolean, shots: number[], anilist: number | null, mal: number | null }
 
 // What Rankarr is about: everything on disk, and what somebody wants or has watched. The rest was only found (a search, a season's list).
 export const LIVE = `(t.found IS NULL OR t.on_disk = 1 OR EXISTS (SELECT 1 FROM stars l WHERE l.title = t.id) OR EXISTS (SELECT 1 FROM seen l WHERE l.title = t.id)

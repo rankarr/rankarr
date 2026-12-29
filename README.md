@@ -181,6 +181,6 @@ Everything Rankarr stores is in one folder, `/data`: a database, `rankarr.db`, a
 
 [AGPL-3.0](LICENSE). You may use, change and share Rankarr. If you let other people use a version you changed, even just over a network, you have to offer them its source code.
 
-Posters and details come from TMDB, partly through Seerr. This product uses the TMDB API but is not endorsed or certified by TMDB. The list of anime in each season comes from [AniList](https://anilist.co), matched with [Fribb's anime-lists](https://github.com/Fribb/anime-lists).
+Posters and details come from TMDB, partly through Seerr. This product uses the TMDB API but is not endorsed or certified by TMDB. Pictures of episodes come from TMDB or [TheTVDB](https://thetvdb.com), whichever Seerr uses. The list of anime in each season and what a title's window says about an anime come from [AniList](https://anilist.co), matched with [Fribb's anime-lists](https://github.com/Fribb/anime-lists).
 
 Rankarr isn't part of Jellyfin, Seerr, Sonarr or Radarr.

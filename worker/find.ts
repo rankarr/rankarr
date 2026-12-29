@@ -9,6 +9,7 @@ import { inJellyfin, listUsers } from './accounts.ts'
 import { airingOf, airsOf, HttpError, list, num, OVER, text, traitsOf, tmdbPoster, withSaid, type AniList, type Jellyfin, type Json, type Listed, type Seerr } from './apps.ts'
 import { fromSeerr, saidOf, saveAirs, saveTitle } from './sync.ts'
 import type { At, Seasons } from '../lib/upto.ts'
+import { about } from './about.ts'
 
 const DAY = 86_400_000
 async function each<T, R>(items: T[], many: number, fn: (x: T) => Promise<R>): Promise<R[]> {
@@ -160,6 +161,7 @@ export async function answer(db: DB, dir: string, sr: Seerr, al: AniList, log: (
       if (a.kind === 'search' && typeof v.q === 'string' && v.q.trim() && v.q.length <= 100 && Number.isInteger(v.page) && v.page >= 1 && v.page <= 50) said = await search(db, dir, sr, v.q.trim(), v.page)
       else if (a.kind === 'users' && jf) { listUsers(db, await jf.users()); said = { ok: true } }
       else if (a.kind === 'seasons' && jf && Number.isInteger(v.title) && Array.isArray(v.people) && v.people.length <= 100) said = await seasons(db, sr, jf, v.title, all(db, 'SELECT id FROM people').map(p => p.id as string).filter(p => v.people.includes(p)))
+      else if (a.kind === 'about' && Number.isInteger(v.title)) { await about(db, dir, sr, al, v.title, log); said = { ok: true } }
       else if (a.kind === 'season' && SEASONS.includes(v.season) && Number.isInteger(v.year) && v.year >= FIRST_YEAR && v.year <= new Date().getFullYear() + 1) {
         const r = await readSeason(db, dir, sr, al, v.year, v.season); log(`season ${v.season} ${v.year}: ${r.found} of ${r.listed}`); said = { ok: true }
       } else throw new Error('odd question')

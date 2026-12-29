@@ -40,7 +40,7 @@ const PEOPLE = ['casey', 'connie', 'alice', 'cooper', 'jude']
 const f = fakes(made, elsewhere, PEOPLE)
 Object.assign(f.tv, { speed: 60, slow: 2500 })   // an episode in 24 seconds, after a disk that has to wake up
 const byName = (n: string) => [...made, ...elsewhere].find(t => t.name.includes(n))!
-f.seasons.set(quarter(0), [...season.slice(0, 11).map((t, i) => ({ id: 1000 + i, name: t.name, tmdb: t.tmdb, day: day(-40 + i) })), { id: 1100, name: 'Pocket Planet 3 Season 2', day: day(-20), after: [1101] }, { id: 1199, name: 'Nobody Has Linked This', day: day(-10) }])
+f.seasons.set(quarter(0), [...season.slice(0, 11).map((t, i) => ({ id: 1000 + i, name: t.name, tmdb: t.tmdb, day: day(-40 + i), ...(!i && { more: { idMal: 9000, source: 'MANGA', description: `${'A lantern maker finds a street that is only there at night. Whoever buys a light in it sees, for as long as it burns, one thing they have forgotten. '.repeat(4)}<br><br>She wants to know who lit the first one.<br><br>(Source: Made Up)`, studios: { nodes: [{ name: 'Studio Made Up' }] }, trailer: { id: 'madeup_____', site: 'youtube' }, tags: [{ name: 'Lanterns', rank: 90 }, { name: 'Night', rank: 80 }] } }) })), { id: 1100, name: 'Pocket Planet 3 Season 2', day: day(-20), after: [1101] }, { id: 1199, name: 'Nobody Has Linked This', day: day(-10) }])
 f.seasons.set('1999 SPRING', [{ id: 1101, name: 'Pocket Planet 3', tmdb: byName('Pocket Planet 3').tmdb, day: '1999-04-01' }])
 f.seasons.set(quarter(1), [{ id: 1200, name: 'Moss Kingdom', tmdb: season[11]!.tmdb, day: day(20) }])
 const stars: Record<string, string> = {

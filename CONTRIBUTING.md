@@ -27,7 +27,7 @@ You need Docker, and nothing else: no Jellyfin, no Seerr, no Cloudflare. This st
 - **Type checks and unit tests** are part of `docker build`: no image unless they pass. With Node installed, `npm ci --ignore-scripts` and `npm run check` do the same.
 - **Browser tests** click through the made-up house as several people:
 
-      test/all.sh /tmp/rankarr-out browser-tv.mjs browser-upto.mjs browser-fit.mjs browser-first.mjs browser-line.mjs
+      test/all.sh /tmp/rankarr-out browser-tv.mjs browser-upto.mjs browser-fit.mjs browser-first.mjs browser-line.mjs browser-about.mjs
       test/all.sh /tmp/rankarr-out browser.mjs
 
   `browser.mjs` and `browser-first.mjs` run Rankarr in one container, the others in three (`compose.hardened.yml`). The big one, `browser.mjs`, goes by itself: beside the others it can run out of time. Logs and screenshots are in the folder you name.

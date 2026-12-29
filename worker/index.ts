@@ -4,6 +4,7 @@ import { watch } from 'node:fs'
 import { join } from 'node:path'
 import { all, one, open, run } from '../lib/db.ts'
 import { askDecided, askNightly, follow, nightOf } from './ahead.ts'
+import { forget } from './about.ts'
 import { anilist, jellyfin, seerr } from './apps.ts'
 import { answer, dueSeasons, readSeason, tidy } from './find.ts'
 import { starNews, sync } from './sync.ts'
@@ -72,7 +73,7 @@ async function seasonLoop() {
   while (!stop) {
     await sleep(60_000 / (FAST ? 20 : 1))
     if (!one(db, "SELECT 1 FROM meta WHERE key = 'synced'")) continue   // first what is in the house
-    if (Date.now() - tidied > 86_400_000) { tidied = Date.now(); const n = tidy(db, dir); if (n) log(`${n} titles from searches that nobody wanted are gone`) }
+    if (Date.now() - tidied > 86_400_000) { tidied = Date.now(); forget(db, dir); const n = tidy(db, dir); if (n) log(`${n} titles from searches that nobody wanted are gone`) }
     for (const s of dueSeasons(db)) {
       try { const r = await readSeason(db, dir, sr, al, s.year, s.season, s.past); log(`season ${s.season} ${s.year}: ${r.found} of ${r.listed}${r.over ? `, ${r.over} over by AniList's word` : ''}`); if (r.over) readAgain() }
       catch (e) { log(`season ${s.season} ${s.year}: ${e instanceof Error ? e.message : e}`); await sleep(15 * 60_000); break }

@@ -29,7 +29,8 @@ const years = useState<SeasonDeck['years']>('deck-years', () => [])
 const anime = computed(() => allTypes().some(t => t.id === 'anime'))   // only then there are seasons
 const decks = computed(() => (Object.keys(NAMES) as Deck[]).filter(d => d !== 'season' || anime.value))
 const toSeason = (q: typeof asked) => { if (q.ask || (deck.value === 'season' && !anime.value)) deck.value = 'new'; if (q.season && anime.value) { deck.value = 'season'; season.value = { year: Number(q.year), season: q.season as SeasonAt['season'] } } }
-toSeason(asked); watch(() => useRouter().currentRoute.value.query, q => { if (useRouter().currentRoute.value.path === '/swipe') toSeason(q) })
+toSeason(asked); let last = asked   // closing a title's window comes back to the same address: no reason to go back to the season in it
+watch(() => useRouter().currentRoute.value.query, (q) => { if (useRouter().currentRoute.value.path !== '/swipe' || q.t || (['ask', 'season', 'year'] as const).every(k => q[k] === last[k])) return; last = q; toSeason(q) })
 const where = computed(() => season.value ? `${SEASON_NAMES[season.value.season]} ${season.value.year}` : 'this season')
 const trouble = ref('')
 const cards = ref<Shown[] | null>(null)
@@ -43,7 +44,9 @@ const done = computed({ get: () => rounds.value[place.value] ?? 0, set: (n) => {
 const togo = computed(() => Math.min(left.value, ROUND - done.value))
 const near = computed(() => togo.value <= 2 ? 'last' : togo.value <= 5 ? 'near' : '')   // the closer to zero, the brighter
 // After an undo or a redo: a card that is back is one more to go.
-async function reload() { done.value += await load() }
+async function reload() { const n = await load(); done.value += n }
+// Something was done in the title's window: the card may be out of this deck, and then it counts as one done.
+watch(useTitleChanged(), async () => { await flying; if (!rating.value) await reload().catch(e => say(e.message)) })
 // Tapped right after a swipe: what is left has to be known first, or the answer to that already has the undo in it, and the card that is back isn't counted.
 async function back() { await flying; did.value = null; await turnBack('undo', reload) }
 const goTo = (m: Cards['more'][number]) => { deck.value = m.deck; kind.value = m.kind; parts.value = { ...parts.value, [m.kind]: '' } }
@@ -127,9 +130,13 @@ const hot = computed(() => fire.value || !!held.value)
 const news = ref(Number(localStorage.getItem('hold-known') ?? 0) < 8)
 function learnt(n = 8) { const all = Number(localStorage.getItem('hold-known') ?? 0) + n; localStorage.setItem('hold-known', String(all)); news.value = all < 8 }
 let from = { x: 0, y: 0 }
-function down(e: PointerEvent) { if (rating.value || drag.out) return; from = { x: e.clientX, y: e.clientY }; drag.on = true; (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId) }
+// A tap opens the title's window: down and up again on the same spot. By the click that follows, or that would land on the window and close it.
+let since = 0; let tapped = false
+const reading = () => !!useRouter().currentRoute.value.query.t
+function tap(c: Shown) { if (tapped && !rating.value && !drag.out) openTitle(c.id); tapped = false }
+function down(e: PointerEvent) { tapped = false; if (rating.value || drag.out) return; since = Date.now(); from = { x: e.clientX, y: e.clientY }; drag.on = true; (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId) }
 function move(e: PointerEvent) { if (drag.on) { drag.x = e.clientX - from.x; drag.y = Math.min(150, e.clientY - from.y); if (way.value !== 'right' || !burns.value) quench(); else kindle ??= setTimeout(() => { fire.value = true }, HOLD) } }
-function up(e: PointerEvent) { if (!drag.on) return; drag.on = false; const w = e.type === 'pointercancel' ? '' : way.value; const f = fire.value; quench(); if (w) go(w, undefined, f && w === 'right'); else Object.assign(drag, { x: 0, y: 0 }) }
+function up(e: PointerEvent) { if (!drag.on) return; drag.on = false; tapped = e.type === 'pointerup' && Math.hypot(e.clientX - from.x, e.clientY - from.y) < 8 && Date.now() - since < 700; const w = e.type === 'pointercancel' ? '' : way.value; const f = fire.value; quench(); if (w) go(w, undefined, f && w === 'right'); else Object.assign(drag, { x: 0, y: 0 }) }
 const way = computed<Way | ''>(() => Math.abs(drag.x) > 90 ? drag.x < 0 ? 'left' : 'right' : drag.y < -100 ? 'up' : drag.y > 90 ? 'down' : '')
 // Where it is heading before it is far enough to count: 0 to 1.
 const lean = computed<{ way: Way, part: number } | null>(() => {
@@ -147,7 +154,7 @@ const moved = computed(() => {
   const o = drag.out; const [x, y] = spot.value
   return { transform: `translate(${x}px, ${y}px) rotate(${x / 24}deg)${o === 'down' ? ' scale(.85)' : ''}`, opacity: o === 'down' ? 0 : 1, transition: drag.on ? 'none' : 'transform .2s ease-out, opacity .2s' }
 })
-function key(e: KeyboardEvent) { const w = ({ ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down' } as Record<string, Way>)[e.key]; if (w && !rating.value) { e.preventDefault(); if (!e.repeat) go(w, undefined, w === 'right' && e.shiftKey && burns.value) } }
+function key(e: KeyboardEvent) { const w = ({ ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down' } as Record<string, Way>)[e.key]; if (w && !rating.value && !reading()) { e.preventDefault(); if (!e.repeat) go(w, undefined, w === 'right' && e.shiftKey && burns.value) } }
 onMounted(() => addEventListener('keydown', key))
 onUnmounted(() => { removeEventListener('keydown', key); refreshMe().catch(() => {}) })
 let quiet = false   // the server has just said which season it is: the cards are there already
@@ -165,7 +172,7 @@ watch([deck, kind, part, season], () => { if (quiet) { quiet = false; return } l
       <template v-if="top">
         <div class="deck">
           <article v-for="c in pile" :key="c.id" :style="c === top ? moved : undefined" :class="{ under: c !== top, burning: c === top && hot }" :aria-hidden="c !== top"
-            v-on="c === top ? { pointerdown: down, pointermove: move, pointerup: up, pointercancel: up } : {}">
+            v-on="c === top ? { pointerdown: down, pointermove: move, pointerup: up, pointercancel: up, click: () => tap(c) } : {}">
             <PosterImg :c="c" bare />
             <div class="about">
               <h1>{{ c.name }}</h1>
@@ -179,6 +186,7 @@ watch([deck, kind, part, season], () => { if (quiet) { quiet = false; return } l
               <p v-if="!c.onDisk && !c.airs" class="small">Not downloaded yet</p>
               <p class="overview small">{{ c.overview }}</p>
             </div>
+            <button v-if="c === top && !rating" class="info" :aria-label="`About ${c.name}`" @pointerdown.stop @click.stop="openTitle(c.id)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 11v6M12 7.2v.1" /></svg></button>
             <span v-if="c === top && !c.ask" class="count" :class="[near, { away: lean }]" role="status">{{ togo }} left</span>
             <i v-if="c === top && lean" class="tint" :class="hot ? 'to-fire' : `to-${lean.way}`" :style="{ opacity: lean.part * .5 }" />
           </article>
@@ -234,6 +242,7 @@ article :deep(img) { height: 100%; border-radius: 0; }
 .gold { color: var(--gold); } .asks { font-weight: 600; line-height: 1.3; margin: .3rem 0; } .about:has(.asks) .overview { -webkit-line-clamp: 2; }
 @media (max-height: 640px) { .asks { font-size: .92rem; } .about:has(.asks) > :not(h1, .asks) { display: none; } }   /* a small card: the name and the question */
 .overview { display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; margin-top: .4rem; }
+.info { position: absolute; top: .35rem; left: .35rem; display: grid; place-items: center; width: 44px; min-width: 0; min-height: 44px; padding: 0; border: 0; background: none; } .info svg { width: 28px; height: 28px; padding: 3px; border-radius: 50%; background: #15121bcc; fill: none; stroke: var(--text); stroke-width: 2.8; stroke-linecap: round; }
 .stamp { position: absolute; z-index: 1; pointer-events: none; top: 1.2rem; left: 50%; translate: calc(-50% + var(--x)) max(var(--y), -.6rem); padding: .4rem 1rem; border-radius: 10px; background: var(--text); color: var(--ink); font-weight: 800; font-size: 1.2rem; white-space: nowrap; }
 .to-left { --to: var(--no); } .to-right { --to: var(--yes); } .to-up { --to: #8cc4ff; } .to-down { --to: #cbbfe0; } .to-hate { --to: #e5484d; } .to-fire { --to: var(--fire); } .tip { --to: var(--muted); font-weight: 500; }
 article.burning { background: var(--panel) !important; color: inherit !important; }

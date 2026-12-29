@@ -209,18 +209,34 @@ export async function tmdbPoster(path: string) {
   if (!/^\/[\w-]+\.(jpg|png)$/.test(path)) throw new Error('odd poster path')
   return picture(await (await call('TMDB poster', `https://image.tmdb.org/t/p/w500${path}`)).arrayBuffer())
 }
+// A picture of an episode or a wide one of the title, from where Seerr says it is: TMDB or, for episodes, TheTVDB. Nowhere else.
+export async function still(path: string) {
+  const at = /^\/[\w-]+\.(jpg|png)$/.test(path) ? `https://image.tmdb.org/t/p/w780${path}` : /^https:\/\/artworks\.thetvdb\.com\/banners\/[\w/-]+\.(jpe?g|png|webp)$/.test(path) ? path : null
+  if (!at) throw new Error('odd picture path')
+  const b = await (await call('picture', at)).arrayBuffer(); if (b.byteLength > 4e6) throw new Error('picture too large')
+  return picture(b)
+}
 // What is in an anime season, and each show's number at TMDB, which is Seerr's: AniList (no key needed) and the community list that
 // anime-guard uses too. Nothing about anybody goes there.
 export interface Listed { id: number, english: string | null, romaji: string | null, starts: string | null, year: number, episodes: number | null, before: number[], state: string | null, ends: string | null }
 export function anilist(api: string, listUrl: string) {
-  let ids: Map<number, number> | undefined; let at = 0
+  let ids: Map<number, number> | undefined; let at = 0; let every = new Map<string, { id: number, extra: boolean }[]>(); let rest = 0
+  const ask = async (what: string, query: string, variables: object) => json(await call(what, api, { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, body: JSON.stringify({ query, variables }) }))
+  // For one title's window. It takes 30 questions a minute, and one too many means a minute's silence: then nothing is asked at all, or it takes offence.
+  const about = async (args: string, variables: object): Promise<Json[]> => {
+    if (Date.now() < rest) throw new Error('AniList: asked too much, waiting a minute')
+    const r = await ask('AniList', `query (${'i' in variables ? '$i: [Int]' : '$q: String'}) { Page(perPage: 50) { media(${args}, type: ANIME) { id idMal format description(asHtml: false) source(version: 3) synonyms title { english romaji native } startDate { year month day }
+      tags { name rank isMediaSpoiler isGeneralSpoiler isAdult } studios(isMain: true) { nodes { name } } trailer { id site } } } }`, variables).catch((e) => { if (e instanceof HttpError && e.status === 429) rest = Date.now() + 60_000; throw e })
+    if (!Array.isArray(r?.data?.Page?.media)) throw new Error('AniList: odd answer')
+    return list(r.data.Page.media)
+  }
   return {
     async season(year: number, season: string): Promise<Listed[]> {
       const query = `query ($p: Int, $s: MediaSeason, $y: Int) { Page(page: $p, perPage: 50) { pageInfo { hasNextPage } media(season: $s, seasonYear: $y, type: ANIME, isAdult: false, countryOfOrigin: JP,
         format_in: [TV, TV_SHORT, ONA], sort: POPULARITY_DESC) { id episodes status title { english romaji } startDate { year month day } endDate { year month day } relations { edges { relationType node { id type } } } } } }`
       const out: Listed[] = []
       for (let p = 1, more = true; more && p <= 10; p++) {
-        const r = await json(await call('AniList season', api, { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, body: JSON.stringify({ query, variables: { p, s: season === 'autumn' ? 'FALL' : season.toUpperCase(), y: year } }) }))
+        const r = await ask('AniList season', query, { p, s: season === 'autumn' ? 'FALL' : season.toUpperCase(), y: year })
         if (!Array.isArray(r?.data?.Page?.media)) throw new Error('AniList season: odd answer')
         more = r.data.Page.pageInfo?.hasNextPage === true
         for (const m of list(r.data.Page.media)) {
@@ -235,13 +251,22 @@ export function anilist(api: string, listUrl: string) {
     async ids() {   // read at most once a day, some 7 MB; if that fails, yesterday's is as good
       if (ids && Date.now() - at < 20 * 3_600_000) return ids
       try {
-        const m = new Map<number, number>()
-        for (const x of list(await json(await call('anime list', listUrl)))) { const v = x.themoviedb_id?.tv; const a = num(x.anilist_id); const t = num(Array.isArray(v) ? v[0] : v); if (a && t) m.set(a, t) }
+        const m = new Map<number, number>(); const all: typeof every = new Map()
+        for (const x of list(await json(await call('anime list', listUrl)))) { const v = x.themoviedb_id?.tv; const a = num(x.anilist_id); const t = num(Array.isArray(v) ? v[0] : v); if (a && t) m.set(a, t)
+          const film = x.themoviedb_id?.movie; if (a) for (const k of [t && `series ${t}`, ...(Array.isArray(film) ? film : [film]).map(f => num(f) && `film ${num(f)}`)]) if (k) all.set(k, [...all.get(k) ?? [], { id: a, extra: num(x.season?.tmdb) === 0 }])
+        }
         if (!m.size) throw new Error('anime list: empty')
-        ids = m; at = Date.now()
+        ids = m; every = all; at = Date.now()
       } catch (e) { if (!ids) throw e }
       return ids
     },
+    // Everything AniList has under that number: each season is one of its own there. Without the specials, where there is more than those.
+    async of(kind: string, tmdb: number) {
+      await this.ids(); const l = every.get(`${kind} ${tmdb}`) ?? []; const main = l.filter(x => !x.extra)
+      return (main.length ? main : l).map(x => x.id).slice(0, 50)
+    },
+    media: (ids: number[]) => about('id_in: $i', { i: ids }),
+    find: (name: string) => about('search: $q', { q: name.slice(0, 200) }),
   }
 }
 export type AniList = ReturnType<typeof anilist>

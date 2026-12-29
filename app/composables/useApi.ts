@@ -3,6 +3,7 @@ import type { askCards, cards, card, fancy, forwards, library, seasonCards, view
 import type { directView, tvView } from '../../lib/tv'
 
 // Types only: "import type" and these lines disappear when the pages are built, nothing of lib/ reaches the browser.
+export type { About } from '../../lib/db'
 export type Card = ReturnType<typeof card>
 export type AskCard = ReturnType<typeof askCards>[number]
 export type Cards = ReturnType<typeof cards> & { asks: AskCard[], more: { deck: 'mine' | 'new' | 'watched', kind: Kind, left: number }[] }

@@ -45,7 +45,10 @@ function watched() {
   else if (props.t.seen) act('unseen', `${props.t.name}: not watched after all`, {}, undo)
   else act('seen', `${props.t.name}: watched`, {}, undo)
 }
-const more = ref(false)
+// More about it, asked for when the window opens. Without an answer there is what the list knows: no reason to complain.
+const about = ref<About | null>(null); const told = useState<Record<number, About>>('abouts', () => ({}))
+onMounted(async () => { const id = props.t.id; about.value = told.value[id] ?? null; try { about.value = told.value[id] = await api<About>(`about?title=${id}`) } catch { /* as it is */ } })
+const made = computed(() => [about.value?.studio, about.value?.from].filter(Boolean).join(' · '))
 const toPick = () => navigateTo(`/pick?kind=${props.t.kind}&part=${props.t.part ?? ''}`, { replace: true })
 async function rank() { if (await act('rank', `${props.t.name} is ${props.t.want ? 'no longer pinned, and ' : ''}up for a place`)) await toPick() }
 // Pinned: number 1 until they have seen it or take the pin out. One in each category, so it asks before another one loses its pin.
@@ -98,8 +101,11 @@ onUnmounted(() => { removeEventListener('keydown', key); document.body.style.ove
         </div>
         <button class="plain x" aria-label="Close" @click="emit('close')">✕</button>
       </div>
-      <p class="small about" :class="{ more }">{{ t.overview || 'No description.' }}</p>
-      <button v-if="(t.overview?.length ?? 0) > 170" class="plain small longer" :aria-expanded="more" @click="more = !more">{{ more ? 'Less' : 'More' }}</button>
+      <div class="story">
+        <p class="small about">{{ about?.text || t.overview || 'No description.' }}</p>
+        <p v-if="about?.tags.length" class="muted small">{{ about.tags.join(' · ') }}</p>
+        <p v-if="made" class="muted small">{{ made }}</p>
+      </div>
       <div v-if="asking" class="hint stack">
         <p class="small">{{ askText(asking) }}</p>
         <div class="row"><button class="yes" :aria-pressed="t.stop === 'now'" :disabled="busy" @click="answer('right')">{{ askWays(asking).right }}</button><button class="yes" :aria-pressed="t.stop === 'wait'" :disabled="busy" @click="answer('up')">{{ askWays(asking).up }}</button><button v-if="t.back" class="no" :disabled="busy" @click="answer('left')">{{ askWays(asking).left }}</button></div>
@@ -145,6 +151,14 @@ onUnmounted(() => { removeEventListener('keydown', key); document.body.style.ove
         <button class="plain small" :aria-expanded="types" @click="types = !types">{{ t.part ? `${typeName(t.part)}: wrong category?` : 'Which category?' }}</button>
         <div v-if="types" class="row" role="group" aria-label="Category"><button v-for="x in allTypes()" :key="x.id" :class="{ chosen: t.part === x.id }" :aria-pressed="t.part === x.id" :disabled="busy || t.part === x.id" @click="setType(x.id)">{{ x.name }}</button></div>
       </div>
+      <template v-if="about">
+        <ShowStrip :id="t.id" :name="t.name" :a="about" />
+        <p v-if="about.trailer || about.anilist || about.mal" class="small links">
+          <a v-if="about.anilist" :href="`https://anilist.co/anime/${about.anilist}`" target="_blank" rel="noreferrer">AniList</a>
+          <a v-if="about.mal" :href="`https://myanimelist.net/anime/${about.mal}`" target="_blank" rel="noreferrer">MyAnimeList</a>
+          <a v-if="about.trailer" :href="`https://www.youtube.com/watch?v=${about.trailer}`" target="_blank" rel="noreferrer">Trailer on YouTube</a>
+        </p>
+      </template>
     </section>
   </div>
 </template>
@@ -157,7 +171,7 @@ h1 { font-size: 1.3rem; line-height: 1.2; }
 .wide, .pair button { display: flex; align-items: center; gap: .55rem; border-radius: 14px; } .wide { justify-content: center; } .pair { display: flex; flex-wrap: wrap; gap: .5rem; } .pair button { flex: 1 1 0; min-width: max-content; white-space: nowrap; gap: .4rem; padding: .3rem .5rem .3rem .6rem; font-size: .9rem; } @media (min-width: 420px) { .pair button { gap: .55rem; padding-inline: .8rem; font-size: 1rem; } }
 .one { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 3px; padding: 3px; border: 1px solid var(--line); border-radius: 14px; background: var(--ink); } .one button { border: 0; background: none; border-radius: 11px; color: var(--muted); display: grid; justify-items: center; align-content: center; gap: .15rem; padding: .3rem .2rem; min-height: 50px; font-size: .84rem; line-height: 1.15; }
 .one [aria-pressed="true"] { background: var(--yes); color: #06281a; } .one .no[aria-pressed="true"] { background: var(--no); color: #350c05; } .one [aria-pressed="mixed"] { color: var(--yes); box-shadow: inset 0 0 0 1px var(--yes); }
-.about { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; } .about.more { display: block; } .longer { justify-self: start; min-height: 32px; margin: -.8rem 0 -.4rem; padding: 0; text-decoration: underline; }
+.story { display: grid; gap: .5rem; } .about { white-space: pre-line; overflow-wrap: anywhere; } .links { display: flex; flex-wrap: wrap; gap: .3rem 1.2rem; } .links a { color: var(--muted); padding-block: .4rem; }
 .hint .row { display: grid; grid-template-columns: repeat(auto-fit, minmax(7.4rem, 1fr)); gap: .5rem; } .hint .row button { border-radius: 14px; padding: .3rem .5rem; line-height: 1.15; }
 button.fire { color: var(--fire); } button.fire[aria-pressed="true"] { background: var(--fire); color: #2b0f00; } .want { color: var(--gold); } .want[aria-pressed="true"] { background: var(--gold); color: #241700; }
 .types { justify-items: start; } .types .plain { padding-inline: 0; text-decoration: underline; } .types .row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .5rem; width: 100%; } .types .row button { padding-inline: .3rem; border-radius: 14px; } .types .chosen { border-color: var(--gold); color: var(--gold); opacity: 1; }

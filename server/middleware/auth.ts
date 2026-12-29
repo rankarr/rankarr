@@ -8,7 +8,7 @@ import { bare, byJellyfin, escaped } from '../utils/signin'
 
 export default defineEventHandler(async (event) => {
   setHeaders(event, {
-    'Content-Security-Policy': "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+    'Content-Security-Policy': "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'" + (ADMIN ? '' : '; frame-src https://www.youtube-nocookie.com'),   // the trailers
     'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'same-origin',
   })
   if (event.path === '/health') return

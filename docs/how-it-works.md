@@ -84,6 +84,8 @@ There are three ways to tell Rankarr more than a pick does:
 | **Pin** | Makes a title your number 1, whatever its score, until you have seen it or remove the pin. You can pin one title in each category, and Rankarr asks before it moves the pin from another one. A pin also counts as one pick over the two titles that were at the top |
 | **Rank it again** | Resets the title's score, and makes the next question about it |
 
+**More about a title** is in its window: tap a poster anywhere, or the top card in Swipe. What you do there counts for the card too. The worker fetches it when somebody opens the window: the trailer (YouTube, which hears nothing before you press play), a picture of each of the first four episodes and, for anime, AniList's description, tags and studio. AniList has every season apart, so Rankarr takes the first: a later one tells how the one before it ended. It is kept for a week at most, as AniList doesn't want to be copied.
+
 **When you have seen a title**, Rankarr keeps its score, its place and the date, to compare with your rating later. If you marked it as watched by mistake, undo "Watched" and it returns to its old place. If you carry on with a new season, the series starts with the score it had, but with more uncertainty. Rankarr also keeps every rating you ever gave, and uses the last one.
 
 This table shows how many picks a ranking takes, and how many of the top five are right by then. It comes from a simulation of a person whose taste doesn't change, without the weekly limit.
