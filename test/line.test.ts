@@ -1,5 +1,6 @@
 // A connection that is slow, breaks off in either direction, hangs, or has something in between that answers instead of Rankarr.
 import assert from 'node:assert/strict'
+import { globSync, readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { makeLine } from '../app/utils/line.ts'
 import { once } from '../server/utils/once.ts'
@@ -81,4 +82,9 @@ test('sent twice, done once: also while it is still being done; but what isn\'t 
   assert.equal(await once('connie', 'k1', slow), 2)   // somebody else's
   assert.equal(await once('casey', 'k2', slow, () => false), 3); assert.equal(await once('casey', 'k2', slow), 4)
   const no = async () => { n++; throw new Error('no') }; await assert.rejects(once('casey', 'k3', no)); await assert.rejects(once('casey', 'k3', no)); assert.equal(n, 5)
+})
+
+test('no page goes to the server by itself: only line.ts sends, and what isn\'t Rankarr\'s own data is known here', () => {
+  const own = globSync('app/**/*.{vue,ts}').flatMap(f => readFileSync(f, 'utf8').split('\n').filter(l => /\bfetch\(|\$fetch|useFetch|XMLHttpRequest|sendBeacon/.test(l)).map(l => `${f}: ${l.trim().slice(0, 60)}`))
+  assert.deepEqual(own.filter(l => !l.startsWith('app/utils/line.ts:')).map(l => l.split(':')[0]).sort(), ['app/app.vue', 'app/composables/useApi.ts'], own.join('\n'))   // the newest version; line.ts's own
 })

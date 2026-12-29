@@ -43,10 +43,9 @@ const answer = async (c: Card, how: 'want' | 'low' | 'remove', done: string) => 
 const rewatch = ref<Fancy[]>([]); const again = computed(() => rewatch.value.find(f => f.part === part.value))   // of the type on screen
 // A type with nothing to rank but something you have seen has its tab too.
 const tabs = computed(() => allTypes().map(x => x.id).filter(x => all.value?.some(p => p.part === x) || rewatch.value.some(f => f.part === x)).map(x => ({ part: x, ask: !!all.value?.find(p => p.part === x)?.ask })))
-let nth = 0   // only the latest answer counts
 async function load() {
-  const n = ++nth; const k = kind.value; const [got, a] = await Promise.all([api<PickPart[]>(`pick?kind=${k}`), api<Fancy[]>(`fancy?kind=${k}`)])
-  if (k !== kind.value || n !== nth) return
+  const k = kind.value; const [got, a] = await Promise.all([api<PickPart[]>(`pick?kind=${k}`), api<Fancy[]>(`fancy?kind=${k}`)])
+  if (k !== kind.value) return
   rewatch.value = a
   all.value = got
   if (tabs.value.some(x => x.part === wanted)) part.value = wanted as PartName

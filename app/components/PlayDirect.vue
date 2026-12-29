@@ -3,7 +3,7 @@
 const props = defineProps<{ t: Title }>()
 const d = ref<DirectView | null>(null)
 const busy = ref(false); const starting = ref(false)
-const load = async () => { if (!busy.value) { const got = await api<DirectView>(`tv?title=${props.t.id}`); if (!busy.value) d.value = got } }
+const load = async () => { d.value = await api<DirectView>(`tv?title=${props.t.id}`) }
 async function send(path: string, body: Record<string, unknown>) {
   busy.value = true
   try { await api(path, body) } catch (e) { say((e as Error).message) } finally { busy.value = false; starting.value = false; load().catch(() => {}) }

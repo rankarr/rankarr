@@ -87,10 +87,9 @@ export async function turnBack(what: 'undo' | 'redo', after: () => Promise<unkno
 // The window of one title (TitlePopup), from any poster; what is done there counts up, for the page underneath to look again.
 export const openTitle = (id: number) => { useRouter().push({ query: { t: id } }) }
 // Everything Rankarr knows, and the title whose window is open: that can be one that was only found.
-let asked = 0; let shown = 0   // an answer that comes after a newer one is old news
 export async function loadLibrary() {
-  const t = Number(useRouter().currentRoute.value.query.t) || 0; const all = useState<Title[] | null>('library', () => null); const mine = ++asked
-  const got = await api<Title[]>(t ? `library?also=${t}` : 'library'); if (mine > shown) { shown = mine; all.value = got }
+  const open = () => Number(useRouter().currentRoute.value.query.t) || 0; const t = open(); const all = useState<Title[] | null>('library', () => null)
+  const got = await api<Title[]>(t ? `library?also=${t}` : 'library'); if (!open() || open() === t) all.value = got   // else another window is open, which asks for its own
 }
 export const useTitleChanged = () => useState('title-changed', () => 0)
 // Something was done in a title's window: everything looks again. Called, not emitted: Vue drops what a closed window emits,

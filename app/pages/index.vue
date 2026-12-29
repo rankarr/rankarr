@@ -21,14 +21,10 @@ if (!me.value!.lists.some(l => l.id === chosen.value)) chosen.value = (me.value!
 const v = ref<ListView | null>(null)
 const busy = ref(false)
 
-// Everyone's votes show up by themselves: ask again every few seconds while the page is on screen. An answer that was asked for before what is on
-// screen now is old: it would put back what somebody just changed, until the next one.
-let asked = 0; let shown = 0
+// Everyone's votes show up by themselves: ask again every few seconds while the page is on screen.
 async function load() {
-  const id = chosen.value
-  if (!id || busy.value) return
-  const n = ++asked; const got = await api<ListView>(`list/${id}`)
-  if (id === chosen.value && !busy.value && n > shown) { shown = n; v.value = got }
+  const id = chosen.value; if (!id) return
+  const got = await api<ListView>(`list/${id}`); if (id === chosen.value) v.value = got
 }
 const offeredName = (id: unknown) => v.value!.queues.flatMap(q => q.round ? [...q.round.next, ...q.round.mine] : []).find(c => c.id === id)?.name ?? 'It'
 async function act(body: Record<string, unknown>) {
@@ -40,7 +36,8 @@ async function act(body: Record<string, unknown>) {
   if (body.do === 'seen' && it?.kind === 'series' && !confirm(`Mark every episode of ${it.name} as watched for you?`)) return
   busy.value = true
   try {
-    const got = await api<ListView & { until: number | null }>(`list/${chosen.value}`, body); shown = ++asked; v.value = got
+    const id = chosen.value; const got = await api<ListView & { until: number | null }>(`list/${id}`, body); if (id !== chosen.value) return   // on another group by now
+    v.value = got
     if (body.do === 'rest' && it && got.until) say(`${it.name}: not before ${until(got.until)} ${group.value ? `in ${v.value.name}` : 'on your own list'}.${offered() ? ` Still in the vote: ${stands(offered()!)}.` : ''}`, mine)
     if (body.do === 'done' && it) say(`Done with ${it.name}: it won't come up for you again.${offered() ? ` Still in the vote: ${stands(offered()!)}.` : ''}`, mine)
     if (body.do === 'choose-hate' && bad) say(bad.onDisk ? `Tonight: ${bad.name}. You asked for it.` : `Asked for ${bad.name}${bad.kind === 'series' ? ', the first season' : ''}`)
@@ -53,7 +50,7 @@ async function act(body: Record<string, unknown>) {
     const last = [...got.queues, ...got.films].map(x => x.undo).find(u => u && ({ confirm: 'voted in', skip: it?.kind === 'film' ? 'skipped' : 'swapped', choose: 'chosen' } as Record<string, string>)[String(body.do)] === u.what && u.title === body.title)
     if (last) say(body.do === 'confirm' ? `${last.name} is locked in.${got.queues.some(q => q.undo?.id === last.id && q.round) ? ' Next up: what comes after it.' : ''}` : body.do === 'choose' ? `Tonight: ${last.name}.` : `${last.name} is out for three days.`, () => act({ do: 'undo', id: last.id }))
   }
-  catch (e) { say((e as Error).message); busy.value = false; await load().catch(() => {}) }
+  catch (e) { say((e as Error).message); await load().catch(() => {}) }
   finally { busy.value = false }
 }
 // Marked from the search on the red page. It isn't always in the vote at once, and then it says why.
