@@ -1,4 +1,4 @@
-// The lounge TV: starts what somebody pressed in Rankarr, follows what plays there, and keeps the TV's own marks in order.
+// The TV: starts what somebody pressed in Rankarr, follows what plays there, and keeps the TV's own marks in order.
 // The TV is signed in to Jellyfin as a user of its own (TV_USER). docs/how-it-works.md "Play on TV".
 import { inJellyfin } from './accounts.ts'
 import { all, one, run, TV_USER, type DB } from '../lib/db.ts'
@@ -15,7 +15,7 @@ const START = 90_000        // a disk that has to wake up takes 15 s
 const FOLLOWS = 10 * 60_000 // the next episode, or the same again: still the same people
 const LATE = { play: 20_000, pause: 8_000, skip: 8_000, stop: 8_000 } as const   // nobody is waiting any more: never start or stop something by itself later
 const SAYS = 15_000         // the TV tells Jellyfin only now and then that it is paused: 7 s seen
-const LEAD = 2_000          // the notification leaves this long before the intro: about what it is under way. Not earlier, to be held by the phone: a locked one stops the timer (tried 2026-12-25)
+const LEAD = 2_000          // the notification leaves this long before the intro: about what it is under way. Not earlier, to be held by the phone: a locked one stops the timer
 const END = 0.9             // Jellyfin's own "watched"; on to the next episode counts from 0.8, during the credits
 type Marks = [item: string, played: boolean, ticks: number][]
 const mark = (i: Json | undefined) => ({ played: i?.UserData?.Played === true, ticks: Number(i?.UserData?.PlaybackPositionTicks) || 0 })
@@ -37,7 +37,7 @@ export function tv(db: DB, jf: Jellyfin, write: Set<string>, log: (m: string) =>
     user = id ? { id, at: Date.now() } : null; return id
   }
   // The TV itself: signed in as its own user. A browser that is signed in as the TV comes second. What Rankarr does with its key to that
-  // user's marks shows up in Jellyfin as a session of the TV's user as well, on the device "Jellyfin Server" (seen 2026-12-25): that is no TV.
+  // user's marks shows up in Jellyfin as a session of the TV's user as well, on the device "Jellyfin Server": that is no TV.
   async function screen() {
     const s = (await jf.sessions()).filter(s => String(s.UserName).toLowerCase() === TV_USER && text(s.Id) && s.DeviceName !== 'Jellyfin Server')
     const app = house(db).tvApp
@@ -149,7 +149,7 @@ export function tv(db: DB, jf: Jellyfin, write: Set<string>, log: (m: string) =>
     if (s.SupportsRemoteControl !== true) throw new Refused(`The TV is not listening. Wake it up, or close ${house(db).tvApp} there and open it again.`)
     const cur = playing(db)
     if (cur?.state === 'starting' && Date.now() - cur.at < START) throw new Refused('It is starting already.')
-    // Their own makes room by itself; what others watch, or was started by hand, doesn't (Connie, 2026-12-25).
+    // Their own makes room by itself; what others watch, or was started by hand, doesn't.
     const own = s.NowPlayingItem && cur?.state === 'on' && cur.list === list && String(s.NowPlayingItem.Id) === cur.item
     if (own && cur!.title === title) throw new Refused('It is on the TV already.')
     if (s.NowPlayingItem && !own) throw new Refused('Something else is on the TV. Stop it first.')
@@ -168,7 +168,7 @@ export function tv(db: DB, jf: Jellyfin, write: Set<string>, log: (m: string) =>
     if (!/^\w[\w-]*$/.test(item)) throw new Error('odd item')
     if (own) await quiet(String(s.Id))
     if (cur) await close(u, cur)   // just now, or ended while nobody looked
-    if (resume) resume = Math.max(1, resume - 10 * SECOND)   // a few seconds again, always (owner): an exact one is hard to follow
+    if (resume) resume = Math.max(1, resume - 10 * SECOND)   // a few seconds again, always: an exact one is hard to follow
     const want = await tracksOf(u, item, !resume)
     await jf.playNow(String(s.Id), item, want.sound, resume, want.words)
     track = { item, index: want.sound, fresh: !resume, until: Date.now() + START + 30_000 }
@@ -226,7 +226,7 @@ export function tv(db: DB, jf: Jellyfin, write: Set<string>, log: (m: string) =>
     const c: Clock = { from: i.from / 10_000, to: i.to / 10_000, pos: Math.round(at.ticks / 10_000), at: now, still: at.still }
     const on = Number(c.pos < c.to - LEAST); const was = p.intro && p.clock ? JSON.parse(p.clock) as Clock : null
     if (on !== p.intro || (on && (!was || was.still !== c.still || Math.abs(place(was, now) - c.pos) > 700))) run(db, 'UPDATE plays SET intro = ?, clock = ? WHERE id = ?', on, JSON.stringify(c), p.id)
-    // Their phone wakes up for it (owner), once for each video and at any hour, somebody is watching. Not one that isn't there tonight.
+    // Their phone wakes up for it, once for each video and at any hour, somebody is watching. Not one that isn't there tonight.
     const who = p.list && one(db, 'SELECT owner FROM lists WHERE id = ?', p.list)?.owner as string | undefined
     if (!on || c.still || c.from - c.pos > LEAD || intro.told || !who || names(p.away).includes(who)) return
     const until = now + c.to - c.pos
@@ -283,7 +283,7 @@ export function tv(db: DB, jf: Jellyfin, write: Set<string>, log: (m: string) =>
       if (p.state === 'starting') {
         run(db, "UPDATE plays SET state = 'on', at = ? WHERE id = ?", Date.now(), p.id)
         const id = String(s!.Id); log(`tv: began after ${((Date.now() - p.at) / 1000).toFixed(1)} s`)
-        // Straight away (owner). Full screen is a switch, so once only; the TV leaves it by itself at the end.
+        // Straight away. Full screen is a switch, so once only; the TV leaves it by itself at the end.
         if (house(db).fullScreen) try { await jf.fullScreen(id) } catch (e) { log(`tv: ${e instanceof Error ? e.message : e}`) }
         at = { play: p.id, ticks: p.start, still: false, runtime: num(i!.RunTimeTicks) ?? 0, saved: Date.now(), jump: p.start && !right(p, num(s!.PlayState?.PositionTicks) ?? 0) ? Date.now() : 0 }
         return

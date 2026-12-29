@@ -22,7 +22,7 @@ export function filmOut(d: Json, now: number) {
   return home.length ? home.some(r => past(r.release_date, now)) : past(d.releaseDate, now - CINEMA_DAYS * DAY)
 }
 // Every episode has been on, or it stopped halfway with a date for more: then somebody here has said "Watch now". Seerr's "last episode"
-// counts seasons in another way than its list of seasons, so each season's own dates are looked at (checked on Jujutsu Kaisen, 2026-12-26).
+// counts seasons in another way than its list of seasons, so each season's own dates are looked at (such as Jujutsu Kaisen).
 async function seasonOut(sr: Seerr, tmdb: number, d: Json, season: number, now: number) {
   const episodes = await sr.season(tmdb, season); const out = episodes.filter(e => past(e.airDate, now)).length
   return out > 0 && (out === episodes.length || !airingOf(d, now).airing)

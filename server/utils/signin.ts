@@ -1,7 +1,7 @@
 // Signing in with a Jellyfin password. Jellyfin looks at it; Rankarr never writes it down, and remembers the browser by a cookie of its own.
 import type { H3Event } from 'h3'
 import { appName } from '../../lib/house.ts'
-import { bossOf, Refused } from '../../lib/lists.ts'
+import { hostOf, Refused } from '../../lib/lists.ts'
 import { forget, IDLE, personOf, remember, Tries, whose } from '../../lib/signin.ts'
 import { ORIGINS, useDb, whereFrom } from './ctx'
 
@@ -46,8 +46,9 @@ async function signIn(event: H3Event) {
   if (!user) { console.log(`sign-in: wrong, from ${whereFrom(event)}`); return again(401, 'Wrong user name or password.') }
   right()
   const db = useDb(); const who = personOf(db, user)
-  if (!who) return again(403, `That is right, but ${appName(db)} doesn't know you yet. Ask ${bossOf(db)} to add you.`)
-  if (who.shut) return again(403, `You can't sign in here now. Ask ${bossOf(db)}.`)
+  const host = hostOf(db)
+  if (!who) return again(403, `That is right, but ${host ? `you aren't enabled in ${appName(db)} yet. Ask ${host}.` : `nobody is enabled in ${appName(db)} yet. That is done on its admin page.`}`)
+  if (who.shut) return again(403, `You can't sign in here now. Ask ${host}.`)
   forget(db, getCookie(event, COOKIE))
   // As long as a browser keeps one. Rankarr itself stops knowing it after IDLE days without a visit.
   setCookie(event, COOKIE, remember(db, who.id), { httpOnly: true, secure: origin.startsWith('https:'), sameSite: 'lax', path: '/', maxAge: Math.max(IDLE, 400) * 86_400 })

@@ -10,7 +10,7 @@ export const ADMIN = process.env.ADMIN === '1'
 const COOKIE = 'rankarr-admin'; const HOURS = 12
 const sessions = new Map<string, number>()   // in memory: a restart signs everybody out
 const same = (a: string, b: string) => timingSafeEqual(createHash('sha256').update(a).digest(), createHash('sha256').update(b).digest())
-let tries: { from: string, at: number }[] = []   // wrong ones, for each computer apart: else anybody at home could keep the owner out
+let tries: { from: string, at: number }[] = []   // wrong ones, for each computer apart: else anybody at home could keep you out
 export function signIn(event: H3Event, name: unknown, password: unknown) {
   const now = Date.now(); tries = tries.filter(t => now - t.at < 5 * 60_000).slice(-1000)
   const from = net(whereFrom(event))

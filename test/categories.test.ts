@@ -7,6 +7,7 @@ import { test } from 'node:test'
 import * as C from '../lib/categories.ts'
 import { all, hasAnime, one, open as first, run, stylesOf, type DB } from '../lib/db.ts'
 import * as L from '../lib/lists.ts'
+import { add } from './house.ts'
 import * as P from '../lib/people.ts'
 import { dueSeasons } from '../worker/find.ts'
 
@@ -17,7 +18,7 @@ const dir = () => mkdtempSync(join(tmpdir(), 'rankarr-cat-'))
 // 1-3 documentaries, 4-6 for children, 7-9 anime, 10-12 the rest; the odd ones are films.
 const TRAITS: Record<number, Partial<C.Traits>> = Object.fromEntries([1, 2, 3].map(i => [[i, { genres: [99] }], [i + 3, { genres: [i % 2 ? 10751 : 10762, 16] }], [i + 6, { language: 'ja', countries: ['JP'], genres: [16] }], [i + 9, {}]]).flat() as [number, Partial<C.Traits>][])
 function house(): DB {
-  const db = first(dir(), { user: 'Casey' }); P.savePerson(db, { id: 'connie', name: 'Connie' }, true); P.addGroup(db, { name: 'Us', owner: 'casey', members: ['casey', 'connie'] })
+  const db = first(dir()); add(db, 'Casey', { solo: true }); add(db, 'Connie'); P.addGroup(db, { name: 'Us', owner: 'casey', members: ['casey', 'connie'] })
   for (let i = 1; i <= 12; i++) { run(db, 'INSERT INTO titles (id, kind, tmdb, name, rating, on_disk, episodes) VALUES (?, ?, ?, ?, 7, 1, 12)', i, i % 2 ? 'film' : 'series', i, `T${i}`); C.settle(db, i, { ...none, ...TRAITS[i] }) }
   return db
 }
@@ -85,7 +86,7 @@ test('anime off: its titles are like any other, and nothing waits', () => {
   L.endCurrent(db, 'us', 'casey', 'anime', 'finished'); C.anime(db, false); C.anime(db, false); assert.deepEqual([at(db, 8), L.airing(db, 8), hasAnime(db)], ['other', false, false]); C.add(db, { name: 'anime', rules: {} }); assert.throws(() => C.anime(db, true), refused(400))
 })
 test('a database with the three fixed types keeps everything, under their ids', () => {
-  const d = dir(); let db = first(d, { user: 'Casey' }); P.savePerson(db, { id: 'connie', name: 'Connie' }, true); P.addGroup(db, { name: 'Us', owner: 'casey', members: ['casey', 'connie'] })
+  const d = dir(); let db = first(d); add(db, 'Casey', { solo: true }); add(db, 'Connie'); P.addGroup(db, { name: 'Us', owner: 'casey', members: ['casey', 'connie'] })
   const old = (id: number, kind: string, style: string) => run(db, 'INSERT INTO titles (id, kind, tmdb, name, style, on_disk, episodes) VALUES (?, ?, ?, ?, ?, 1, 12)', id, kind, id, `T${id}`, style)
   old(1, 'series', 'western'); old(2, 'series', 'western'); old(3, 'film', 'western'); old(4, 'series', 'anime'); old(5, 'series', 'asian'); old(6, 'series', 'western')
   star(db, 'casey', 1, 2); run(db, "INSERT INTO takes VALUES ('us', 'series', 'western')"); run(db, "INSERT INTO goals VALUES ('casey', 'film', 'live', 10, 9e15), ('casey', 'series', 'western', 10, 9e15)")

@@ -13,7 +13,6 @@ services:
     volumes: ["data:/data"]   # the database: on a local disk, not a network share
     environment:
       TZ: ${TZ}
-      OWNER: ${OWNER}
       # The pages, on port 8080
       PUBLIC_ORIGIN: ${PUBLIC_ORIGIN}
       # The admin page, on port 8081
@@ -26,7 +25,6 @@ services:
       ADMIN_PROXY: ${ADMIN_PROXY:-}
       ACCESS_ISSUER: ${ACCESS_ISSUER:-}
       ACCESS_AUD: ${ACCESS_AUD:-}
-      OWNER_EMAIL: ${OWNER_EMAIL:-}
       # Jellyfin and Seerr
       JELLYFIN_URL: ${JELLYFIN_URL}
       JELLYFIN_KEY: ${JELLYFIN_KEY}

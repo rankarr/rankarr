@@ -115,7 +115,7 @@ const mark = (t: Title) => [t.star && 'favourite', t.hate && 'hate watch', t.pla
     </div>
     <template v-if="all">
       <p v-if="found.length || !only" class="muted small" role="status">{{ found.length }} {{ f.kind === 'film' ? (found.length === 1 ? 'film' : 'films') : 'series' }}</p>
-      <div v-if="f.show === 'going'" class="stack"><p class="muted small">{{ capital(mainsAre(me!)) }} done with these. Nothing goes by itself: {{ me!.cleans ? 'you pick' : `${me!.boss} picks` }} what goes when space is short. Open one to keep it.</p>
+      <div v-if="f.show === 'going'" class="stack"><p class="muted small">{{ capital(mainsAre(me!)) }} done with these. Nothing goes by itself: {{ me!.cleans ? 'you pick' : `${me!.host} picks` }} what goes when space is short. Open one to keep it.</p>
         <p v-if="me?.cleans"><NuxtLink to="/clean">Clean up: oldest first, with sizes</NuxtLink></p></div>
       <ul class="grid">
         <li v-for="t in found.slice(0, some)" :key="t.id">

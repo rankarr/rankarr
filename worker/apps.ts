@@ -70,7 +70,7 @@ export function jellyfin(base: string, key: string) {
     async setPosition(user: string, item: string, ticks: number) {
       await call('Jellyfin position', `${base}/UserItems/${safe(item)}/UserData?userId=${safe(user)}`, { method: 'POST', headers, body: JSON.stringify({ PlaybackPositionTicks: ticks }) })
     },
-    // --- the TV. Jellium Desktop begins at the start position or up to about 20 s before it, never after (tested 2026-12-25).
+    // --- the TV. Jellium Desktop begins at the start position or up to about 20 s before it, never after (tested).
     async sessions() { return list(await get('/Sessions')) },
     // Says for the TV what it says itself when it starts: Jellyfin forgets that in its own restart, every night, though the TV stays connected.
     async listens(session: string) { await call('Jellyfin capabilities', `${base}/Sessions/Capabilities?id=${safe(session)}&playableMediaTypes=Audio,Video&supportsMediaControl=true`, { method: 'POST', headers }) },
@@ -157,7 +157,7 @@ export function traitsOf(d: Json): Traits {
 }
 // Are its episodes still coming out? Nothing has aired yet, or the next one follows the last within weeks. A longer gap is a
 // break between seasons: what is out can be watched. Nothing announced right after an episode may only mean that nobody has
-// filled it in yet, so wait a little (checked on the house's own series, 2026-12-24).
+// filled it in yet, so wait a little.
 export const GAP = 45; const QUIET = 10; const DAY = 86_400_000
 export interface Airs { airing: boolean, next: string | null, season: number | null, last: string | null }
 export function airingOf(d: Json, now = Date.now()): Airs {

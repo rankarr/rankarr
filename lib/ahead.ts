@@ -26,6 +26,6 @@ export function inTurns(db: DB, who: string, kind: Kind): Wish[] {
     .map(({ title, i }) => ({ title, why: 'favourite', who, place: i + 1, whole: false, sequel: isSequel(db, who, title), seen: uptoOf(db, who, title) ?? null }))
 }
 // Whose: who watches alone here too, as long as Seerr lets them request.
-export const askers = (db: DB, may: string[]) => all(db, 'SELECT id FROM people ORDER BY sort').map(p => p.id as string)
+export const askers = (db: DB, may: string[]) => all(db, 'SELECT id FROM people WHERE shut = 0 ORDER BY sort').map(p => p.id as string)
   .filter(who => may.includes(who) && listsOf(db, who).some(l => membersOf(db, l.id).length === 1))
 export { TOP }

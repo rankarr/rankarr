@@ -1,4 +1,4 @@
-// Docker's settings with a default (README "Settings"); what the owner sets on the admin page is in house.ts. What isn't understood keeps its default and is said in the log when the app starts (wrong).
+// Docker's settings with a default (README "Settings"); what is set on the admin page is in house.ts. What isn't understood keeps its default and is said in the log when the app starts (wrong).
 export const wrong: string[] = []
 type Env = Record<string, string | undefined>
 const E: Env = process.env

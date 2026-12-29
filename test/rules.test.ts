@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { all, one, run, plainEmail } from '../lib/db.ts'
 import { mains, open as first } from '../lib/db.ts'
-import { open, ranking } from './house.ts'
+import { add, inJellyfin, open, ranking } from './house.ts'
 import { rank, scores, bridge, pairKey, type Fact } from '../lib/rank.ts'
 import { fight } from '../lib/fight.ts'
 import * as L from '../lib/lists.ts'
@@ -74,17 +74,26 @@ function world() {
 const star = (db: any, who: string, ...ids: number[]) => ids.forEach(id => run(db, 'INSERT INTO stars VALUES (?, ?, ?)', who, id, id))
 const refused = (code: number) => (e: any) => e instanceof L.Refused && e.code === code
 
-test('the first start: whose house it is, with a list of their own, and nothing without a name', () => {
-  const dir = () => mkdtempSync(join(tmpdir(), 'rankarr-'))
-  assert.throws(() => first(dir()), /set OWNER/); assert.throws(() => first(dir(), { user: 'Robin Smith' }), /OWNER is "Robin Smith"/)
-  const at = dir(); let db = first(at, { user: 'Robin', email: 'Robin@Example.com' })
-  assert.deepEqual(all(db, 'SELECT id, name, email, admin, main FROM people').map(p => ({ ...p })), [{ id: 'robin', name: 'Robin', email: 'robin@example.com', admin: 1, main: 1 }])
-  assert.deepEqual(L.listsOf(db, 'robin').map(l => [l.id, l.own]), [['robin', true]]); assert.equal(L.bossOf(db), 'Robin'); assert.deepEqual(P.everything(db).groups, [])
-  db.close(); db = first(at); assert.equal(all(db, 'SELECT * FROM people').length, 1)   // after that the setting isn't needed
-  P.savePerson(db, { id: 'sam', name: 'Sam', main: true }, true); assert.deepEqual(mains(db), ['robin', 'sam'])
+test('the first start: nobody is in it; the first who is enabled is the host, until another one is chosen', () => {
+  const at = mkdtempSync(join(tmpdir(), 'rankarr-')); let db = first(at); assert.deepEqual([all(db, 'SELECT * FROM people'), all(db, 'SELECT * FROM lists'), L.hostOf(db), P.everything(db).host], [[], [], null, null])
+  inJellyfin(db, 'Robin', 'sam', 'Lee'); assert.deepEqual(P.everything(db).others.map(u => u.name), ['Robin', 'sam', 'Lee'])
+  assert.throws(() => P.enable(db, { jellyfin: 'urobin', name: 'Robin', email: 'nonsense' }), refused(400)); assert.equal(one(db, 'SELECT 1 FROM people'), undefined)   // refused: nothing of it is there
+  add(db, 'Robin', { email: 'Robin@Example.com', solo: true, main: false })
+  assert.deepEqual(all(db, 'SELECT id, jellyfin, name, email, admin, main FROM people').map(p => ({ ...p })), [{ id: 'robin', jellyfin: 'urobin', name: 'Robin', email: 'robin@example.com', admin: 1, main: 1 }])
+  assert.deepEqual(L.listsOf(db, 'robin').map(l => [l.id, l.own]), [['robin', true]]); assert.equal(L.hostOf(db), 'Robin'); assert.deepEqual([P.everything(db).groups, P.everything(db).others.map(u => u.name)], [[], ['sam', 'Lee']])
+  db.close(); db = first(at); assert.equal(all(db, 'SELECT * FROM people').length, 1)
+  add(db, 'sam', { name: 'Sam', main: true }); assert.deepEqual(mains(db), ['robin', 'sam']); assert.deepEqual(L.listsOf(db, 'sam'), [])
   P.savePerson(db, { id: 'robin', name: 'Robin', main: false }); assert.deepEqual(mains(db), ['sam'])
   assert.throws(() => P.savePerson(db, { id: 'sam', name: 'Sam', main: false }), refused(400)); assert.deepEqual(mains(db), ['sam'])
   P.addGroup(db, { name: 'Both', owner: 'robin', members: ['robin', 'sam'], series: ['other'], film: ['other'] }); assert.deepEqual(L.membersOf(db, 'both'), ['robin', 'sam'])
+  P.setHost(db, 'sam'); assert.deepEqual([L.hostOf(db), P.everything(db).host, all(db, 'SELECT id FROM people WHERE admin = 1').length, P.everything(db).groups[0]!.owner], ['Sam', 'sam', 1, 'robin'])   // a group keeps its own
+  P.savePerson(db, { id: 'robin', name: 'Robin', may: false }); assert.throws(() => P.setHost(db, 'robin'), refused(400)); assert.throws(() => P.setHost(db, 'nobody'), refused(404)); assert.equal(L.hostOf(db), 'Sam')
+})
+test('any Jellyfin name will do: spaces, accents, other alphabets, and never what somebody else is called', () => {
+  const db = first(mkdtempSync(join(tmpdir(), 'rankarr-'))); inJellyfin(db, 'Mary Ann', 'mary-ann', 'José', '花子', 'us', 'X'.repeat(40)); const ids = () => all(db, 'SELECT id FROM people ORDER BY sort').map(p => p.id)
+  add(db, 'Mary Ann'); P.enable(db, { jellyfin: 'ujosé', name: 'José' }); P.enable(db, { jellyfin: 'u花子', name: '花子' }); P.addGroup(db, { name: 'Us', owner: 'jose', members: ['jose', 'user'] }); add(db, 'us', { solo: true }); add(db, 'mary-ann'); add(db, 'X'.repeat(40), { name: 'X' })
+  assert.deepEqual(ids(), ['mary-ann-2', 'jose', 'user', 'us-2', 'mary-ann', 'x'.repeat(26)]); assert.deepEqual(P.everything(db).people.map(p => p.account), ['Mary Ann', 'José', '花子', 'us', 'mary-ann', 'X'.repeat(40)]); assert.deepEqual(L.listsOf(db, 'us-2').map(l => l.id), ['us-2'])
+  for (const jellyfin of ['ujosé', 'unobody', undefined, 7]) assert.throws(() => P.enable(db, { jellyfin, name: 'Again' }), refused(400)); assert.equal(ids().length, 6)
 })
 test('people and groups as the owner gave them', () => {
   const db = world()
@@ -264,9 +273,9 @@ test('a group\'s owner decides for it and changes it, nobody else', () => {
 })
 test('the admin page: people, their addresses and lists, and groups made and removed', () => {
   const db = world(); const who = (id: string) => P.everything(db).people.find(p => p.id === id)
-  run(db, "INSERT OR REPLACE INTO meta VALUES ('jellyfin-users', '[\"casey\",\"zoe\"]')"); assert.deepEqual([P.everything(db).unknown, who('casey')!.jellyfin, who('jude')!.jellyfin], [['zoe'], true, false])
-  P.savePerson(db, { id: 'Zoe ', name: 'Zoe', email: 'Z.oe@googlemail.com', solo: true }, true); assert.deepEqual([who('zoe')!.email, who('zoe')!.solo, L.listsOf(db, 'zoe').map(l => l.id)], [plainEmail('Z.oe@googlemail.com'), true, ['zoe']])
-  for (const bad of [{ id: 'zoe', name: 'Again' }, { id: 'us', name: 'Taken' }, { id: '../x', name: 'X' }, { id: 'eve', name: 'Eve', email: 'z.oe@gmail.com' }, { id: 'eve', name: 'Eve', email: 'nonsense' }]) assert.throws(() => P.savePerson(db, bad, true), refused(400))
+  inJellyfin(db, 'casey', 'Zoe', 'us', 'eve'); assert.deepEqual([P.everything(db).others.map(u => u.name).slice(0, 1), who('casey')!.jellyfin, who('jude')!.jellyfin], [['Zoe'], true, false])
+  add(db, 'Zoe', { email: 'Z.oe@googlemail.com', solo: true }); assert.deepEqual([who('zoe')!.email, who('zoe')!.solo, L.listsOf(db, 'zoe').map(l => l.id)], [plainEmail('Z.oe@googlemail.com'), true, ['zoe']])
+  for (const bad of [{ jellyfin: 'uzoe', name: 'Again' }, { jellyfin: 'ueve', name: ' ' }, { jellyfin: 'ueve', name: 'Eve', email: 'z.oe@gmail.com' }, { jellyfin: 'ueve', name: 'Eve', email: 'nonsense' }]) assert.throws(() => P.enable(db, bad), refused(400))
   star(db, 'zoe', 11); L.setCurrent(db, 'zoe', 'zoe', 11); P.savePerson(db, { id: 'zoe', name: 'Zed', email: '', solo: false }); assert.deepEqual([who('zoe')!.name, who('zoe')!.email, L.listsOf(db, 'zoe'), all(db, "SELECT * FROM queue WHERE list = 'zoe'")], ['Zed', null, [], []])
   P.addGroup(db, { name: 'Film Club', owner: 'zoe', members: ['zoe', 'jude'], series: ['anime'], film: ['other'] }); const g = P.everything(db).groups.at(-1)!
   assert.deepEqual([g.id, g.owner, g.series, g.film], ['film-club', 'zoe', ['anime'], ['other']]); assert.ok(L.view(db, 'film-club', 'zoe').decides && !L.view(db, 'film-club', 'jude').decides)

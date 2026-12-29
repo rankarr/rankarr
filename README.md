@@ -32,7 +32,7 @@ This is the quick way: at home, signing in with Jellyfin passwords. The better o
 2. **Keys:** in Jellyfin, Dashboard, API Keys, make one for Rankarr. Seerr's is under Settings, General.
 3. Fill in `.env`. Every setting is explained below.
 4. `docker compose up -d`. The image is made for ordinary PCs and servers (amd64) and for ARM machines (arm64).
-5. Open the admin page (port 8081), and add your people and groups. A person is a Jellyfin user. Only who you add here gets in: an account in Jellyfin alone isn't enough.
+5. Open the admin page (port 8081). It lists the users of your Jellyfin: tick who is enabled, and make groups of them. Nobody is, to begin with, so nobody gets in before you say so. The first one you enable is the **host**, the person whose house it is; you can choose another afterwards.
 6. Want some things kept apart, such as anime, documentaries or what is for the children? Make categories for them, also on the admin page. Without any, everything is together.
 7. Open Rankarr itself (port 8080), sign in with your Jellyfin password, and swipe.
 
@@ -75,7 +75,6 @@ These are in `.env`, because they are secret, have to be known before anybody ca
 
 | Setting | For | What it is |
 | --- | --- | --- |
-| `OWNER` | all | Your Jellyfin user name. Needed for the first start only: you are the first person, and the owner of the house |
 | `HOME_ADDRESS` | compose | This machine's address at home: the ports are open there, and nowhere else |
 | `PUBLIC_ORIGIN` | web, worker | The address people type, such as `http://192.168.0.10:8080` or `https://rankarr.example.com`. Several with commas |
 | `ADMIN_ORIGIN` | admin | The same, for the admin page |
@@ -83,7 +82,6 @@ These are in `.env`, because they are secret, have to be known before anybody ca
 | `TRUSTED_PROXY`, `ADMIN_PROXY` | web, admin | Behind a reverse proxy: its address, as the container sees it. Several with commas. Everything else is refused then. It has to say who is asking in `X-Forwarded-For`, or wrong passwords count for everybody together: Caddy and `cloudflared` do, nginx with `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;`. With Cloudflare Access `TRUSTED_PROXY` is needed: the address of `cloudflared` |
 | `ACCESS_ISSUER` | web | Cloudflare Access: `https://<your team>.cloudflareaccess.com` |
 | `ACCESS_AUD` | web | Cloudflare Access: the application's "Application Audience (AUD) Tag" |
-| `OWNER_EMAIL` | all | Cloudflare Access: the address you sign in with, so that you can get in |
 | `ADMIN_USERNAME`, `ADMIN_PASSWORD` | admin | The login for the admin page |
 | `ADMIN` | admin | Only with `compose.hardened.yml`: `1` makes a container the admin page and nothing else |
 | `JELLYFIN_URL`, `JELLYFIN_KEY` | worker | Default address: `http://jellyfin:8096`. The address is for web too, to have passwords looked at. Behind a proxy, take Jellyfin's own address: redirects aren't followed |
@@ -108,8 +106,8 @@ Rankarr has three parts: the pages people open, the admin page, and a worker tha
 - To change over, put the other file in place of your `compose.yml` and run `docker compose up -d --remove-orphans`. In three, the log to read is that of `rankarr-worker`.
 - In both, nobody gets to the pages without signing in, and only people you added can.
 - **Jellyfin passwords:** Rankarr hands one to Jellyfin, to hear whether it is right, and keeps it nowhere. After that the browser has a cookie. Five wrong tries from one computer, or twenty for one name, and it waits some minutes; whoever is signed in already doesn't notice. Jellyfin counts wrong ones too, if you have it lock accounts.
-- **Out again:** after 90 days without a visit, with "Sign out" in Settings, when you untick "May sign in" on the admin page, or when the user is switched off or removed in Jellyfin (at the next read, a quarter of an hour at most). A new password in Jellyfin doesn't sign anybody out here: "Sign out everywhere" does.
-- **Changing from one way to sign in to the other?** Look through "May sign in" on the admin page first. With Cloudflare only who has an email address there gets in; with Jellyfin everybody who is ticked.
+- **Out again:** after 90 days without a visit, with "Sign out" in Settings, when you untick "Enabled" on the admin page, or when the user is switched off or removed in Jellyfin (at the next read, a quarter of an hour at most). A new password in Jellyfin doesn't sign anybody out here: "Sign out everywhere" does.
+- **Changing from one way to sign in to the other?** Look at who is enabled on the admin page first. With Cloudflare only who has an email address there gets in; with Jellyfin everybody who is ticked.
 - In both, the pages ask Jellyfin about passwords, and call no other app. For the rest they write down what somebody wants; the worker checks that and does it.
 - The admin page has a port of its own (8081; a container of its own in the hardened one), and a login of its own.
 - All of it runs without root and without capabilities, and can't change its own program files. The only place it can write is `/data`, the volume with the database and the posters. Your films and series aren't mounted.

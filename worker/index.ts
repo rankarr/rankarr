@@ -20,7 +20,7 @@ import { tv } from './tv.ts'
 
 const E = process.env
 const dir = E.DATA_DIR ?? '/data'
-const db = open(dir, { user: E.OWNER, email: E.OWNER_EMAIL })
+const db = open(dir)
 const jf = jellyfin(E.JELLYFIN_URL ?? 'http://jellyfin:8096', E.JELLYFIN_KEY ?? '')
 const sr = seerr(E.SEERR_URL ?? 'http://seerr:5055/api/v1', E.SEERR_KEY ?? '')
 const al = anilist(E.ANILIST_URL ?? 'https://graphql.anilist.co', E.ANIME_LIST_URL ?? 'https://raw.githubusercontent.com/Fribb/anime-lists/master/anime-list-full.json')
@@ -90,6 +90,7 @@ async function tvLoop() {
 async function taskLoop() {
   while (!stop) {
     answers(); plays()
+    if (one(db, "SELECT 1 FROM meta WHERE key = 'read-now'")) { run(db, "DELETE FROM meta WHERE key = 'read-now'"); readAgain() }   // somebody has just been enabled
     try { if (await doTasks(db, jf, sr, write, log)) readAgain(); await giveLanguages(db, jf, write, log) } catch (e) { log(`tasks: ${e instanceof Error ? e.message : e}`) }
     await sleep(2000)
   }

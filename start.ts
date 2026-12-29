@@ -6,7 +6,7 @@ import { open } from './lib/db.ts'
 import { signInBy } from './lib/signin.ts'
 
 type Env = Record<string, string | undefined>
-const ALL = ['PATH', 'HOME', 'TZ', 'NODE_ENV', 'DATA_DIR', 'OWNER', 'OWNER_EMAIL', 'PUSH_DEMO']
+const ALL = ['PATH', 'HOME', 'TZ', 'NODE_ENV', 'DATA_DIR', 'PUSH_DEMO']
 export const WEB = ['PUBLIC_ORIGIN', 'SIGN_IN', 'TRUSTED_PROXY', 'ACCESS_ISSUER', 'ACCESS_AUD', 'SOURCE_URL']
 export const ADMIN = ['SIGN_IN', 'ADMIN_ORIGIN', 'ADMIN_PROXY', 'ADMIN_USERNAME', 'ADMIN_PASSWORD']
 const NOT_THE_WORKER = [...WEB.filter(k => k !== 'PUBLIC_ORIGIN'), ...ADMIN, 'ADMIN']
@@ -22,8 +22,8 @@ export function parts(env: Env): { name: string, file: string, env: Env }[] {
 
 if (import.meta.main) {
   const E = process.env
-  // Made here first, so that the three don't all make a new database at once, and a missing OWNER is said once.
-  try { open(E.DATA_DIR ?? '/data', { user: E.OWNER, email: E.OWNER_EMAIL }).close() }
+  // Made here first, so that the three don't all make a new database at once.
+  try { open(E.DATA_DIR ?? '/data').close() }
   catch (e) { console.log(e instanceof Error ? e.message : e); process.exit(1) }
   let ending = false; let left = 0
   const running = parts(E).map((p) => {

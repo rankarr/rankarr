@@ -6,7 +6,8 @@ import * as P from '../../../lib/people.ts'
 export default adminRoute(({ db, body }) => {
   switch (body.do) {
     case 'person': P.savePerson(db, body); break
-    case 'new-person': P.savePerson(db, body, true); break
+    case 'enable': P.enable(db, body); break
+    case 'host': P.setHost(db, body.id); break
     case 'group': P.saveGroup(db, body.id, body); break
     case 'new-group': P.addGroup(db, body); break
     case 'move-group': P.moveGroup(db, body.id, body.way); break

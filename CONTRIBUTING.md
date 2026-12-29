@@ -16,7 +16,7 @@ You need Docker, and nothing else: no Jellyfin, no Seerr, no Cloudflare. This st
     data=$(mktemp -d); chmod 777 "$data"
     test/demo-up.sh "$data"
 
-- `http://localhost:8190/as/casey` signs you in as Casey, the owner.
+- `http://localhost:8190/as/casey` signs you in as Casey, the host.
 - `http://localhost:8193` is the admin page: `demo-admin`, `demo`. The others, `connie`, `alice`, `cooper` and `jude`, can sign in the same way once you give them an address there, such as `connie@example.com`.
 - `SIGN_IN=jellyfin test/demo-up.sh "$data"` has the page to sign in, as most people run it. Everybody's password is `pw-` and their name: `casey`, `pw-casey`.
 - `EMPTY=1 test/demo-up.sh "$data"` starts as a new installation does: only Casey.

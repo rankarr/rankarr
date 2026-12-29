@@ -38,7 +38,7 @@ const auto = (name: string) => [...new Intl.Segmenter('en').segment(name)][0]?.s
         <div class="row"><button v-for="x in allTypes()" :key="x.id" class="yes" :aria-label="`${l.name}, ${label}: ${x.name}`" :aria-pressed="l[kind].includes(x.id)" :disabled="busy" @click="save(l.id, { [kind]: flip(l[kind], x.id) })">{{ x.name }}</button></div>
       </template></template>
     </section>
-    <p v-if="me!.owns" class="muted small">Somebody missing here? {{ me!.boss }} adds new people.</p>
+    <p v-if="me!.owns" class="muted small">Somebody missing here? {{ me!.host }} adds new people.</p>
     <section v-if="me!.signOut" class="panel stack" aria-label="Signed in"><p>You are signed in as {{ me!.name }}.</p>
       <div class="row"><button :disabled="busy" @click="signOut(false)">Sign out</button><button class="plain" :disabled="busy" @click="signOut(true)">Sign out everywhere</button></div></section>
   </main>

@@ -1,4 +1,4 @@
-// What the owner sets on the admin page, under Settings. The rest is in Docker's settings (settings.ts): keys, addresses, who gets in,
+// What is set on the admin page, under Settings. The rest is in Docker's settings (settings.ts): keys, addresses, who gets in,
 // and the limits that hold whatever happens to the pages. Looked at again wherever it is read: the web app can write this table too.
 import { one, run, type DB } from './db.ts'
 import { Refused } from './lists.ts'
@@ -8,11 +8,10 @@ export interface House {
   name: string                       // what the app calls itself, everywhere people see it
   notify: Hours, weekly: Hours       // when notifications may come, and the weekly one
   aheadAt: string, aNight: number    // favourites asked for ahead of time: when ("03:45", after Seerr's own nightly reading), and how many titles
-  stopUnder: number, lowUnder: number   // TB free: with less nothing is asked for ahead of time, and the owner is asked to clean up. 0: never
+  stopUnder: number, lowUnder: number   // TB free: with less nothing is asked for ahead of time, and the host is asked to clean up. 0: never
   tvApp: string, fullScreen: boolean    // as Jellyfin's dashboard calls it; and whether starting something switches it to full screen
-  hidden: string[]                   // Jellyfin users the page doesn't offer
 }
-export const DEFAULTS: House = { name: 'Rankarr', notify: { from: 9, to: 22 }, weekly: { from: 18, to: 21 }, aheadAt: '03:45', aNight: 4, stopUnder: 2, lowUnder: 3, tvApp: 'Jellium Desktop', fullScreen: true, hidden: [] }
+export const DEFAULTS: House = { name: 'Rankarr', notify: { from: 9, to: 22 }, weekly: { from: 18, to: 21 }, aheadAt: '03:45', aNight: 4, stopUnder: 2, lowUnder: 3, tvApp: 'Jellium Desktop', fullScreen: true }
 
 const line = (v: unknown, most: number) => typeof v === 'string' && v.trim() && v.trim().length <= most && !/[\p{Cc}\u2028\u2029]/u.test(v) ? v.trim() : null
 const number = (v: unknown, most: number) => typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= most ? v : null
@@ -25,7 +24,6 @@ const FITS: { [K in keyof House]: [(v: unknown) => House[K] | null, string] } = 
   aNight: [v => Number.isInteger(number(v, 20)) ? v as number : null, 'How many a night: a whole number up to 20.'],
   stopUnder: [v => number(v, 1000), 'How much room: a number of TB, such as 0.5.'], lowUnder: [v => number(v, 1000), 'How much room: a number of TB, such as 0.5.'],
   tvApp: [v => line(v, 60), 'The name of the app on the TV is needed.'], fullScreen: [v => typeof v === 'boolean' ? v : null, 'Full screen: yes or no.'],
-  hidden: [v => Array.isArray(v) && v.length <= 50 && v.every(u => line(u, 60)) ? [...new Set(v.map(u => String(u).trim().toLowerCase()))] : null, 'Jellyfin user names, with commas.'],
 }
 const KEYS = Object.keys(DEFAULTS) as (keyof House)[]
 export const within = (h: number, w: Hours) => w.from < w.to ? h >= w.from && h < w.to : h >= w.from || h < w.to

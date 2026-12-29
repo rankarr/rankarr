@@ -1,19 +1,20 @@
 <script setup lang="ts">
 // The admin page, for a computer: at home only, with a login of its own (server/utils/admin.ts).
 import type { Rules } from '~/components/CategoryRules.vue'
-interface Person { id: string, account: string, name: string, email: string | null, may: boolean, solo: boolean, direct: boolean, main: boolean, jellyfin: boolean, phones: number, trouble: string | null }
+interface Person { id: string, account: string, name: string, email: string | null, may: boolean, solo: boolean, direct: boolean, main: boolean, jellyfin: boolean, off: boolean, phones: number, trouble: string | null }
+interface Other { jellyfin: string, name: string, off: boolean }   // in Jellyfin, not enabled here
 interface Group { id: string, name: string, icon: string, owner: string, members: string[], series: PartName[], film: PartName[] }
 interface Category { id: string, name: string, rules: Rules, film: number, series: number }
 interface Hours { from: number, to: number }
-interface House { name: string, notify: Hours, weekly: Hours, aheadAt: string, aNight: number, stopUnder: number, lowUnder: number, tvApp: string, fullScreen: boolean, hidden: string[] }
-interface All { people: Person[], groups: Group[], categories: Category[], genres: { id: string, name: string }[], unknown: string[], signIn: 'jellyfin' | 'cloudflare' | null, tv: boolean, ahead: boolean, house: House, language: string | null, languages: string[] }
+interface House { name: string, notify: Hours, weekly: Hours, aheadAt: string, aNight: number, stopUnder: number, lowUnder: number, tvApp: string, fullScreen: boolean }
+interface All { people: Person[], groups: Group[], categories: Category[], genres: { id: string, name: string }[], host: string | null, others: Other[], signIn: 'jellyfin' | 'cloudflare' | null, tv: boolean, ahead: boolean, house: House, language: string | null, languages: string[] }
 const state = ref<'loading' | 'out' | 'in'>('loading')
-const nothing = (): All => ({ people: [], groups: [], categories: [], genres: [], unknown: [], signIn: null, tv: false, ahead: false, house: { name: '', notify: { from: 0, to: 0 }, weekly: { from: 0, to: 0 }, aheadAt: '', aNight: 0, stopUnder: 0, lowUnder: 0, tvApp: '', fullScreen: false, hidden: [] }, language: null, languages: [] })
+const nothing = (): All => ({ people: [], groups: [], categories: [], genres: [], host: null, others: [], signIn: null, tv: false, ahead: false, house: { name: '', notify: { from: 0, to: 0 }, weekly: { from: 0, to: 0 }, aheadAt: '', aNight: 0, stopUnder: 0, lowUnder: 0, tvApp: '', fullScreen: false }, language: null, languages: [] })
 const d = ref(nothing())
 const was = ref<Record<string, string>>({})   // as saved, to see what has been changed since
 const note = ref(''); const bad = ref(false); const busy = ref(false)
 const login = reactive({ name: '', password: '' })
-const person = reactive({ id: '', name: '', email: '', solo: false, direct: false, main: false })
+const fresher = ref<Record<string, { name: string, email: string, solo: boolean, direct: boolean, main: boolean }>>({})   // ticked, not saved yet, by Jellyfin's id
 const fresh = (): Group => ({ id: '', name: '', icon: '', owner: '', members: [], series: d.value.categories.map(c => c.id), film: d.value.categories.map(c => c.id) })
 const group = ref(fresh())
 
@@ -21,7 +22,7 @@ const group = ref(fresh())
 const TABS = [{ id: 'people', name: 'People' }, { id: 'groups', name: 'Groups' }, { id: 'categories', name: 'Categories' }, { id: 'elsewhere', name: 'Watched elsewhere' }, { id: 'settings', name: 'Settings' }]
 const tab = ref(TABS.find(t => `#${t.id}` === location.hash)?.id ?? 'people')
 const open = (id: string) => { tab.value = id; note.value = ''; history.replaceState(history.state, '', `#${id}`) }
-const unsaved = (id: string) => id === 'people' ? d.value.people.some(p => changed('p', p)) : id === 'groups' ? d.value.groups.some(g => changed('g', g)) : id === 'settings' ? edited.value : id === 'categories' && d.value.categories.some(c => changed('c', c))
+const unsaved = (id: string) => id === 'people' ? d.value.people.some(p => changed('p', p)) || Object.keys(fresher.value).length > 0 : id === 'groups' ? d.value.groups.some(g => changed('g', g)) : id === 'settings' ? edited.value : id === 'categories' && d.value.categories.some(c => changed('c', c))
 
 async function call<T>(path: string, body?: object): Promise<T> {
   const r = await fetch(`/api/admin/${path}`, { method: body ? 'POST' : 'GET', headers: body ? { 'Content-Type': 'application/json' } : {}, body: body && JSON.stringify(body) })
@@ -34,19 +35,19 @@ async function call<T>(path: string, body?: object): Promise<T> {
 // What is typed in other rows and not saved yet stays.
 function show(got: All, saved?: string) {
   const keep = <T extends { id: string }>(kind: string, now: T[], old: T[]) => now.map((x) => { const o = old.find(y => y.id === x.id); return o && `${kind} ${x.id}` !== saved && changed(kind, o) ? o : x })
-  const next = { people: keep('p', got.people, d.value.people), groups: keep('g', got.groups, d.value.groups), genres: got.genres, unknown: got.unknown, signIn: got.signIn, tv: got.tv, ahead: got.ahead, house: got.house, language: got.language, languages: got.languages,
+  const next = { people: keep('p', got.people, d.value.people), groups: keep('g', got.groups, d.value.groups), genres: got.genres, host: got.host, others: got.others, signIn: got.signIn, tv: got.tv, ahead: got.ahead, house: got.house, language: got.language, languages: got.languages,
     categories: keep('c', got.categories, d.value.categories).map(c => ({ ...c, ...((({ film, series }) => ({ film, series }))(got.categories.find(x => x.id === c.id)!)) })) }
   was.value = Object.fromEntries([...got.people.map(p => [`p ${p.id}`, JSON.stringify(p)]), ...got.groups.map(g => [`g ${g.id}`, key(g)]), ...got.categories.map(c => [`c ${c.id}`, ruled(c)])])
   const all = d.value.categories.map(c => c.id).join() !== got.categories.map(c => c.id).join()
   if (!form.value || !edited.value || saved === 'settings') form.value = asForm(got)
   saidSo.value = JSON.stringify(asForm(got))
-  d.value = next; if (all) Object.assign(group.value, { series: fresh().series, film: fresh().film })
+  d.value = next; fresher.value = Object.fromEntries(Object.entries(fresher.value).filter(([id]) => got.others.some(u => u.jellyfin === id))); if (all) Object.assign(group.value, { series: fresh().series, film: fresh().film })
 }
 // Settings: one form, saved together.
-type Form = Omit<House, 'hidden'> & { hidden: string, language: string }
-const asForm = (a: All): Form => ({ ...JSON.parse(JSON.stringify(a.house)) as House, hidden: a.house.hidden.join(', '), language: a.language ?? '' })
+type Form = House & { language: string }
+const asForm = (a: All): Form => ({ ...JSON.parse(JSON.stringify(a.house)) as House, language: a.language ?? '' })
 const form = ref<Form | null>(null); const saidSo = ref(''); const edited = computed(() => !!form.value && JSON.stringify(form.value) !== saidSo.value)
-const saveSettings = () => run(async () => { const f = form.value!; show(await call<All>('save', { do: 'settings', ...f, hidden: f.hidden.split(',').map(x => x.trim()).filter(Boolean), language: f.language || null }), 'settings') }, 'Settings saved')
+const saveSettings = () => run(async () => { const f = form.value!; show(await call<All>('save', { do: 'settings', ...f, language: f.language || null }), 'settings') }, 'Settings saved')
 const clock = (h: number) => `${String(h).padStart(2, '0')}:00`; const HOURS = Array.from({ length: 24 }, (_, h) => h)
 const key = (g: Group) => JSON.stringify([g.name, g.icon, g.owner, [...g.members].sort(), [...g.series].sort(), [...g.film].sort()])
 const ruled = (c: { name: string, rules: Rules }) => JSON.stringify([c.name, c.rules])
@@ -55,13 +56,20 @@ async function run(f: () => Promise<void>, done = '') {
   busy.value = true; note.value = ''
   try { await f(); note.value = done; bad.value = false } catch (e) { note.value = (e as Error).message; bad.value = true } finally { busy.value = false }
 }
-const load = async () => { show(await call<All>('all')); state.value = 'in' }
+const load = async () => { show(await call<All>('all')); state.value = 'in'; askJellyfin() }
+// Who is in Jellyfin now: what is on the page already may be a quarter of an hour old, and at the very first start there is nothing yet.
+const asking = ref(false); const silent = ref('')
+async function askJellyfin() { asking.value = true; silent.value = ''; try { show(await call<All>('users')) } catch (e) { silent.value = (e as Error).message } finally { asking.value = false } }
 load().catch((e) => { if (state.value !== 'out') note.value = e.message; state.value = 'out'; if (note.value === 'Sign in again.') note.value = '' })
 const signIn = () => run(async () => { await call('login', { ...login }); login.password = ''; await load() })
 const signOut = () => run(async () => { await call('logout', {}); state.value = 'out'; d.value = nothing(); form.value = null })
 const byEmail = computed(() => d.value.signIn !== 'jellyfin')   // Cloudflare Access knows people by that
 const savePerson = (p: Person) => run(async () => show(await call<All>('save', { do: 'person', id: p.id, name: p.name, email: p.email, may: p.may, solo: p.solo, direct: p.direct, main: p.main }), `p ${p.id}`), `${p.name} saved`)
-const addPerson = () => run(async () => { show(await call<All>('save', { do: 'new-person', ...person })); Object.assign(person, { id: '', name: '', email: '', solo: false, direct: false, main: false }) }, `${person.name} added. ${byEmail.value ? 'Their address also has to be in the policy of your Cloudflare Access application.' : 'They can sign in with their Jellyfin password.'}`)
+const nobody = computed(() => !d.value.people.length)   // whoever is enabled now is the host
+const turn = (u: Other, on: boolean) => { if (on) fresher.value[u.jellyfin] = { name: u.name.slice(0, 30), email: '', solo: nobody.value, direct: false, main: nobody.value }; else delete fresher.value[u.jellyfin] }
+const enable = (u: Other) => { const f = fresher.value[u.jellyfin]!; const said = `${f.name} is enabled${nobody.value ? ', and is the host' : ''}. ${byEmail.value ? 'Their address also has to be in the policy of your Cloudflare Access application.' : 'They can sign in with their Jellyfin password.'}`
+  return run(async () => { const got = await call<All>('save', { do: 'enable', jellyfin: u.jellyfin, ...f }); show(got) }, said) }
+const setHost = (e: Event) => { const box = e.target as HTMLSelectElement; const id = box.value; box.value = d.value.host ?? ''; run(async () => show(await call<All>('save', { do: 'host', id })), `${nameOf(id)} is the host now`) }   // it follows what the server says
 const saveGroup = (g: Group) => run(async () => show(await call<All>('save', { do: 'group', ...g }), `g ${g.id}`), `${g.name} saved`)
 const addGroup = () => run(async () => { show(await call<All>('save', { do: 'new-group', ...group.value })); group.value = fresh() }, `${group.value.name} made`)
 const moveGroup = (g: Group, way: 'up' | 'down') => run(async () => show(await call<All>('save', { do: 'move-group', id: g.id, way })), `${g.name} moved ${way}`)
@@ -120,37 +128,44 @@ const flip = <T,>(l: T[], x: T) => l.includes(x) ? l.splice(l.indexOf(x), 1) : l
     <header><h1>{{ APP }} admin</h1><p role="status" :class="bad ? 'names no' : 'names'">{{ tab === 'settings' ? '' : note }}</p><button class="plain" :disabled="busy" @click="signOut">Sign out</button></header>
     <div class="tabs" role="tablist" aria-label="Which part"><button v-for="t in TABS" :key="t.id" role="tab" :aria-selected="t.id === tab" @click="open(t.id)">{{ t.name }}<i v-if="unsaved(t.id)" aria-label="something here isn't saved yet" /></button></div>
     <section v-show="tab === 'people'" aria-label="People">
-      <p class="muted small"><template v-if="byEmail">The email address is the one they sign in with. It also has to be in the policy of your Cloudflare Access application.</template>
-        <template v-else>Everybody here signs in with their own Jellyfin user name and password. </template>
-        May sign in: untick it, and they are signed out everywhere and can't come back.<template v-if="!byEmail"> It unticks itself when their user in Jellyfin was removed and made again: only tick it if that is the same person.</template>{{ ' ' }}
+      <p class="muted small">These are the users of your Jellyfin. Only who is enabled can use {{ APP }}<template v-if="byEmail">. The email address is the one they sign in with: it also has to be in the policy of your Cloudflare Access application.</template>
+        <template v-else>, and signs in with their own Jellyfin user name and password.</template>
+        Untick somebody, and they are signed out everywhere and can't come back. What they chose is kept, and so is their place in groups.<template v-if="!byEmail"> It unticks itself when their user in Jellyfin was removed and made again: only tick it if that is the same person.</template>{{ ' ' }}
         <template v-if="d.tv">Plays from Browse: may start anything that is downloaded on the TV, for themselves (needs "Watches alone too"). Everybody in a group can already start what that group is on.</template>
         Has to be done with it: a title can only go from the disks once everybody ticked here has said "Done with it".</p>
+      <p v-if="nobody"><b>Nobody is enabled yet, so nobody can sign in.</b> The first one is the host: the person whose house it is. You can choose another one afterwards.</p>
+      <p v-else class="line"><label>Host <select :value="d.host" :disabled="busy" aria-label="Host" @change="setHost"><option v-for="p in d.people.filter(p => p.may || p.id === d.host)" :key="p.id" :value="p.id">{{ p.name }}</option></select></label>
+        <span class="muted small">Whose house it is. They pick what goes from the disks<template v-if="d.tv">, and the TV plays in their languages</template>.</span></p>
+      <p v-if="silent" class="names no" role="alert">{{ silent }}</p>
       <table>
-        <thead><tr><th>Jellyfin user</th><th>Name</th><th v-if="byEmail">Email</th><th>May sign in</th><th>Watches alone too</th><th v-if="d.tv">Plays from Browse</th><th>Has to be done with it</th><th>Notifications</th><th /></tr></thead>
+        <thead><tr><th>Jellyfin user</th><th>Enabled</th><th>Name</th><th v-if="byEmail">Email</th><th>Watches alone too</th><th v-if="d.tv">Plays from Browse</th><th>Has to be done with it</th><th>Notifications</th><th /></tr></thead>
         <tbody>
           <tr v-for="p in d.people" :key="p.id" :data-person="p.id" :class="{ changed: changed('p', p) }">
-            <td>{{ p.account }}<span v-if="!p.jellyfin" class="tag">not in Jellyfin</span></td>
+            <td>{{ p.account }}<span v-if="!p.jellyfin || p.off" class="tag">{{ p.off ? 'switched off in Jellyfin' : 'not in Jellyfin' }}</span></td>
+            <td class="mid"><input v-model="p.may" type="checkbox" :aria-label="`${p.id} is enabled`"></td>
             <td><input v-model="p.name" maxlength="30" :aria-label="`Name of ${p.id}`"></td>
             <td v-if="byEmail"><input v-model="p.email" type="email" autocomplete="off" placeholder="not known yet" :aria-label="`Email of ${p.id}`"></td>
-            <td class="mid"><input v-model="p.may" type="checkbox" :aria-label="`${p.id} may sign in`"></td>
             <td class="mid"><input v-model="p.solo" type="checkbox" :aria-label="`${p.id} watches alone too`"></td>
             <td v-if="d.tv" class="mid"><input v-model="p.direct" type="checkbox" :aria-label="`${p.id} plays from Browse`"></td>
             <td class="mid"><input v-model="p.main" type="checkbox" :aria-label="`${p.id} has to be done with it`"></td>
             <td class="small">{{ p.phones ? `on, ${p.phones} device${p.phones > 1 ? 's' : ''}` : 'off' }}<span v-if="p.trouble" class="muted trouble">{{ p.trouble }}</span></td>
             <td><button :class="{ main: changed('p', p) }" :disabled="busy || !changed('p', p)" @click="savePerson(p)">Save</button></td>
           </tr>
-          <tr class="new">
-            <td><input v-model="person.id" list="jellyfin" placeholder="Jellyfin user" autocapitalize="none" aria-label="New Jellyfin user"><datalist id="jellyfin"><option v-for="u in d.unknown" :key="u" :value="u" /></datalist></td>
-            <td><input v-model="person.name" maxlength="30" placeholder="Name" aria-label="New name"></td>
-            <td v-if="byEmail"><input v-model="person.email" type="email" autocomplete="off" placeholder="Email" aria-label="New email"></td>
-            <td />
-            <td class="mid"><input v-model="person.solo" type="checkbox" aria-label="New person watches alone too"></td>
-            <td v-if="d.tv" class="mid"><input v-model="person.direct" type="checkbox" aria-label="New person plays from Browse"></td>
-            <td class="mid"><input v-model="person.main" type="checkbox" aria-label="New person has to be done with it"></td><td />
-            <td><button :disabled="busy || !person.id || !person.name" @click="addPerson">Add</button></td>
+          <tr v-for="u in d.others" :key="u.jellyfin" :data-user="u.name" :class="{ changed: fresher[u.jellyfin] }">
+            <td :class="{ muted: !fresher[u.jellyfin] }">{{ u.name }}<span v-if="u.off" class="tag">switched off in Jellyfin</span></td>
+            <td class="mid"><input type="checkbox" :checked="!!fresher[u.jellyfin]" :aria-label="`${u.name} is enabled`" @change="turn(u, ($event.target as HTMLInputElement).checked)"></td>
+            <template v-for="f in [fresher[u.jellyfin]]" :key="u.jellyfin"><template v-if="f">
+              <td><input v-model="f.name" maxlength="30" :aria-label="`Name of ${u.name}`"></td>
+              <td v-if="byEmail"><input v-model="f.email" type="email" autocomplete="off" placeholder="Email" :aria-label="`Email of ${u.name}`"></td>
+              <td class="mid"><input v-model="f.solo" type="checkbox" :aria-label="`${u.name} watches alone too`"></td>
+              <td v-if="d.tv" class="mid"><input v-model="f.direct" type="checkbox" :aria-label="`${u.name} plays from Browse`"></td>
+              <td class="mid"><input v-model="f.main" type="checkbox" :disabled="nobody" :aria-label="`${u.name} has to be done with it`"></td><td />
+              <td><button class="main" :disabled="busy || !f.name" @click="enable(u)">Save</button></td>
+            </template><td v-else :colspan="5 + Number(byEmail) + Number(d.tv)" /></template>
           </tr>
         </tbody>
       </table>
+      <p v-if="asking && !d.others.length" class="muted small">Asking Jellyfin who there is…</p>
     </section>
     <section v-show="tab === 'groups'" aria-label="Groups">
       <p class="muted small">The owner locks in what the group watches, and can change its members and what it watches in the app, under Settings.
@@ -227,9 +242,6 @@ const flip = <T,>(l: T[], x: T) => l.includes(x) ? l.splice(l.indexOf(x), 1) : l
           <label>The app on the TV <input v-model="form.tvApp" maxlength="60" aria-label="The app on the TV"></label>
           <label class="tick"><input v-model="form.fullScreen" type="checkbox"> Switch it to full screen when something starts</label>
           <p class="muted small">The app's name as on Jellyfin's dashboard. The switch goes both ways: untick it for an app that is full screen already.</p></fieldset>
-        <fieldset class="panel"><legend>Jellyfin users to leave out</legend>
-          <label>User names, with commas <input v-model="form.hidden" autocapitalize="none" autocomplete="off" aria-label="Jellyfin users to leave out"></label>
-          <p class="muted small">They aren't offered when you add a person: an account only used for managing, say.</p></fieldset>
         <p class="line"><button :class="{ main: edited }" :disabled="busy || !edited">Save</button><b role="status" :class="bad ? 'names no' : 'names'">{{ tab === 'settings' ? note : '' }}</b></p>
       </form>
     </section>

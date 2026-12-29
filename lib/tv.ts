@@ -1,4 +1,4 @@
-// The lounge TV: who may play what there, whose evening it is, and who gets it marked as watched (docs/how-it-works.md "Play on TV").
+// The TV: who may play what there, whose evening it is, and who gets it marked as watched (docs/how-it-works.md "Play on TV").
 // Only the database; the worker does what is decided here (worker/tv.ts).
 import { all, can, one, run, tx, type DB } from './db.ts'
 import { decides, membersOf, person, Refused } from './lists.ts'
@@ -88,7 +88,7 @@ export function awayTonight(db: DB, list: string, now = Date.now()) {
 }
 
 // ---------------------------------------------------------------- which sound
-// Jellyfin's own choice can be a commentary that comes first, or stereo beside surround. Here it is the language the owner of the house likes (likes; null: the
+// Jellyfin's own choice can be a commentary that comes first, or stereo beside surround. Here it is the language the host likes (likes; null: the
 // original), else the one it was made in, no commentary, the most channels. null: Jellyfin's own choice is right.
 const EXTRA = /comment|descri|\bAD\b|isolated|impaired|karaoke|\bmusic only\b/i
 export interface Track { index: number, language: string, title: string, channels: number }
@@ -100,7 +100,7 @@ export function sound(tracks: Track[], made: string | null, chosen: number | nul
   return best && best.index !== cur.index ? best.index : null
 }
 
-// Subtitles ("just signs and songs, not the full subs"): not spoken in the language the owner of the house reads, then the whole of it in that. Jellyfin takes the
+// Subtitles ("just signs and songs, not the full subs"): not spoken in the language the host reads, then the whole of it in that. Jellyfin takes the
 // track the file calls its default, which in a release with a dub is the one for the dub: signs and songs only. null: leave it as it is; -1: none.
 // reads: null when they want no subtitles.
 // fresh: started here from the beginning; else no subtitles, or another language, is somebody's own choice.
@@ -149,7 +149,7 @@ export function setHere(db: DB, who: string, id: number, whom: string, here: boo
 }
 
 // ---------------------------------------------------------------- played on the TV, but not from Rankarr
-// It marks nobody until the owner of the group that is on it, or the house's owner, says who watched it.
+// It marks nobody until the owner of the group that is on it, or the host, says who watched it.
 const admin = (db: DB, who: string) => person(db, who)?.admin === 1
 const groupsOn = (db: DB, title: number) => all(db, 'SELECT list FROM queue WHERE title = :t AND slot = 0 UNION SELECT list FROM tonight WHERE title = :t', { t: title }).map(r => r.list as string)
 const mayAnswer = (db: DB, who: string, title: number) => admin(db, who) || groupsOn(db, title).some(l => decides(db, l, who))

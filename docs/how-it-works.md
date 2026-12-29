@@ -6,7 +6,8 @@ What it does and why, for who wants to know, or wants to change it. The code poi
 
 **People and lists**
 
-- A person is a Jellyfin user. Seerr knows the same user, so a favourite here is a title on that person's watchlist there. The user name is only used to find them the first time: from then on they are known by Jellyfin's own id, so renaming a user in Jellyfin or Seerr changes nothing here. Is that user gone, and does another one have the name now? Then the owner has to say on the admin page that it is the same person, before they can sign in: anybody in Jellyfin can take a name that is free.
+- A person is a Jellyfin user. Seerr knows the same user, so a favourite here is a title on that person's watchlist there. The admin page lists everybody in Jellyfin, and only who is enabled there can use Rankarr. They are known by Jellyfin's own id, so renaming a user in Jellyfin or Seerr changes nothing here. Is that user gone, and does another one have the name now? Then somebody has to say on the admin page that it is the same person, before they can sign in: anybody in Jellyfin can take a name that is free.
+- One of them is the **host**: the person whose house it is, with the disks and the TV. That is the first one to be enabled, until another is chosen on the admin page.
 - A **group** is the people who watch together. It has an owner, who decides for the group: what is on, what is locked in, what is skipped. That can be undone for 30 days.
 - Somebody can also have a list of their own, for watching alone: no vote, just their best five and "Watch this".
 - Everybody sees everybody's favourites and votes.
@@ -14,7 +15,7 @@ What it does and why, for who wants to know, or wants to change it. The code poi
 
 **Categories**
 
-- A new Rankarr has none: everything is together, and no page mentions them. The owner of the house makes them on the admin page, with a name and rules.
+- A new Rankarr has none: everything is together, and no page mentions them. They are made on the admin page, with a name and rules.
 - The rules go by what Seerr has from TMDB: original language, country, genre and keyword. Every row that is filled in has to fit, and of a row one is enough. A category without rules only holds what somebody puts there.
 - A title goes into the first category that fits, from the top of the list, so it is only ever in one. What fits nowhere is in the last, "Other", which can be called something else.
 - "Wrong category?" in a title's window puts it right for everybody, and no rule moves it after that.
@@ -100,19 +101,19 @@ A group doesn't need a TV here. Its people vote, and then watch in a Jellyfin wa
 ## Sound and subtitles
 
 - Everybody chooses their own in Settings. Subtitles come when the sound is in another language than they are. With `languages` in `WRITE` it is set in their own Jellyfin account, once for every choice, so what they change in Jellyfin afterwards stays.
-- **The TV** goes by what the owner of the house chose. Did they choose nothing: the original language, with subtitles in the language of the house (admin page) when that is another one.
+- **The TV** goes by what the host chose. Did they choose nothing: the original language, with subtitles in the language of the house (admin page) when that is another one.
 - On the TV it takes the full subtitles, not the track with only signs and songs, and no commentary.
 
 ## Play on TV
 
-For people on the couch, at the TV of the owner of the house. Off until `tv` is in `WRITE`.
+For people on the couch, at the host's TV. Off until `tv` is in `WRITE`.
 
 The TV is signed in to Jellyfin as a user of its own, `TV_USER`. Rankarr knows which list pressed Play, and marks for its people.
 
 - **Play on TV** goes on in a half-watched episode, a little before where it was, or plays the next one. It refuses when the TV isn't there or plays something else. A press that couldn't be done within 20 seconds is dropped, so nothing starts by itself later.
 - Watched to the end, an episode is marked for everybody in the group on their own Jellyfin user. Was somebody not there? Untick them under "Watching", also afterwards.
 - Everybody in the group can pause, resume and stop. Only the group's owner gets "Skip intro".
-- **Started with the TV's own remote?** Then it marks nobody, and asks the owner who watched.
+- **Started with the TV's own remote?** Then it marks nobody, and asks the owner of the group, or the host, who watched.
 
 ## Requests
 
@@ -122,7 +123,7 @@ Rankarr asks Seerr, and Seerr decides.
 - **Ahead of time** (`ahead` in `WRITE`), at 03:45, at most four titles a night (admin page, Settings): for each person who watches alone too and may request in Seerr, their five best films and the first season of their five best series. Only places that their own picks have settled count.
 - A series that a group has voted in is asked for whole, and a film chosen for tonight too, at once. That needs a group whose owner may request in Seerr; for somebody who watches alone, they have to be allowed to themselves.
 - Requests ahead of time are made as the user Seerr's key belongs to. What was declined in Seerr isn't asked for again. Whatever happens, no more than 60 requests a day (`REQUESTS_PER_DAY`).
-- Nothing is asked for ahead of time with less room than the owner has set (2 TB, unless changed).
+- Nothing is asked for ahead of time with less room than was set on the admin page (2 TB, unless changed).
 
 ## Done with it
 
@@ -131,7 +132,7 @@ What could go from the disk. **Rankarr only makes the list; it can't remove a fi
 - On the admin page you tick who "has to be done with it", the main users. A title is on the list when each of them is, nobody else still wants to see it, and it isn't in a queue, a final, on the TV or still airing.
 - Has one of them never seen it? Then Pick asks that person: "I want to watch it", "Not for me, it can go" or "Keep it here".
 - Anybody can press "Keep it here", for as long as they like.
-- The owner of the house picks from the list on the page Clean up. That is written down and nothing more: removing it is up to you.
+- The host picks from the list on the page Clean up. That is written down and nothing more: removing it is up to you.
 - Titles outside `MEDIA_DIRS` are never on it.
 
 ## How it is built

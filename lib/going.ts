@@ -1,14 +1,14 @@
-// "Done with it" (docs/how-it-works.md): what could go from the disk because all main users are done with it, why the rest stays, and what the owner
+// "Done with it" (docs/how-it-works.md): what could go from the disk because all main users are done with it, why the rest stays, and what the host
 // has picked to go. Only lists: nothing in Rankarr can remove a file, or asks Sonarr or Radarr to.
 import { all, one, run, tx, mains, SEEN, type DB } from './db.ts'
 import { appName, house } from './house.ts'
 
 const DAY = 86_400_000
-export const GOING_DAYS = 3          // from the owner's pick to the removal: time for an undo, or for somebody to keep it
+export const GOING_DAYS = 3          // from the host's pick to the removal: time for an undo, or for somebody to keep it
 const BUSY_DAYS = 90                 // somebody partway through who watched some of it in this time is still watching it
 export interface Going {
   since: number | null               // on the list: when the last of the main users said so; null: it stays
-  picked: { by: string, due: number } | null   // the owner picked it, and the first day it goes
+  picked: { by: string, due: number } | null   // the host picked it, and the first day it goes
   why: string[]                      // why it stays, or on the list: who said what
   ask: string[]                      // main users who haven't seen it, once another is done and nothing else keeps it: can it go?
 }
@@ -63,7 +63,7 @@ export function goingOf(db: DB, now = Date.now()): Map<number, Going> {
 export const toLetGo = (db: DB, who: string) => mains(db).includes(who) ? [...goingOf(db)].filter(([, g]) => g.ask.includes(who)).map(([id]) => id) : []
 
 
-// ---------------------------------------------------------------- the Clean up page: the owner of the house picks, nothing goes by itself
+// ---------------------------------------------------------------- the Clean up page: the host picks, nothing goes by itself
 export const cleans = (db: DB, who: string) => one(db, 'SELECT admin FROM people WHERE id = ?', who)?.admin === 1
 // How much room there is, as the worker last heard it from Seerr. Older than a day: nobody knows.
 export function space(db: DB, now = Date.now()): { free: number, low: boolean } | null {

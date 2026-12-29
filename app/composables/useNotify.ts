@@ -8,7 +8,7 @@ async function keep(sub: PushSubscription) {
   const j = sub.toJSON()
   await api('phone', { do: 'on', endpoint: j.endpoint, p256dh: j.keys?.p256dh, auth: j.keys?.auth })
 }
-const SW = '/sw.js?v=2'   // v=2 went past the old copy Cloudflare still had on 2026-12-25; it keeps none any more (nuxt.config.ts)
+const SW = '/sw.js?v=2'   // another number goes past a copy that something in between still has
 const subscribe = (r: ServiceWorkerRegistration, key: string) => r.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: toBytes(key) })
 
 // At every opening: is it on here, and does the server still have the right address?
@@ -46,7 +46,7 @@ export async function turnOn(key: string | null) {
     step = `telling ${APP}`; await keep(sub)
   } catch (e) {
     const what = e instanceof Error ? `${e.name}: ${e.message}` : String(e)
-    throw failed(`${step}, ${what}`, `It stopped at ${step} (${(e as Error).message}). Close ${APP}, open it again and try once more. ${useMe().value?.boss ?? 'The owner'} can see what went wrong.`)
+    throw failed(`${step}, ${what}`, `It stopped at ${step} (${(e as Error).message}). Close ${APP}, open it again and try once more. ${useMe().value?.host ?? 'The host'} can see what went wrong.`)
   }
   state.value = 'on'
 }

@@ -99,7 +99,7 @@ function askMessage(db: DB, who: string, now: number): Message | null {
   if (q.back !== null) return { title: `${name(q.id)}: ${q.half ? 'half a new season' : 'a new season'} ${q.anime ? 'has finished airing' : 'is out'}`, body: `You have watched the rest.${rest} Carry on with it?`, ...m }
   return { title: `${name(q.id)}: ${q.half ? 'the first half has finished' : 'finished for now'}`, body: `${rest.trim()} Watch it now, or wait for the rest?`, ...m }
 }
-// The disks are filling up: the owner of the house picks what goes. Once a week for as long as it lasts.
+// The disks are filling up: the host picks what goes. Once a week for as long as it lasts.
 function spaceMessage(db: DB, who: string, now: number): Message | null {
   const s = cleans(db, who) ? space(db, now) : null
   if (!s?.low || now - (told(db, who, 'space') ?? 0) < WEEK) return null

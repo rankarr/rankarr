@@ -1,5 +1,5 @@
 // Sound and subtitles, as each person likes them (Settings). Their own Jellyfin account gets it, for whatever they watch on, if WRITE has
-// `languages`; what plays on the TV goes by the owner of the house. Not chosen: their account stays as it is, and the TV has the original
+// `languages`; what plays on the TV goes by the host. Not chosen: their account stays as it is, and the TV has the original
 // language, with subtitles in the language of the house (admin page) when that is another, or none if the house has no language either.
 import { can, one, run, type DB } from './db.ts'
 import { Refused } from './lists.ts'

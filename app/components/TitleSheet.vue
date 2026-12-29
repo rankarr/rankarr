@@ -30,7 +30,7 @@ async function act(what: string, done: string, extra: object = {}, back?: () => 
   try { await api('title', { title: props.t.id, do: what, ...extra }); if (done) say(done, back); titleChanged(); refreshMe().catch(() => {}); return true }
   catch (e) { say((e as Error).message); return false } finally { busy.value = false }
 }
-// The owner of the house picks what goes, here or on the Clean up page, whenever they like.
+// The host picks what goes, here or on the Clean up page, whenever they like.
 async function remove(on: boolean) {
   busy.value = true
   try { await api('clean', { title: props.t.id, on }); say(on ? `${props.t.name} goes in three days` : `${props.t.name} stays for now`, on ? () => { remove(false) } : undefined); titleChanged() }
@@ -99,7 +99,7 @@ onUnmounted(() => { removeEventListener('keydown', key); document.body.style.ove
       </div>
       <div v-if="t.going" class="hint stack">
         <p v-if="t.going.picked" class="small"><strong>{{ t.going.picked.by }} picked it to go on {{ until(t.going.picked.due) }}.</strong> {{ t.going.why.join('. ') }}. (Removing isn't switched on yet.)</p>
-        <p v-else-if="t.going.since" class="small"><strong>On the Going list.</strong> {{ t.going.why.join('. ') }}. It stays until {{ me!.boss }} picks it to go.</p>
+        <p v-else-if="t.going.since" class="small"><strong>On the Going list.</strong> {{ t.going.why.join('. ') }}. It stays until {{ me!.host }} picks it to go.</p>
         <p v-else class="small">{{ t.shelf === 'done' ? 'You are done with it' : 'Somebody is done with it' }}, and it stays here. {{ t.going.why.join('. ') }}.</p>
         <div v-if="t.going.since || t.mayGo || t.kept" class="row">
           <button v-if="me?.cleans && t.going.since" :disabled="busy" @click="remove(!t.going.picked)">{{ t.going.picked ? "Don't remove it" : 'Remove it' }}</button>

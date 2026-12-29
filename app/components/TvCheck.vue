@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// Something was played on the TV without Rankarr: whoever decides for the group that is on it, or the house's owner, says who watched it.
+// Something was played on the TV without Rankarr: whoever decides for the group that is on it, or the host, says who watched it.
 type Check = TvView['checks'][number]
 const props = defineProps<{ c: Check, busy: boolean }>()
 const emit = defineEmits<{ act: [body: Record<string, unknown>] }>()

@@ -8,7 +8,7 @@ import { letters, membersOf, Refused, takesOf, setTakes, type Kind } from './lis
 
 const text = (v: unknown, what: string) => { const s = String(v ?? '').trim().slice(0, 30); if (!s) throw new Refused(`${what} is needed.`); return s }
 const strings = (v: unknown) => { if (!Array.isArray(v) || v.length > 100) throw new Refused('Bad list.'); return [...new Set(v.map(String))] }
-export const slug = (name: string) => name.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
+export const slug = (name: string) => name.toLowerCase().normalize('NFKD').replace(/\p{M}/gu, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
 const known = (db: DB, id: string) => { if (!one(db, 'SELECT 1 FROM people WHERE id = ?', id)) throw new Refused('Unknown person.', 404); return id }
 // A list of one is somebody's own and named after them; a group has two people or more.
 export const isGroup = (db: DB, list: string) => membersOf(db, list).length > 1
@@ -52,46 +52,57 @@ export function ownerChanges(db: DB, who: string, id: unknown, c: GroupChange) {
 }
 
 // ---------------------------------------------------------------- the admin page
-// The users Jellyfin had at the last read, but the TV's. name: in small letters, as it is now.
-const accounts = (db: DB) => (JSON.parse(one(db, "SELECT value FROM meta WHERE key = 'jellyfin-users'")?.value ?? '[]') as ({ id: string, name: string } | string)[]).map(u => typeof u === 'string' ? { id: '', name: u } : u)
+// The users Jellyfin had at the last read, but the TV's (worker/accounts.ts).
+interface Account { id: string, name: string, off?: boolean }
+const accounts = (db: DB) => (JSON.parse(one(db, "SELECT value FROM meta WHERE key = 'jellyfin-users'")?.value ?? '[]') as (Account | string)[]).filter(u => typeof u !== 'string')
 export function everything(db: DB) {
-  const inJellyfin = accounts(db); const set = house(db)
-  const people = all<{ id: string, account: string | null, name: string, email: string | null, direct: number, main: number, shut: number }>(db, 'SELECT id, jellyfin AS account, name, email, direct, main, shut FROM people ORDER BY sort')
-  const ofPerson = (p: { id: string, account: string | null }) => inJellyfin.find(u => p.account ? u.id === p.account : u.name === p.id)
+  const inJellyfin = accounts(db)
+  const people = all<{ id: string, account: string | null, name: string, email: string | null, admin: number, direct: number, main: number, shut: number }>(db, 'SELECT id, jellyfin AS account, name, email, admin, direct, main, shut FROM people ORDER BY sort')
+  const ofPerson = (p: { id: string, account: string | null }) => inJellyfin.find(u => p.account ? u.id === p.account : u.name.toLowerCase() === p.id)
   return {
-    people: people.map(({ shut, ...p }) => ({ ...p, may: shut === 0, account: ofPerson(p)?.name ?? p.id, direct: p.direct === 1, main: p.main === 1, solo: membersOf(db, p.id).join() === p.id, jellyfin: !!ofPerson(p),
+    people: people.map(({ shut, admin, ...p }) => ({ ...p, may: shut === 0, account: ofPerson(p)?.name ?? p.id, direct: p.direct === 1, main: p.main === 1, solo: membersOf(db, p.id).join() === p.id, jellyfin: !!ofPerson(p), off: ofPerson(p)?.off === true,
       phones: one(db, 'SELECT COUNT(*) n FROM phones WHERE person = ?', p.id)!.n as number, trouble: (one(db, 'SELECT value FROM meta WHERE key = ?', `phone ${p.id}`)?.value ?? null) as string | null })),
-    signIn: SIGN_IN, tv: can(db, 'tv'), ahead: can(db, 'ahead'), house: set, language: houseLanguage(db), languages: CODES, groups: groups(db), categories: listed(db), genres: genreNames, unknown: inJellyfin.filter(u => !set.hidden.includes(u.name) && !people.some(p => ofPerson(p) === u)).map(u => u.name),   // Jellyfin users Rankarr doesn't have
+    host: people.find(p => p.admin)?.id ?? null, others: inJellyfin.filter(u => !people.some(p => ofPerson(p) === u)).map(u => ({ jellyfin: u.id, name: u.name, off: u.off === true })),   // in Jellyfin, not enabled here
+    signIn: SIGN_IN, tv: can(db, 'tv'), ahead: can(db, 'ahead'), house: house(db), language: houseLanguage(db), languages: CODES, groups: groups(db), categories: listed(db), genres: genreNames,
   }
 }
-export function savePerson(db: DB, b: { id?: unknown, name?: unknown, email?: unknown, solo?: unknown, direct?: unknown, main?: unknown, may?: unknown }, isNew = false) {
+export interface PersonChange { id?: unknown, jellyfin?: unknown, name?: unknown, email?: unknown, solo?: unknown, direct?: unknown, main?: unknown, may?: unknown }
+// Somebody from Jellyfin may use Rankarr from now on: linked by Jellyfin's own id, so what their user is called doesn't matter. The first one is the host.
+export function enable(db: DB, b: PersonChange) {
   tx(db, () => {
-    let id = String(b.id ?? '').trim().toLowerCase(); const name = text(b.name, 'A name'); const email = b.email ? plainEmail(String(b.email)) : null
+    const u = accounts(db).find(u => u.id === b.jellyfin); if (!u) throw new Refused('That user isn\'t in Jellyfin now. Open this page again.')
+    const called = u.name.toLowerCase(); const here = (id: string) => one(db, 'SELECT 1 FROM people WHERE id = ?', id) || one(db, 'SELECT 1 FROM lists WHERE id = ?', id)
+    if (one(db, 'SELECT 1 FROM people WHERE jellyfin = ? OR (jellyfin IS NULL AND id = ?)', u.id, called)) throw new Refused('That Jellyfin user is here already.')
+    // Never what somebody else in Jellyfin is called: by that they would be found, should this user be removed and made again.
+    const base = USER.test(called) ? called : slug(called).slice(0, 26) || 'user'; const others = accounts(db).filter(x => x.id !== u.id).map(x => x.name.toLowerCase()); let id = base
+    for (let n = 2; here(id) || others.includes(id); n++) id = `${base.slice(0, 26)}-${n}`
+    const first = Number(!one(db, 'SELECT 1 FROM people'))
+    run(db, 'INSERT INTO people (id, jellyfin, name, admin, main, sort) SELECT ?, ?, ?, ?, ?, COALESCE(MAX(sort), -1) + 1 FROM people', id, u.id, called, first, first)
+    savePerson(db, { ...b, id, may: true, main: !!first || b.main === true })
+    run(db, "INSERT OR REPLACE INTO meta VALUES ('read-now', '1')")   // what they have seen and starred: the worker doesn't wait for the next round
+  })
+}
+export function setHost(db: DB, id: unknown) {
+  const who = known(db, String(id ?? '')); if (one(db, 'SELECT shut FROM people WHERE id = ?', who)!.shut) throw new Refused('Enable them first.')
+  run(db, 'UPDATE people SET admin = (id = ?)', who)
+}
+export function savePerson(db: DB, b: PersonChange) {
+  tx(db, () => {
+    const id = known(db, String(b.id ?? '')); const name = text(b.name, 'A name'); const email = b.email ? plainEmail(String(b.email)) : null
     if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Refused('That is not an email address.')
     if (email && one(db, 'SELECT 1 FROM people WHERE email = ? AND id <> ?', email, id)) throw new Refused('Somebody else already has that email address.')
-    if (isNew) {
-      if (!USER.test(id)) throw new Refused('The Jellyfin user name is needed.')
-      const account = accounts(db).find(u => u.name === id)?.id || null; const has = one(db, 'SELECT jellyfin FROM people WHERE id = ?', id)
-      if (account && one(db, 'SELECT 1 FROM people WHERE jellyfin = ?', account)) throw new Refused('That Jellyfin user is here already.')
-      // Somebody who was added with this name has another one in Jellyfin now, and this is somebody else.
-      if (account && has?.jellyfin && has.jellyfin !== account) { const base = id.slice(0, 26); for (let n = 2; one(db, 'SELECT 1 FROM people WHERE id = ?', id) || one(db, 'SELECT 1 FROM lists WHERE id = ?', id); n++) id = `${base}-${n}` }
-      if (one(db, 'SELECT 1 FROM people WHERE id = ?', id) || one(db, 'SELECT 1 FROM lists WHERE id = ?', id)) throw new Refused('That name is taken already.')
-      run(db, 'INSERT INTO people (id, jellyfin, name, email, admin, sort) SELECT ?, ?, ?, ?, 0, COALESCE(MAX(sort), 0) + 1 FROM people', id, account, name, email)
-    } else {
-      known(db, id)
-      if (one(db, 'SELECT email FROM people WHERE id = ?', id)!.email !== email) run(db, 'DELETE FROM phones WHERE person = ?', id)   // who can't sign in any more hears nothing any more; a phone that still can is back at its next visit
-      run(db, 'UPDATE people SET name = ?, email = ? WHERE id = ?', name, email, id)
-    }
+    if (one(db, 'SELECT email FROM people WHERE id = ?', id)!.email !== email) run(db, 'DELETE FROM phones WHERE person = ?', id)   // who can't sign in any more hears nothing any more; a phone that still can is back at its next visit
+    run(db, 'UPDATE people SET name = ?, email = ? WHERE id = ?', name, email, id)
     if (typeof b.direct === 'boolean') run(db, 'UPDATE people SET direct = ? WHERE id = ?', Number(b.direct), id)
     if (typeof b.main === 'boolean') run(db, 'UPDATE people SET main = ? WHERE id = ?', Number(b.main), id)
     if (typeof b.may === 'boolean') {
-      if (!b.may && one(db, 'SELECT admin FROM people WHERE id = ?', id)!.admin) throw new Refused('The owner of the house can always sign in.')
+      if (!b.may && one(db, 'SELECT admin FROM people WHERE id = ?', id)!.admin) throw new Refused('The host stays enabled. Choose another host first.')
       run(db, 'UPDATE people SET shut = ? WHERE id = ?', Number(!b.may), id); if (!b.may) forgetAll(db, id)
     }
     if (!mains(db).length) throw new Refused('Somebody has to say when a title can go: leave at least one.')
     const has = membersOf(db, id).join() === id
     if (b.solo === true && !has) {
-      run(db, 'INSERT INTO lists (id, name, sort, owner) SELECT ?, ?, MAX(sort) + 1, ? FROM lists', id, name, id); run(db, 'INSERT INTO members VALUES (?, ?)', id, id)
+      run(db, 'INSERT INTO lists (id, name, sort, owner) SELECT ?, ?, COALESCE(MAX(sort), -1) + 1, ? FROM lists', id, name, id); run(db, 'INSERT INTO members VALUES (?, ?)', id, id)
     } else if (has && b.solo === false) drop(db, id)
     else if (has) run(db, 'UPDATE lists SET name = ? WHERE id = ?', name, id)
   })

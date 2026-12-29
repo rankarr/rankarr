@@ -24,7 +24,7 @@ const ids = (rows: any[]) => rows.map(r => r.id as number)
 export function person(db: DB, id: string) {
   return one<{ id: string, name: string, admin: number, direct: number }>(db, 'SELECT id, name, admin, direct FROM people WHERE id = ?', id)
 }
-export const bossOf = (db: DB) => one(db, 'SELECT name FROM people WHERE admin = 1')?.name as string   // the owner of the house, by name
+export const hostOf = (db: DB) => (one(db, 'SELECT name FROM people WHERE admin = 1')?.name ?? null) as string | null   // whose house it is, by name; null: nobody is enabled yet
 export function listsOf(db: DB, who: string) {
   return all<{ id: string, name: string, icon: string | null }>(db, `SELECT l.id, l.name, l.icon FROM lists l JOIN members m ON m.list = l.id
     WHERE m.person = ? ORDER BY l.sort`, who).map(l => ({ ...l, own: l.id === who, icon: l.icon || letters(l.name)[0]?.toUpperCase() || '?' }))
@@ -335,8 +335,7 @@ function recommends(db: DB, who: string, kind: Kind, only: Style[]): Map<number,
 }
 // Nobody keeps a title from the others: "Not now", "Not for this group" and "Done with it" say what somebody doesn't put forward themselves.
 // The others still can, and whoever doesn't fancy it ranks it last.
-// Your own "Not now", said here or for everywhere, and "Done with it" (no until): others can still want it, so it may well be in the vote. Only you see it, to change your mind (owner,
-// 2026-12-25). What you have seen only while it could be your recommendation here. Not what you put forward yourself all the same.
+// Your own "Not now", said here or for everywhere, and "Done with it" (no until): others can still want it, so it may well be in the vote. Only you see it, to change your mind. What you have seen only while it could be your recommendation here. Not what you put forward yourself all the same.
 const resting = (db: DB, list: string, who: string) => all<{ id: number, until: number | null, here: number }>(db, `SELECT t.id, t.kind, t.style, r.until, r.here
   FROM (SELECT title, until, 0 here FROM rests WHERE person = :p AND until > :now UNION ALL SELECT title, until, 1 FROM not_now WHERE person = :p AND list = :l AND until > :now
     UNION ALL SELECT title, NULL, 0 FROM deck WHERE person = :p AND choice = 'done') r
@@ -1077,7 +1076,7 @@ const mustBeHated = (db: DB, list: string, id: number) => { if (!hateWatches(db,
 export function voteHate(db: DB, list: string, who: string, id: number, yes: boolean) {
   tx(db, () => { mustBeIn(db, list, who); mustBeHated(db, list, id); run(db, 'INSERT OR REPLACE INTO hate_votes VALUES (?, ?, ?, ?, ?)', list, id, who, yes ? 1 : 0, Date.now()) })
 }
-// The owner of the group chooses, as for a film: what is here is on tonight, what isn't is asked for (owner: "once it wins a vote").
+// The owner of the group chooses, as for a film: what is here is on tonight, what isn't is asked for.
 export function chooseHate(db: DB, list: string, who: string, id: number) {
   tx(db, () => {
     mustDecide(db, list, who); mustBeHated(db, list, id); const t = title(db, id)

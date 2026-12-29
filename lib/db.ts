@@ -35,17 +35,17 @@ CREATE TABLE IF NOT EXISTS wins (
 `
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS people (
-  id TEXT PRIMARY KEY,            -- the Jellyfin user name they were added with; it stays this when that changes
+  id TEXT PRIMARY KEY,            -- made from the Jellyfin user name they had when they were enabled; it stays this when that changes
   jellyfin TEXT,                  -- Jellyfin's own id for that user: what everything there and in Seerr goes by (worker/accounts.ts)
   name TEXT NOT NULL,
   email TEXT UNIQUE,
-  admin INTEGER NOT NULL DEFAULT 0,
+  admin INTEGER NOT NULL DEFAULT 0,   -- 1: the host, whose house it is. There is one as soon as there is anybody (lib/people.ts)
   sort INTEGER NOT NULL DEFAULT 0,
   direct INTEGER NOT NULL DEFAULT 0,  -- 1: may play anything on the TV from Browse (admin page)
   sound TEXT, words TEXT,             -- the languages they like (lib/languages.ts); empty: not chosen
   given TEXT,                         -- which of those their Jellyfin account has been given
   main INTEGER NOT NULL DEFAULT 0,    -- 1: nothing goes from the disks before they are done with it (admin page)
-  shut INTEGER NOT NULL DEFAULT 0     -- 1: can't sign in (admin page)
+  shut INTEGER NOT NULL DEFAULT 0     -- 1: not enabled any more, so can't sign in (admin page)
 );
 CREATE TABLE IF NOT EXISTS sessions (  -- who is signed in with Jellyfin, on which browser (lib/signin.ts)
   id TEXT PRIMARY KEY,            -- not what the browser has, but what that comes to
@@ -263,7 +263,7 @@ export const LIVE = `(t.found IS NULL OR t.on_disk = 1 OR EXISTS (SELECT 1 FROM 
 // All of it, and no new season since that they are carrying on with. (s: the row in `seen`)
 export const SEEN = `(EXISTS (SELECT 1 FROM returns b WHERE b.person = s.person AND b.title = s.title)
   OR (s.watched >= s.total AND s.total > 0 AND NOT EXISTS (SELECT 1 FROM sequels q WHERE q.person = s.person AND q.title = s.title)))`
-// The main users: a title can go once each of them is done with it (docs/how-it-works.md "Done with it"). The owner to begin with, then the admin page.
+// The main users: a title can go once each of them is done with it (docs/how-it-works.md "Done with it"). The host to begin with, then the admin page.
 export const mains = (db: DB) => all(db, 'SELECT id FROM people WHERE main = 1 ORDER BY sort').map(p => p.id as string)
 // What the worker may change (WRITE), as it said when it started: what is off isn't offered.
 export const can = (db: DB, kind: string) => (JSON.parse(one(db, "SELECT value FROM meta WHERE key = 'write'")?.value ?? '[]') as string[]).includes(kind)
@@ -274,27 +274,21 @@ export type Style = string
 export const ANIME = 'anime'; export const OTHER = 'other'   // the two that aren't made on the admin page
 export const stylesOf = (db: DB): Style[] => all(db, 'SELECT id FROM categories ORDER BY id = ?, id <> ?, sort', OTHER, ANIME).map(c => c.id as Style)
 export const hasAnime = (db: DB) => !!one(db, 'SELECT 1 FROM categories WHERE id = ?', ANIME)
-export const USER = /^[a-z0-9][a-z0-9._-]{0,29}$/   // a person's id: the Jellyfin user name they were added with, in small letters
+export const USER = /^[a-z0-9][a-z0-9._-]{0,29}$/   // a person's id
 
-// owner: whose house it is, by their Jellyfin user name. Only for the first start: they are the first person, and add the others on the admin page.
-export function open(dir: string, owner: { user?: string, email?: string } = {}): DB {
+// A new one has nobody in it: who may use it is said on the admin page.
+export function open(dir: string): DB {
   mkdirSync(join(dir, 'posters'), { recursive: true }); mkdirSync(join(dir, 'bell'), { recursive: true })
   const db = new DatabaseSync(join(dir, 'rankarr.db'))
   // temp_store: the containers' disks are read-only, and a change to many rows needs scratch space.
   db.exec('PRAGMA busy_timeout = 5000; PRAGMA temp_store = MEMORY; PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA foreign_keys = ON;')
   db.exec(SCHEMA + QUEUES)
   tx(db, () => {
-    if (!db.prepare('SELECT 1 FROM people').get()) {
-      const name = owner.user?.trim() ?? ''; const id = name.toLowerCase()
-      if (!USER.test(id)) throw new Error(name ? `OWNER is "${name}": a Jellyfin user name of letters, digits, dots and hyphens is needed` : 'First start: set OWNER to your Jellyfin user name (README "Settings")')
-      db.prepare('INSERT INTO people (id, name, admin, main, sort) VALUES (?, ?, 1, 1, 0)').run(id, name)
-      db.prepare('INSERT INTO lists (id, name, sort) VALUES (?, ?, 0)').run(id, name); db.prepare('INSERT INTO members VALUES (?, ?)').run(id, id)
-    }
     if (!db.prepare("SELECT 1 FROM pragma_table_info('people') WHERE name = 'jellyfin'").get()) db.exec('ALTER TABLE people ADD COLUMN jellyfin TEXT')
     if (!db.prepare("SELECT 1 FROM pragma_table_info('people') WHERE name = 'sound'").get()) db.exec('ALTER TABLE people ADD COLUMN sound TEXT; ALTER TABLE people ADD COLUMN words TEXT; ALTER TABLE people ADD COLUMN given TEXT')
     if (!db.prepare("SELECT 1 FROM pragma_table_info('people') WHERE name = 'main'").get()) db.exec('ALTER TABLE people ADD COLUMN main INTEGER NOT NULL DEFAULT 0; UPDATE people SET main = admin')
     if (!db.prepare("SELECT 1 FROM pragma_table_info('people') WHERE name = 'shut'").get()) db.exec('ALTER TABLE people ADD COLUMN shut INTEGER NOT NULL DEFAULT 0')
-    // The house's owner has every group that has none; a list of one person is theirs, and holds one series at a time.
+    // The host has every group that has no owner; a list of one person is theirs, and holds one series at a time.
     db.exec(`UPDATE lists SET owner = CASE (SELECT COUNT(*) FROM members m WHERE m.list = lists.id) WHEN 1 THEN (SELECT person FROM members m WHERE m.list = lists.id)
       ELSE (SELECT id FROM people WHERE admin = 1) END WHERE owner IS NULL;
       DELETE FROM queue WHERE slot > 0 AND list IN (SELECT list FROM members GROUP BY list HAVING COUNT(*) = 1)`)
@@ -309,7 +303,6 @@ export function open(dir: string, owner: { user?: string, email?: string } = {})
         UPDATE undo SET ops = REPLACE(ops, '"style":"western"', '"style":"${OTHER}"'); UPDATE redo SET ops = REPLACE(ops, '"style":"western"', '"style":"${OTHER}"');
         UPDATE OR REPLACE told SET what = REPLACE(what, ' western ', ' ${OTHER} ') WHERE what LIKE '% western %';`)
     }
-    if (owner.email) db.prepare('UPDATE people SET email = ? WHERE admin = 1 AND email IS NULL').run(plainEmail(owner.email))
   })
   return db
 }

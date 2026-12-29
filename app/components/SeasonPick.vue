@@ -3,7 +3,7 @@
 const props = defineProps<{ seasons: [season: number, episodes: number][], at: { season: number, episode: number } | null, said: boolean, ask: string, note?: string, busy: boolean }>()
 const emit = defineEmits<{ save: [at: { season: number, episode: number }], clear: [], cancel: [] }>()
 const last = computed(() => props.seasons.at(-1))
-const season = ref(props.at?.season ?? last.value?.[0] ?? 1); const episode = ref(props.at?.episode ?? last.value?.[1] ?? 0)   // all of it, unless they said less (owner)
+const season = ref(props.at?.season ?? last.value?.[0] ?? 1); const episode = ref(props.at?.episode ?? last.value?.[1] ?? 0)   // all of it, unless they said less
 const whole = computed(() => season.value === last.value?.[0] && episode.value === last.value[1])
 const many = computed(() => props.seasons.find(([s]) => s === season.value)?.[1] ?? 0)
 </script>

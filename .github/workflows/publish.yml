@@ -46,7 +46,7 @@ jobs:
     steps:
       - run: |
           echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          docker run -d --name rankarr --read-only --cap-drop all -v data:/data -e OWNER=casey -e OWNER_EMAIL=casey@example.com "$IMAGE:${GITHUB_REF_NAME#v}"
+          docker run -d --name rankarr --read-only --cap-drop all -v data:/data "$IMAGE:${GITHUB_REF_NAME#v}"
           well() { for p in 8080 8081 8082; do docker exec rankarr wget -qO /dev/null "http://127.0.0.1:$p/health" || return 1; done; }   # pages, admin page, worker
           for i in $(seq 30); do well && exit 0; sleep 1; done
           docker logs rankarr; exit 1

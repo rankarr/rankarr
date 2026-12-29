@@ -60,10 +60,10 @@ await step('the admin page wants its login, and the app itself has no such page'
 })
 await step('Settings on the admin page: saved together, refused with a reason, and there at once', async () => {
   const tab = adm.getByRole('tab', { name: 'Settings' }); await tab.click(); const save = adm.getByRole('region', { name: 'Settings' }).getByRole('button', { name: 'Save' }); assert.equal(await save.isDisabled(), true)
-  await adm.getByLabel('Language of the house').selectOption('en'); await adm.getByLabel('Jellyfin users to leave out').fill('Seerr-admin'); await adm.getByLabel('Tell me when less is free than').fill('2.5'); await adm.getByLabel('The weekly one: from').selectOption('22'); await adm.getByLabel('The weekly one: until').selectOption('24')
+  await adm.getByLabel('Language of the house').selectOption('en'); await adm.getByLabel('Tell me when less is free than').fill('2.5'); await adm.getByLabel('The weekly one: from').selectOption('22'); await adm.getByLabel('The weekly one: until').selectOption('24')
   await tab.getByLabel("something here isn't saved yet").waitFor(); await save.click(); await adm.getByText('so it would never come').waitFor(); assert.equal(await adm.getByLabel('Tell me when less is free than').inputValue(), '2.5')   // what was typed stays
   await adm.getByLabel('The weekly one: from').selectOption('17'); await adm.getByLabel('The weekly one: until').selectOption('21'); await adm.getByLabel('What it is called').fill('Film & <club>'); await save.click(); await adm.getByText('Settings saved').waitFor(); assert.equal(await save.isDisabled(), true); await shot(adm, 'admin-settings')
-  await adm.reload(); await adm.getByRole('heading', { name: 'Film & <club> admin' }).waitFor(); assert.deepEqual([await adm.getByLabel('Language of the house').inputValue(), await adm.getByLabel('The weekly one: from').inputValue(), await adm.getByLabel('Jellyfin users to leave out').inputValue()], ['en', '17', 'seerr-admin'])
+  await adm.reload(); await adm.getByRole('heading', { name: 'Film & <club> admin' }).waitFor(); assert.deepEqual([await adm.getByLabel('Language of the house').inputValue(), await adm.getByLabel('The weekly one: from').inputValue()], ['en', '17'])
   await adm.getByLabel('What it is called').fill('Rankarr'); await save.click(); await adm.getByText('Settings saved').waitFor(); await adm.getByRole('tab', { name: 'People' }).click(); await adm.reload(); await adm.getByRole('heading', { name: 'Rankarr admin' }).waitFor()
   assert.equal(await adm.locator('datalist#jellyfin option[value=seerr-admin]').count(), 0)
 })
@@ -543,7 +543,7 @@ await step('done with it: the other is asked whether it can go, then it is on th
   await can.getByRole('button', { name: 'About Saltmarsh' }).click(); await sheet.getByRole('button', { name: 'Remove it', exact: true }).click(); await sheet.getByText(/^Casey picked it to go on \d/).waitFor(); await c.waitForTimeout(300); await shot(c, 'clean-sheet')
   // a friend sees that, and keeps it
   await j.reload(); await his.getByText(/^Casey picked it to go on \d/).waitFor(); await his.getByRole('button', { name: 'Keep it here' }).click(); await his.getByText('Jude asked to keep it').waitFor(); await c.reload(); await c.getByText('Nothing yet. A title comes here').waitFor()
-  await l.goto(`${base}/clean`); await l.getByText('Only the owner of the house cleans up.').waitFor(); for (const p of [c, l, j]) await p.context().close()
+  await l.goto(`${base}/clean`); await l.getByText('Only the host cleans up.').waitFor(); for (const p of [c, l, j]) await p.context().close()
 })
 await step('nothing overflows a small phone or looks lost on a wide screen', async () => {
   for (const [w, h] of [[320, 568], [1280, 800]]) for (const path of ['/', '/pick', '/swipe', '/browse', '/settings', '/clean']) {

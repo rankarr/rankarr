@@ -2,7 +2,7 @@ import type { H3Event } from 'h3'
 import { createRemoteJWKSet, jwtVerify } from 'jose'
 import { one, open, plainEmail, run, type DB } from '../../lib/db.ts'
 import { appName } from '../../lib/house.ts'
-import { bossOf, Refused } from '../../lib/lists.ts'
+import { hostOf, Refused } from '../../lib/lists.ts'
 import { origins, SIGN_IN } from '../../lib/signin.ts'
 
 const E = process.env
@@ -14,7 +14,7 @@ const PROXY = (PROXY_IS ?? '').split(',').map(s => s.trim()).filter(Boolean)   /
 export const ORIGINS = origins(ORIGIN_IS)   // as people type it; none: nothing can be changed
 
 let db: DB | undefined
-export const useDb = () => db ??= open(DATA, { user: E.OWNER, email: E.OWNER_EMAIL })
+export const useDb = () => db ??= open(DATA)
 
 let keys: ReturnType<typeof createRemoteJWKSet> | undefined
 const peer = (event: H3Event) => (event.node.req.socket.remoteAddress ?? '').replace(/^::ffff:/, '')
@@ -32,8 +32,9 @@ export async function byCloudflare(event: H3Event): Promise<string> {
   try { email = (await jwtVerify(token, keys, { issuer: ISSUER, audience: AUDIENCE, algorithms: ['RS256'], requiredClaims: ['exp', 'email'] })).payload.email }
   catch { throw createError({ statusCode: 401, statusMessage: 'Not signed in' }) }
   const who = typeof email === 'string' && email ? one(useDb(), 'SELECT id, shut FROM people WHERE email = ?', plainEmail(email)) : undefined
-  if (!who) throw createError({ statusCode: 403, statusMessage: 'Not on the list', message: `You are signed in, but ${appName(useDb())} does not know this email address yet. Ask ${bossOf(useDb())} to add it.` })
-  if (who.shut) throw createError({ statusCode: 403, statusMessage: 'Not on the list', message: `You can't sign in here now. Ask ${bossOf(useDb())}.` })
+  const host = hostOf(useDb())
+  if (!who) throw createError({ statusCode: 403, statusMessage: 'Not on the list', message: `You are signed in, but ${host ? `${appName(useDb())} does not know this email address yet. Ask ${host} to add it.` : `nobody is enabled in ${appName(useDb())} yet. That is done on its admin page.`}` })
+  if (who.shut) throw createError({ statusCode: 403, statusMessage: 'Not on the list', message: `You can't sign in here now. Ask ${host}.` })
   return who.id as string
 }
 

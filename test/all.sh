@@ -16,7 +16,7 @@ docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -v "$out/npm":/t -w /t "
   npm install --ignore-scripts --no-audit --no-fund --silent "playwright@$pw" > "$out/npm.log" 2>&1 || { tail "$out/npm.log"; echo "FAILED: fetching playwright"; exit 1; }
 
 story() { # test file, DEMO ("", 2, 3...)
-  local empty=""; [ "$1" != browser-first.mjs ] || empty=1   # that one begins with nobody but the owner
+  local empty=""; [ "$1" != browser-first.mjs ] || empty=1   # that one begins with nobody in it
   local u=rankarr$2 name=${1%.mjs}$2 data; data=$(mktemp -d); chmod 777 "$data"
   # The first two in one container, as most will run it; the others in three (compose.hardened.yml).
   local split=1 work=$u-work; case $1 in browser.mjs|browser-first.mjs) split="" work=$u-web;; esac

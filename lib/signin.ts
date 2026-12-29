@@ -34,10 +34,10 @@ export const forget = (db: DB, token: string | undefined) => { if (token) run(db
 // Out everywhere, and no notifications any more either.
 export function forgetAll(db: DB, who: string) { run(db, 'DELETE FROM sessions WHERE person = ?', who); run(db, 'DELETE FROM phones WHERE person = ?', who) }
 
-// Jellyfin said the password is right. By its own id; by name only for somebody the worker hasn't seen there yet, as it does itself (worker/accounts.ts).
+// Jellyfin said the password is right. Who that is here goes by its own id, never by a name.
 export const plainId = (id: string) => id.replaceAll('-', '').toLowerCase()   // Jellyfin and Seerr write it with and without
-export function personOf(db: DB, u: { id: string, name: string }) {
-  return one<{ id: string, shut: number }>(db, 'SELECT id, shut FROM people WHERE jellyfin = ?', plainId(u.id)) ?? one<{ id: string, shut: number }>(db, 'SELECT id, shut FROM people WHERE jellyfin IS NULL AND id = ?', u.name.toLowerCase())
+export function personOf(db: DB, u: { id: string }) {
+  return one<{ id: string, shut: number }>(db, 'SELECT id, shut FROM people WHERE jellyfin = ?', plainId(u.id))
 }
 
 // ---------------------------------------------------------------- wrong passwords

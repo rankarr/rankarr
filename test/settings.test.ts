@@ -23,18 +23,17 @@ test('Docker: without settings what it has always done; what is not understood k
 })
 test('the admin page: what is not chosen has its default, what is chosen counts at once, 0 is an answer', () => {
   const db = open(mkdtempSync(join(tmpdir(), 'rankarr-'))); assert.deepEqual(house(db), DEFAULTS)
-  setHouse(db, { name: ' Film club ', stopUnder: 0, lowUnder: 0.5, aNight: 0, notify: { from: 10, to: 24 }, tvApp: 'Other', fullScreen: false, hidden: ['Admin', 'admin', 'kids'], do: 'settings' }); const h = house(db)
-  assert.deepEqual([h.name, h.stopUnder, h.lowUnder, h.aNight, h.notify.to, h.weekly.from, h.tvApp, h.fullScreen, h.hidden], ['Film club', 0, 0.5, 0, 24, 18, 'Other', false, ['admin', 'kids']])
-  run(db, "INSERT OR REPLACE INTO meta VALUES ('jellyfin-users', '[\"admin\",\"zoe\"]')"); assert.deepEqual(everything(db).unknown, ['zoe'])   // left out of who can be added
+  setHouse(db, { name: ' Film club ', stopUnder: 0, lowUnder: 0.5, aNight: 0, notify: { from: 10, to: 24 }, tvApp: 'Other', fullScreen: false, do: 'settings' }); const h = house(db)
+  assert.deepEqual([h.name, h.stopUnder, h.lowUnder, h.aNight, h.notify.to, h.weekly.from, h.tvApp, h.fullScreen], ['Film club', 0, 0.5, 0, 24, 18, 'Other', false])
   setHouse(db, { ...DEFAULTS }); assert.equal(one(db, "SELECT value FROM meta WHERE key = 'house'")!.value, '{}')   // back to the default is not a choice
 })
 test('the admin page: what makes no sense is refused, and nothing of it is kept', () => {
   const db = open(mkdtempSync(join(tmpdir(), 'rankarr-')))
   for (const [b, says] of [[{ name: '' }, /name/], [{ name: 'a\nb' }, /name/], [{ stopUnder: '2' }, /TB/], [{ stopUnder: -1 }, /TB/], [{ aNight: 21 }, /up to 20/], [{ aNight: 1.5 }, /up to 20/], [{ aheadAt: '25:00' }, /03:45/], [{ notify: { from: 9, to: 9 } }, /different/],
-    [{ notify: null }, /different/], [{ hidden: 'x' }, /commas/], [{ fullScreen: 1 }, /yes or no/], [{ lowUnder: 9, notify: { from: 7, to: 17 } }, /never come/]] as const) assert.throws(() => setHouse(db, b as Record<string, unknown>), says, JSON.stringify(b))
+    [{ notify: null }, /different/], [{ fullScreen: 1 }, /yes or no/], [{ lowUnder: 9, notify: { from: 7, to: 17 } }, /never come/]] as const) assert.throws(() => setHouse(db, b as Record<string, unknown>), says, JSON.stringify(b))
   assert.deepEqual(house(db), DEFAULTS)
   // Whatever got into the database some other way: only what fits counts.
-  for (const v of ['nonsense', '[]', 'null', '{"aNight":5000,"stopUnder":-9,"name":7,"aheadAt":"03:45\\n","hidden":[1]}']) { run(db, "INSERT OR REPLACE INTO meta VALUES ('house', ?)", v); assert.deepEqual(house(db), DEFAULTS, v) }
+  for (const v of ['nonsense', '[]', 'null', '{"aNight":5000,"stopUnder":-9,"name":7,"aheadAt":"03:45\\n"}']) { run(db, "INSERT OR REPLACE INTO meta VALUES ('house', ?)", v); assert.deepEqual(house(db), DEFAULTS, v) }
 })
 test('hours, also past midnight', () => {
   const day = { from: 9, to: 22 }; const late = { from: 18, to: 2 }; assert.equal(minutes('00:05'), 5)

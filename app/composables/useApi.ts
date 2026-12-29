@@ -25,7 +25,7 @@ export interface Me {
   languages: { sound: string | null, words: string | null, tv: boolean, account: boolean, house: string | null, codes: string[] } | null,
   late: boolean, asks: boolean, mayRequest: boolean, mayPlay: boolean, cleans: boolean, low: boolean,
   failed: { id: number, kind: string, name: string }[], synced: number, pushKey: string | null,
-  types: { id: PartName, name: string }[], source: string, signOut: boolean, boss: string, mains: { id: string, name: string }[]   // the owner of the house; whose "Done with it" counts
+  types: { id: PartName, name: string }[], source: string, signOut: boolean, host: string, mains: { id: string, name: string }[]   // whose house it is; whose "Done with it" counts
 }
 
 // The categories of the admin page (lib/categories.ts), by id, in their order. With only one there is nothing to choose, and nothing says which.
