@@ -11,9 +11,11 @@ updates:
     groups:
       packages:   # together: they share one lock file. A new major version comes by itself
         update-types: [minor, patch]
-    ignore:   # only the even versions of Node get long support, and the types follow the one in the Dockerfile
-      - dependency-name: "@types/node"
+    ignore:
+      - dependency-name: "@types/node"   # follows the Node in the Dockerfile
         update-types: ["version-update:semver-major"]
+      - dependency-name: typescript   # vue-tsc 3.4 can't work with 7: it needs typescript/lib/tsc, which is no longer offered
+        versions: ["7.x"]
 
   - package-ecosystem: docker
     directory: /
