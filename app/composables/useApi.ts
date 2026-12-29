@@ -55,15 +55,19 @@ export function say(message: string, undo?: () => void, word = 'Undo') {
   clearTimeout(timer); timer = setTimeout(() => { t.value = '' }, undo ? 9000 : 4500)
 }
 
+// The one line to the server (app/utils/line.ts): in order, and again when it breaks off.
+export const useCut = () => useState('cut', () => false)
+// Over after so long, or as soon as the connection is back.
+export const backOr = (ms: number) => new Promise<void>((ok) => { const go = () => { clearTimeout(t); removeEventListener('online', go); ok() }; const t = setTimeout(go, ms); addEventListener('online', go) })
+export const line = makeLine({
+  fetch: (at, how) => fetch(at, how), wait: backOr, cut: (on) => { useCut().value = on },
+})
+const forTv = (path: string, body: object) => path === 'tv' || (path.startsWith('list/') && ['play', 'pause', 'stop', 'skip-intro'].includes((body as { do?: string }).do ?? ''))
 export async function api<T = unknown>(path: string, body?: object): Promise<T> {
-  const r = await fetch(`/api/${path}`, {
-    method: body ? 'POST' : 'GET', redirect: 'manual',
-    headers: body ? { 'Content-Type': 'application/json' } : {}, body: body && JSON.stringify(body),
-  }).catch(() => { throw new Error('No connection. Try again in a moment.') })
+  const { ok, status, data } = await (!body ? line.ask(path) : forTv(path, body) ? line.order(path, body) : line.tell(path, body))
   // Not signed in any more (Cloudflare answers that with a redirect): load the page again to get to where one signs in.
-  if (r.type === 'opaqueredirect' || r.status === 401) { location.reload(); return new Promise<T>(() => {}) }
-  const data = await r.json().catch(() => null)
-  if (!r.ok) throw new Error(data?.message || 'Something went wrong.')
+  if (status === 401) { location.reload(); return new Promise<T>(() => {}) }
+  if (!ok) throw new Error(data?.message || 'Something went wrong.')
   if (body && !['undo', 'redo', 'phone', 'settings', 'sharing'].includes(path) && useMe().value) useMe().value!.redo = false   // something new
   return data as T
 }

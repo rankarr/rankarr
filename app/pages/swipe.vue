@@ -44,8 +44,7 @@ const togo = computed(() => Math.min(left.value, ROUND - done.value))
 const near = computed(() => togo.value <= 2 ? 'last' : togo.value <= 5 ? 'near' : '')   // the closer to zero, the brighter
 // After an undo or a redo: a card that is back is one more to go.
 async function reload() { done.value += await load() }
-// Tapped right after a swipe: that has to be saved first, or there is nothing to undo yet, or something older. And what is left has to be known, or the
-// answer to that already has the undo in it, and the card that is back isn't counted.
+// Tapped right after a swipe: what is left has to be known first, or the answer to that already has the undo in it, and the card that is back isn't counted.
 async function back() { await flying; did.value = null; await turnBack('undo', reload) }
 const goTo = (m: Cards['more'][number]) => { deck.value = m.deck; kind.value = m.kind; parts.value = { ...parts.value, [m.kind]: '' } }
 const rating = ref(false)
@@ -68,21 +67,18 @@ onUnmounted(() => clearTimeout(soon))
 const airs = (a: NonNullable<Shown['airs']>) => [a.late ? 'Just added' : '', a.returning ? `Returning: ${a.label}` : 'New', a.episodes ? `${a.episodes}\u00a0episodes` : '',
   a.starts ? `${Date.parse(a.starts) > Date.now() ? 'from' : 'since'} ${new Date(a.starts).toLocaleDateString('en-GB', { day: 'numeric', month: 'long' })}` : ''].filter(Boolean).join(' · ')
 const what = computed(() => { const k = kind.value === 'film' ? 'film' : 'series'; return !part.value ? k : part.value === 'anime' ? `anime ${k}` : `${k} in ${typeName(part.value)}` })
-// What the server says is old when somebody has swiped on meanwhile: a card just answered would come back. Then it is asked again.
-let swipes = 0; let last: Promise<unknown> = Promise.resolve()
+let off: Promise<unknown> = Promise.resolve()   // the card on its way out: it is counted before an answer that knows of it
 async function load(): Promise<number> {   // how many fewer are left than before
-  trouble.value = ''; const at = swipes; const old = async () => { await last.catch(() => {}); return load() }
+  trouble.value = ''
   if (deck.value === 'season') {
     const s = season.value; const got = await api<SeasonDeck>(s ? `season?year=${s.year}&season=${s.season}` : 'season').catch((e) => { if (deck.value === 'season' && s === season.value) trouble.value = e.message; throw e })
-    if (deck.value !== 'season' || s !== season.value) return 0
-    if (at !== swipes) return old()
+    await off; if (deck.value !== 'season' || s !== season.value) return 0
     const was = left.value
     if (!s) quiet = true
     season.value = s ?? { year: got.year, season: got.season }; years.value = got.years; cards.value = got.cards; left.value = got.left; more.value = []; return was - got.left
   }
   const d = deck.value; const k = kind.value; const s = part.value; const got = await api<Cards>(`deck?deck=${d}&kind=${k}&part=${s}`)
-  if (d !== deck.value || k !== kind.value || s !== part.value) return 0
-  if (at !== swipes) return old()
+  await off; if (d !== deck.value || k !== kind.value || s !== part.value) return 0
   const was = left.value; cards.value = [...got.asks, ...got.cards]; left.value = got.left; more.value = got.more; return was - got.left
 }
 let flying: Promise<unknown> = Promise.resolve()   // every swipe so far, saved and counted
@@ -95,18 +91,19 @@ async function fly(way: Way, score?: number, hot = false) {
   if (way === 'up' && deck.value !== 'watched' && !c.ask && c.partway && !confirm(`You are partway through ${c.name}. Mark every episode as watched?`)) { Object.assign(drag, { x: 0, y: 0 }); return }
   rating.value = false
   const sent = c.ask ? api('ask', { title: c.id, way }) : deck.value === 'season' ? api('season', { title: c.id, ...season.value, way, hot }) : api('swipe', { title: c.id, deck: deck.value, way, score, hot })   // send while the card flies off
-  swipes++; last = sent; const here = place.value
+  sent.catch(() => {}); const here = place.value   // what goes wrong is said below
   if (score) { try { await sent; c.score = score; say(`${c.name}: ${score}. Now keep it for a rewatch, or done?`) } catch (e) { say((e as Error).message) } return }
   show(way, `${hot ? 'Must watch' : c.ask ? labels.value[way] : DID[deck.value][way]}: ${c.name}`, hot)
   if (hot) learnt(); else if (way === 'right' && burns.value) learnt(1)
   drag.out = way; useToast().value = ''   // what was said about the last card
+  let counted = () => {}; off = new Promise<void>((r) => { counted = r })
   await new Promise(r => setTimeout(r, 180))
-  if (place.value !== here) { Object.assign(drag, { x: 0, y: 0, out: '' }); await sent; return }   // already on another deck: that has its own cards
+  if (place.value !== here) { Object.assign(drag, { x: 0, y: 0, out: '' }); counted(); await sent; return }   // already on another deck: that has its own cards
   // Skipped: behind all the others, those that aren't loaded yet included, and it doesn't count for the ten.
   if (c.ask) { cards.value = cards.value!.slice(1); if (way === 'down') say('It comes back tomorrow.') }
   else if (way === 'down') cards.value = [...cards.value!.slice(1), ...left.value === cards.value!.length ? [c] : []]
   else { cards.value = cards.value!.slice(1); left.value--; done.value++ }
-  Object.assign(drag, { x: 0, y: 0, out: '' })
+  Object.assign(drag, { x: 0, y: 0, out: '' }); counted()
   try { await sent } catch (e) { did.value = null; say((e as Error).message); if (place.value === here) await reload(); return }
   if (c.ask) refreshMe().catch(() => {})   // the dot
   if (!top.value && place.value === here) await load()   // the next ones, or what else there is

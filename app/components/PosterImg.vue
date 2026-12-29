@@ -5,11 +5,13 @@
 interface Marked { id: number, name: string, seen?: boolean, score?: number | null, star?: boolean, hot?: boolean, want?: boolean, hate?: boolean, place?: number | null, passed?: boolean }
 const props = defineProps<{ c: Marked, bare?: boolean, open?: boolean }>()
 const label = computed(() => [`About ${props.c.name}`, props.c.seen && 'you have seen it', props.c.score && `you gave it ${props.c.score}`].filter(Boolean).join(', '))
+// There is always a picture, so one that fails didn't get through: it is fetched again.
+const tries = ref(0); const again = () => backOr(Math.min(500 * 2 ** tries.value, 60_000)).then(() => { tries.value++ })
 </script>
 <template>
-  <img v-if="bare" :src="`/api/poster/${c.id}?bare=1`" :alt="c.name" draggable="false" loading="lazy">
+  <img v-if="bare" :key="tries" :src="`/api/poster/${c.id}?bare=1`" :alt="c.name" draggable="false" loading="lazy" @error="again">
   <component :is="open ? 'button' : 'span'" v-else class="poster" :type="open ? 'button' : undefined" :aria-label="open ? label : undefined" @click="open && openTitle(c.id)">
-    <img :src="`/api/poster/${c.id}`" :alt="c.name" draggable="false" loading="lazy">
+    <img :key="tries" :src="`/api/poster/${c.id}`" :alt="c.name" draggable="false" loading="lazy" @error="again">
     <b v-if="c.star" class="ribbon" :class="{ hot: c.hot }" aria-hidden="true"><ActIcon v-if="c.want" of="pin" class="pinned" /><template v-else-if="c.place">#{{ c.place }}</template><svg v-else-if="c.hot" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2.5c.6 3.6 5.8 6.3 5.8 11.6a5.8 5.8 0 0 1-11.6 0c0-2.2 1-3.9 2.3-5.2.1 1.7.8 2.8 1.9 3.3C10.1 8.6 10.3 5.2 12 2.5z" /></svg><svg v-else viewBox="0 0 24 24" fill="currentColor"><path d="M12 20.5S3.5 15.4 3.5 9.3A4.7 4.7 0 0 1 12 6.6a4.7 4.7 0 0 1 8.5 2.7c0 6.1-8.5 11.2-8.5 11.2z" /></svg></b>
     <b v-else-if="c.hate" class="ribbon hate" aria-hidden="true"><DevilIcon /></b>
     <b v-else-if="c.passed" class="round passed" aria-hidden="true"><svg viewBox="0 0 24 24" class="line"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11" /></svg></b>

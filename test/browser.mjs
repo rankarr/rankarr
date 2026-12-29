@@ -125,8 +125,8 @@ step('seasons: a deck for each, no empty ones, a no that nobody else notices', a
   await p.getByRole('button', { name: 'Leave' }).click()
   await p.getByText(`You have been through ${names[q]} ${now.getFullYear()}.`).waitFor(); await shot(p, 'season-done')
   const nextYear = await p.getByLabel('Year').locator('option').allInnerTexts(); assert.equal(nextYear.includes(String(now.getFullYear() + 1)), q === 3); assert.ok(nextYear.includes('1990'))
-  { const there = p.waitForResponse(r => r.url().includes('year=1999')); await p.getByLabel('Year').selectOption('1999'); assert.equal((await there).status(), 200) }
-  { const done = p.waitForResponse(r => r.request().method() === 'POST' && r.url().endsWith('/api/season')); save(); await done; await p.waitForTimeout(500); await p.unrouteAll({ behavior: 'ignoreErrors' }) }
+  // (what they go to waits for that answer, or it could leave out what they just did)
+  { const there = p.waitForResponse(r => r.url().includes('year=1999')); await p.getByLabel('Year').selectOption('1999'); await p.waitForTimeout(300); save(); assert.equal((await there).status(), 200); await p.waitForTimeout(500); assert.equal(await p.getByLabel('Year').inputValue(), '1999'); await p.unrouteAll({ behavior: 'ignoreErrors' }) }
   await p.getByRole('tab', { name: 'Spring' }).click(); await p.getByText('All done!').waitFor()   // its only one is the show just left
   await nav(p, 'Browse'); await p.getByRole('tab', { name: 'Series' }).click(); await p.getByRole('button', { name: /^Princess of Paperwork, favourite/ }).waitFor(); assert.equal(await p.getByRole('button', { name: /^Harbour of Foxes/ }).count(), 0)
   await p.getByRole('button', { name: /^Princess of Paperwork/ }).click(); await p.getByRole('dialog').getByRole('button', { name: 'Favourite' }).click(); await p.getByText('No longer a favourite').waitFor(); await p.keyboard.press('Escape'); await p.getByRole('button', { name: /^Princess of Paperwork/ }).waitFor({ state: 'detached' })   // the only one who wanted it: gone from Rankarr again

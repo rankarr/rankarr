@@ -159,12 +159,13 @@ What could go from the disk. **Rankarr only makes the list; it can't remove a fi
 - Vue and Nuxt for the pages and the web server, Node.js for the worker, TypeScript, and SQLite through Node's own module.
 - One image with three parts: the web app, the admin page and the worker. They share one database file. `start.ts` runs them side by side in one container, each with only its own settings; `compose.hardened.yml` gives each a container.
 - **The web app calls no other app**, but for one question to Jellyfin, without a key: is this password right? For everything else it writes down a task, and the worker does it within seconds, after checking it against limits of its own. The reason: a Seerr or Jellyfin key is an administrator's, and the web app is what the internet can reach.
+- **A slow connection, or one that breaks off, changes nothing but the time it takes.** Everything a page sends goes through `app/utils/line.ts`. What you do is sent in the order you did it. A question waits for what you did before it, and is asked again if you did something meanwhile. What gets no answer is sent again until it does, with a key by which the server knows that it has done it already (`server/utils/once.ts`). On a good connection nothing has to wait. After two tries the page says "No connection. Trying again…". What waits to be sent is on the page only: close the app before the connection is back, and it is gone. "Play on TV" and the other buttons for the TV give up after half a minute, so nothing starts later by itself.
 - The worker reads Jellyfin and Seerr every 15 minutes (`SYNC_SECONDS`), and looks for new favourites every 15 seconds (`STARS_SECONDS`) while somebody has Rankarr open.
 
 | Folder | What |
 | --- | --- |
 | `lib/` | The rules: `rank.ts` the ranking, `lists.ts` votes and queues, `tv.ts` the TV, `ahead.ts` requests, `going.ts` what can go, `people.ts` people and groups, `signin.ts` who may come in and who stays signed in, `categories.ts` what goes where, `db.ts` the tables |
 | `worker/` | Everything that talks to Jellyfin, Seerr and AniList, and the notifications |
-| `server/` | The web server: `middleware/auth.ts` lets nobody past who isn't signed in, `utils/signin.ts` asks Jellyfin, `utils/ctx.ts` reads what Cloudflare says, `utils/admin.ts` is for the admin page |
-| `app/` | The pages |
+| `server/` | The web server: `middleware/auth.ts` lets nobody past who isn't signed in, `utils/signin.ts` asks Jellyfin, `utils/ctx.ts` reads what Cloudflare says, `utils/admin.ts` is for the admin page, `utils/once.ts` does what is sent twice once |
+| `app/` | The pages; `utils/line.ts` is the way to the server |
 | `test/` | Unit tests, and the made-up house with its browser tests |

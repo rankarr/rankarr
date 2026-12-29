@@ -1,6 +1,6 @@
 <script setup lang="ts">
 const me = useMe()
-const toast = useToast(); const undo = useToastUndo()
+const cut = useCut(); const toast = useToast(); const undo = useToastUndo()
 function takeBack() { const f = undo.value; toast.value = ''; f?.go() }
 // A message goes away by itself, by a tap, or swiped off in any direction. On Swipe and Pick it comes at the top: the buttons are at the bottom.
 const pull = reactive({ on: false, x: 0, y: 0 }); let from = { x: 0, y: 0 }
@@ -17,7 +17,7 @@ onMounted(async () => {
   navigator.serviceWorker?.addEventListener('message', (e) => { if (typeof e.data?.go === 'string' && e.data.go.startsWith('/')) navigateTo(e.data.go) })
   // A phone keeps the app open for days: back to it after an update, it loads the new one.
   const build = useRuntimeConfig().app.buildId
-  const newest = () => fetch('/_nuxt/builds/latest.json', { cache: 'no-store' }).then(r => r.ok ? r.json() : null).then((x) => { if (typeof x?.id === 'string' && x.id !== build) location.reload() }).catch(() => {})
+  const newest = () => fetch('/_nuxt/builds/latest.json', { cache: 'no-store' }).then(r => r.ok ? r.json() : null).then((x) => { if (typeof x?.id === 'string' && x.id !== build) line.settled().then(() => location.reload()) }).catch(() => {})
   const clear = () => { if (!document.hidden) navigator.clearAppBadge?.().catch(() => {}) }
   // Back from Seerr, say: the worker looks there as soon as somebody is here, so what is on the screen is asked for again a little later.
   const all = useState<Title[] | null>('library', () => null)
@@ -29,6 +29,7 @@ const waiting = computed(() => me.value ? me.value.reviews + Number(me.value.pic
 </script>
 
 <template>
+  <p v-if="cut" class="cut" role="status">No connection. Trying again…</p>
   <NuxtPage v-if="admin" />
   <main v-else-if="error" class="page"><h1>{{ APP }}</h1><p>{{ error }}</p></main>
   <template v-else-if="me">
@@ -53,6 +54,7 @@ nav a { position: relative; flex: 1; max-width: 130px; display: grid; justify-it
 nav a.router-link-exact-active { color: var(--gold); }
 svg { width: 24px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
 i { position: absolute; top: .3rem; left: calc(50% + 12px); width: 9px; height: 9px; border-radius: 50%; background: var(--gold); }
+.cut { position: fixed; inset: 0 0 auto; margin: 0; padding: calc(env(safe-area-inset-top) + .25rem) 1rem .25rem; background: var(--text); color: var(--ink); text-align: center; font-size: .85rem; font-weight: 600; z-index: 8; pointer-events: none; }
 .toast { position: fixed; inset: auto 1rem calc(env(safe-area-inset-bottom) + 5rem); margin: 0 auto; max-width: 420px; background: var(--text); color: var(--ink); padding: .8rem 1rem; border-radius: 12px; text-align: center; font-weight: 600; z-index: 9; touch-action: none; user-select: none; cursor: pointer; }
 .toast.undo { display: flex; align-items: center; gap: .8rem; text-align: left; } .toast span { flex: 1; } .toast button { background: var(--ink); color: var(--text); flex: none; }
 .toast.high { inset: calc(env(safe-area-inset-top) + 1rem) 1rem auto; }   /* clear of the buttons */

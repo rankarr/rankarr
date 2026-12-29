@@ -25,11 +25,9 @@ const open = (id: string) => { tab.value = id; note.value = ''; history.replaceS
 const unsaved = (id: string) => id === 'people' ? d.value.people.some(p => changed('p', p)) || Object.keys(fresher.value).length > 0 : id === 'groups' ? d.value.groups.some(g => changed('g', g)) : id === 'settings' ? edited.value : id === 'categories' && d.value.categories.some(c => changed('c', c))
 
 async function call<T>(path: string, body?: object): Promise<T> {
-  const r = await fetch(`/api/admin/${path}`, { method: body ? 'POST' : 'GET', headers: body ? { 'Content-Type': 'application/json' } : {}, body: body && JSON.stringify(body) })
-    .catch(() => { throw new Error('No connection. Try again in a moment.') })
-  const got = await r.json().catch(() => null)
-  if (r.status === 401 && path !== 'login') { state.value = 'out'; throw new Error('Sign in again.') }
-  if (!r.ok) throw new Error(got?.message || 'Something went wrong.')
+  const { ok, status, data: got } = await (body ? line.tell(`admin/${path}`, body) : line.ask(`admin/${path}`))
+  if (status === 401 && path !== 'login') { state.value = 'out'; throw new Error('Sign in again.') }
+  if (!ok) throw new Error(got?.message || 'Something went wrong.')
   return got as T
 }
 // What is typed in other rows and not saved yet stays.

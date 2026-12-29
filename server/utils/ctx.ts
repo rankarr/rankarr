@@ -4,6 +4,7 @@ import { one, open, plainEmail, run, type DB } from '../../lib/db.ts'
 import { appName } from '../../lib/house.ts'
 import { hostOf, Refused } from '../../lib/lists.ts'
 import { origins, SIGN_IN } from '../../lib/signin.ts'
+import { once } from './once'
 
 const E = process.env
 export const DATA = E.DATA_DIR ?? '/data'
@@ -42,11 +43,15 @@ export async function byCloudflare(event: H3Event): Promise<string> {
 let noted = 0
 function inUse(db: DB) { if (Date.now() - noted > 30_000) { noted = Date.now(); run(db, "INSERT OR REPLACE INTO meta VALUES ('open', ?)", String(noted)) } }
 
-// Every API route: who is asking, the database, and refusals as proper answers.
+// Every API route: who is asking, the database, and refusals as proper answers. What is sent twice is done once; but signing in or out is done again,
+// because its answer is a cookie.
 export function route<T>(fn: (c: { db: DB, who: string, event: H3Event, body: any }) => T | Promise<T>) {
   return defineEventHandler(async (event) => {
     const body = event.method === 'GET' ? undefined : await readBody(event)
-    try { inUse(useDb()); return await fn({ db: useDb(), who: event.context.who as string, event, body: body && typeof body === 'object' ? body : {} }) }
+    const who = event.context.who as string; const key = body === undefined ? '' : getHeader(event, 'idempotency-key') ?? ''
+    const cookies = () => String(getResponseHeader(event, 'set-cookie') ?? ''); const were = cookies()
+    const run = async () => { inUse(useDb()); return fn({ db: useDb(), who, event, body: body && typeof body === 'object' ? body : {} }) }
+    try { return await (/^[\w-]{16,64}$/.test(key) ? once(who ?? 'admin', key, run, () => cookies() === were) : run()) }
     catch (e) { if (e instanceof Refused) throw createError({ statusCode: e.code, message: e.message }); throw e }
   })
 }
