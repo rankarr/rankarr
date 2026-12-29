@@ -20,11 +20,11 @@ export function decided(db: DB, now = Date.now()): Wish[] {
 }
 
 // One person's favourites in the order they are asked for: number 1 of every category they rank, then the number 2s... Only places that their
-// own picks have settled: a guess is no reason to download 40 GB. What nobody would vote on yet (still airing, or stopped without their
+// own picks are sure enough about: a guess is no reason to download 40 GB. What nobody would vote on yet (still airing, or stopped without their
 // "Watch now") isn't in it. More than five: the worker passes over what can't be had yet.
 export function inTurns(db: DB, who: string, kind: Kind): Wish[] {
   const wait = held(db, who, who)   // their own list
-  const parts = rankings(db, who, kind).map(p => provenOf(db, who, p.r).filter(id => !waitsHere(db, who, id) && !wait.has(id)))
+  const parts = rankings(db, who, kind).map(p => provenOf(db, who, p.r.order, id => !waitsHere(db, who, id) && !wait.has(id)))
   return Array.from({ length: Math.max(0, ...parts.map(p => p.length)) }, (_, i) => parts.flatMap(p => p[i] ?? []).map(title => ({ title, i }))).flat()
     .map(({ title, i }) => ({ title, why: 'favourite', who, place: i + 1, whole: false, sequel: isSequel(db, who, title), seen: uptoOf(db, who, title) ?? null, early: early(db, who, title) }))
 }

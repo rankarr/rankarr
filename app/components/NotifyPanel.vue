@@ -28,7 +28,7 @@ const off = () => run(async () => { await turnOff(); no() })
       <ol v-if="iphone" class="small"><li>Open the iPhone's Settings, then Notifications, then {{ APP }}.</li><li>Turn on "Allow Notifications".</li><li>Close {{ APP }}, open it again, and press the bell.</li></ol>
       <ol v-else class="small"><li>Hold the {{ APP }} icon on your home screen, then App info, Notifications, and allow them.</li><li>In Chrome: Settings, Site settings, Notifications. If {{ host }} is under "Not allowed", tap it and allow it.</li><li>Close {{ APP }}, open it again, and press the bell.</li></ol>
     </template>
-    <p v-else class="muted small">For a new vote in your groups, and at most once a week when something comes up from your backlog.</p>
+    <p v-else class="muted small">For a new vote in your groups, and at most once a week when you have new favourites to rank.</p>
     <p v-if="state === 'missing'" class="small">On an iPhone, first put {{ APP }} on your home screen: in Safari, Share, then "Add to Home Screen". Open it from there and turn them on.</p>
     <div class="row"><button v-if="state === 'off'" class="main" :disabled="busy" @click="on">{{ busy ? 'Turning on…' : 'Turn on' }}</button><button class="plain" @click="no">{{ state === 'blocked' ? 'Close' : 'Not now' }}</button></div>
     <p v-if="slow" class="small">Your phone should be asking you now. Nothing there? Look for a bell or a message at the top of the screen.</p>

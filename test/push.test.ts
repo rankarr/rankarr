@@ -84,14 +84,13 @@ test('stopped with more to come: asked once, not about what somebody made a favo
   const day = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10); run(w.db, 'UPDATE titles SET airing = 0, aired = ?, air_next = ? WHERE id = 1', day(-5), day(90)); run(w.db, "UPDATE stars SET at = ? - IIF(person = 'casey', 9, 0) * 86400000", Date.now())
   L.finishedAiring(w.db, 1, at(3)); await w.go(at(9)); await w.go(at(10)); assert.match(w.p.sent[0]!.message.body, /^More starts on .* Watch it now, or wait for the rest\?$/); assert.deepEqual(w.took(), [['casey', 'T1: finished for now', '/swipe?ask=1']])
 })
-test('once a week, in the evening: what came up from the backlog, and what dropped', async (t) => {
-  const w = await world(t); w.phone('casey'); quiet(w.db, 'us', 'office', 'students'); star(w.db, 'casey', ...Array.from({ length: 30 }, (_, i) => i + 1))
+test('once a week, in the evening: new favourites of who has ranked before, and what dropped', async (t) => {
+  const w = await world(t); w.phone('casey'); quiet(w.db, 'us', 'office', 'students'); star(w.db, 'casey', 1, 2, 3, 4, 5, 6)
+  await w.go(at(19)); assert.deepEqual(w.took(), [])   // never ranked anything: no reminders
   for (let q; (q = L.toPick(w.db, 'casey', 'series')?.r.ask);) L.pick(w.db, 'casey', Math.min(...q), q.filter(i => i !== Math.min(...q)))
-  await w.go(at(19)); assert.deepEqual(w.took(), [])
-  const day = 86_400_000; const now = Date.now(); L.moveOn(w.db, now); L.moveOn(w.db, now + 8 * day)
-  assert.equal(L.rankings(w.db, 'casey', 'series')[0]!.backlog.length, 10)
+  await w.go(at(19)); assert.deepEqual(w.took(), []); star(w.db, 'casey', 7, 8); run(w.db, 'UPDATE stars SET at = ? WHERE title IN (7, 8)', at(10))
   await w.go(at(12)); assert.deepEqual(w.took(), [])
-  await w.go(at(19)); await w.go(at(20)); await w.go(at(19, 7)); assert.deepEqual(w.took(), [['casey', 'A few to look at', '/pick?kind=series&part=anime']])
+  await w.go(at(19)); assert.equal(w.p.sent[0]!.message.body, 'T7 and T8 are new among your favourites. Where do they belong?'); await w.go(at(20)); await w.go(at(19, 7)); assert.deepEqual(w.took(), [['casey', 'A few to look at', '/pick?kind=series&part=anime']])
   run(w.db, 'INSERT INTO reviews VALUES (?, ?, ?)', 'casey', 2, at(20)); await w.go(at(19, 10)); assert.deepEqual(w.took(), [])
   await w.go(at(19, 13)); assert.equal(w.p.sent[0]!.message.body, 'Still want to watch T2?'); w.took(); await w.go(at(19, 27)); assert.deepEqual(w.took(), [])
 })

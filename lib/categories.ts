@@ -89,7 +89,7 @@ function leave(db: DB, c: Category) {
   const on = all(db, 'SELECT t.name, l.name AS list FROM queue q JOIN titles t ON t.id = q.title JOIN lists l ON l.id = q.list WHERE q.style = ? ORDER BY l.sort, q.slot', c.id)
   if (on.length) throw new Refused(`${on.map(q => `${q.name} (${q.list})`).join(', ')}: still in a queue of ${c.name}. That has to be finished or dropped first.`, 409)
   for (const t of ['rounds', 'proposals', 'entered', 'finalists', 'ballots', 'wins']) run(db, `DELETE FROM ${t} WHERE style = ?`, c.id)
-  run(db, 'DELETE FROM moved WHERE part = ?', c.id); run(db, 'DELETE FROM goals WHERE part = ?', c.id)
+  run(db, 'DELETE FROM goals WHERE part = ?', c.id)
   const groups = chose(db).filter(g => g.takes.includes(c.id))
   run(db, 'DELETE FROM categories WHERE id = ?', c.id); run(db, 'UPDATE titles SET placed = 0 WHERE style = ?', c.id)
   const moves = sortAll(db).filter(m => m.from === c.id)

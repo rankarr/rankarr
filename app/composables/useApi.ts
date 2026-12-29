@@ -12,7 +12,8 @@ export type TvView = ReturnType<typeof tvView>
 export type Forward = ReturnType<typeof forwards>[number]
 export type DirectView = ReturnType<typeof directView>
 export type ListView = ReturnType<typeof view> & { tv: TvView }
-export interface PickPart { part: PartName, settled: number, total: number, want: number, untried: number, placing: string | null, ask: Card[] | null, skipped: boolean, cameUp: string[], finished: string | null, season: string | null, order: Named[], backlog: Named[] }
+// left: picks to go this week; extra: only because they asked for more; on: more can be asked for; sure: about the top 5, or as far as they went on.
+export interface PickPart { part: PartName, settled: number, total: number, left: number, about: boolean, sure: boolean, extra: boolean, on: boolean, placing: string | null, ask: Card[] | null, skipped: boolean, finished: string | null, season: string | null, order: (Named & { hot: boolean, top: boolean })[] }
 export interface SeasonAt { year: number, season: 'winter' | 'spring' | 'summer' | 'autumn' }
 export type SeasonDeck = ReturnType<typeof seasonCards> & SeasonAt & { years: { year: number, seasons: SeasonAt['season'][] }[] }
 export const SEASON_NAMES = { winter: 'Winter', spring: 'Spring', summer: 'Summer', autumn: 'Autumn' } as const

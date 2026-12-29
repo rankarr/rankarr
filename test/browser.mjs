@@ -83,6 +83,8 @@ step('search: everything in Seerr, a favourite in one tap, and "Get it now" only
   await box.fill('kite'); await far.getByRole('button', { name: /^Kite School,/ }).waitFor(); const heart = far.getByRole('button', { name: 'Kite School: favourite' }); await heart.click(); await p.getByText('Kite School is a favourite').waitFor()
   const ours = p.locator('main > .grid').getByRole('button', { name: /^Kite School, favourite/ }); await ours.waitFor(); await heart.waitFor({ state: 'detached' }); await shot(p, 'search')   // it moves up to ours
   await ours.click(); await sheet.getByRole('button', { name: 'Favourite' }).click(); await sheet.getByText('A favourite, not ranked yet').waitFor({ state: 'detached' }); await p.goBack(); await heart.waitFor(); const b = await heart.boundingBox(); assert.ok(b.width >= 44 && b.height >= 44)
+  // held: "Can't wait", also for what only Seerr knows
+  await heart.hover(); await p.mouse.down(); await far.locator('.heart.burning').waitFor(); await shot(p, 'heart-held'); await p.mouse.up(); await p.getByText("You can't wait for Kite School").waitFor(); await p.locator('main > .grid').getByRole('button', { name: /^Kite School, favourite, can't wait/ }).waitFor(); await p.locator('.toast').getByRole('button', { name: 'Undo' }).click(); await heart.waitFor()
   await box.fill('moss'); await far.getByRole('button', { name: /^Moss Kingdom,/ }).click(); await sheet.getByRole('button', { name: 'Get it now' }).waitFor(); assert.equal(await sheet.getByRole('button', { name: 'Rank it now' }).count(), 0); await p.waitForTimeout(300); await shot(p, 'get-it')
   await sheet.getByRole('button', { name: 'Get it now' }).click(); await sheet.getByText('Asked for by Casey').waitFor(); await sheet.getByText('A favourite, not ranked yet').waitFor(); assert.equal(await sheet.getByRole('button', { name: 'Get it now' }).count(), 0); await p.waitForTimeout(300); await shot(p, 'asked')
   // for everybody: Browse, On its way, once the worker has asked
@@ -105,7 +107,13 @@ step('seasons: a deck for each, no empty ones, a no that nobody else notices', a
   await p.mouse.move(c.x + 100, c.y + 100); await p.mouse.down(); await p.mouse.move(c.x + 105, c.y + 230, { steps: 6 }); await p.locator('.stamp', { hasText: 'Skip' }).waitFor(); await shot(p, 'skip'); await p.mouse.up(); await top.getByText('Harbour of Foxes').waitFor()
   const undo = p.locator('.lower').getByRole('button', { name: 'Undo' }); await undo.click(); await top.getByText('Princess of Paperwork').waitFor(); await undo.click(); await top.getByText('Lantern Alley').waitFor()
   await p.getByRole('button', { name: 'Leave' }).click(); await top.getByText('Princess of Paperwork').waitFor(); await p.getByRole('button', { name: 'Add', exact: true }).click(); await top.getByText('Harbour of Foxes').waitFor()
-  await p.locator('.lower').getByRole('button', { name: 'Undo' }).click(); await top.getByText('Princess of Paperwork').waitFor(); assert.equal(await p.getByRole('button', { name: 'Redo' }).count(), 0); await p.getByRole('button', { name: 'Add', exact: true }).click(); await top.getByText('Harbour of Foxes').waitFor()
+  await undo.click(); await top.getByText('Princess of Paperwork').waitFor()
+  // held to the right it catches fire: "Can't wait"; back to the middle and it goes out. The button does the same
+  await p.locator('.did', { hasText: 'Hold Add for "Can\'t wait"' }).waitFor(); const stamp = p.locator('.stamp'); const at = (x) => p.mouse.move(c.x + 100 + x, c.y + 105, { steps: 6 })
+  await p.mouse.move(c.x + 100, c.y + 100); await p.mouse.down(); await at(130); await stamp.getByText('Add', { exact: true }).waitFor(); await stamp.getByText("Can't wait").waitFor(); await p.locator('article.burning').waitFor(); assert.equal(await p.evaluate(() => innerWidth), 412, 'a card half off the screen makes the page wider'); await shot(p, 'hold'); await at(0); await p.locator('article.burning').waitFor({ state: 'detached' }); await p.mouse.up(); await top.getByText('Princess of Paperwork').waitFor()
+  await p.mouse.move(c.x + 100, c.y + 100); await p.mouse.down(); await at(130); await stamp.getByText("Can't wait").waitFor(); await p.mouse.up(); await top.getByText('Harbour of Foxes').waitFor(); await p.locator('.did', { hasText: "Can't wait: Princess of Paperwork" }).waitFor(); await shot(p, 'held')
+  await undo.click(); await top.getByText('Princess of Paperwork').waitFor(); await p.getByRole('button', { name: 'Add', exact: true }).hover(); await p.mouse.down(); await p.locator('button.burning', { hasText: "Can't wait" }).waitFor(); await p.mouse.up(); await top.getByText('Harbour of Foxes').waitFor(); await p.locator('.did', { hasText: "Can't wait: Princess of Paperwork" }).waitFor()
+  await undo.click(); await top.getByText('Princess of Paperwork').waitFor(); assert.equal(await p.getByRole('button', { name: 'Redo' }).count(), 0); await p.getByRole('button', { name: 'Add', exact: true }).click(); await top.getByText('Harbour of Foxes').waitFor()
   for (let i = 0; i < 7; i++) { const was = await top.innerText(); await p.getByRole('button', { name: 'Leave' }).click(); await p.waitForFunction(w => document.querySelector('article:not(.under) h1')?.textContent !== w, was) }
   // whoever is quicker than the answer about what is left doesn't get the card back that they have just answered
   let slow = 0; await p.route(u => u.pathname === '/api/season', async (r) => { if (r.request().method() !== 'GET' || slow++) return r.continue(); const got = await r.fetch(); await new Promise(x => setTimeout(x, 1500)); await r.fulfill({ response: got }) })
@@ -127,30 +135,22 @@ step('seasons: a deck for each, no empty ones, a no that nobody else notices', a
 ])
 // These don't touch each other or the story below, so they all run at once.
 const beside = Promise.all([
-step('a backlog: twenty at a time, and one can be ranked at once', async () => {
-  const jude = await as('jude'); await nav(jude, 'Pick'); await jude.getByRole('tab', { name: 'Series' }).click()
-  const sum = jude.getByText(/^Your backlog: \d+ more$/); await sum.waitFor(); assert.equal(await sum.innerText(), 'Your backlog: 4 more')
-  await sum.click(); const li = jude.locator('.backlog li').last(); const name = (await li.locator('span').first().innerText()).replace(/ \d{4}$/, '')
-  await li.scrollIntoViewIfNeeded(); await shot(jude, 'backlog')
-  await li.getByRole('button', { name: 'Rank it now' }).click(); await jude.getByText(`${name} is up for a place`).waitFor()
-  await jude.locator('ol li', { hasText: name }).first().waitFor(); assert.equal(await sum.innerText(), 'Your backlog: 4 more')
-  const rows = jude.locator('section ol > li'); assert.equal(await rows.count(), 10); await jude.getByRole('button', { name: 'Show all 20' }).click(); await rows.nth(19).waitFor(); await jude.getByRole('button', { name: 'Only the top 10' }).click(); assert.equal(await rows.count(), 10)
-  const three = jude.locator('.three .choice'); let n = 0; let again = 0
+step('twenty picks to begin with, then enough for this week; five more, and one ranked again', async () => {
+  const jude = await as('jude'); await nav(jude, 'Pick'); await jude.getByRole('tab', { name: 'Series' }).click(); await jude.getByText('About 20 to go').waitFor()
+  const rows = jude.locator('section ol > li'); assert.equal(await rows.count(), 10); await jude.getByRole('button', { name: 'Show all 24' }).click(); await rows.nth(23).waitFor(); await jude.getByRole('button', { name: 'Only the top 10' }).click(); assert.equal(await rows.count(), 10)
+  const three = jude.locator('.three .choice'); let n = 0
   const settle = async () => { while (await three.count()) {
     const at = () => jude.locator('.three strong').allInnerTexts(); const spot = (l, x) => l.length === 2 ? l.indexOf(x) * 2 : l.indexOf(x); const was = await at()
     await three.nth(n % was.length).tap(); await jude.waitForTimeout(200); await jude.waitForFunction(() => !document.querySelector('.three .choice[disabled]')); assert.ok(++n < 60)
     // a new question looks new: whatever comes again has moved, and nothing looks chosen
-    const now = await at(); if ([...now].sort().join() !== [...was].sort().join()) for (const x of now) if (was.includes(x)) { again++; assert.notEqual(spot(now, x), spot(was, x), `${x} stayed`) }
+    const now = await at(); if ([...now].sort().join() !== [...was].sort().join()) for (const x of now) if (was.includes(x)) assert.notEqual(spot(now, x), spot(was, x), `${x} stayed`)
     assert.ok(new Set(await three.evaluateAll(l => l.map(e => getComputedStyle(e).borderColor))).size <= 1, 'one looks chosen')
   } }
-  await settle(); await jude.getByText(/^Your top \d+ is settled$/).waitFor(); await jude.evaluate(() => scrollTo(0, 0)); await shot(jude, 'carry-on'); console.log('      ', n, 'picks to a top 5 of 20')
-  await jude.getByRole('button', { name: 'Rank the next 5' }).click(); await three.first().waitFor(); const stop = jude.getByRole('button', { name: 'Stop here' }); await stop.waitFor()
-  // somebody puts one of the twenty in another category: a new one takes its place and nothing is settled for now, but stopping still works
-  const move = (to) => jude.evaluate(async (to) => { const p = (await (await fetch('/api/pick?kind=series')).json()).find(x => x.total === 20); window.moved ??= p.order.find(x => /^Pocket Planet \d$/.test(x.name)).id
-    return (await fetch('/api/type', { method: 'POST', body: JSON.stringify({ title: window.moved, part: to }), headers: { 'Content-Type': 'application/json' } })).status }, to)
-  assert.equal(await move('korean'), 200); await jude.getByRole('button', { name: "Can't decide" }).click(); await jude.getByText(/^[0-4] of \d+$/).waitFor(); await stop.waitFor(); await shot(jude, 'carry-on-moved')
-  assert.equal(await move('anime'), 200); await stop.click(); await jude.getByText(/^Your top \d+ is settled$/).waitFor(); await three.first().waitFor({ state: 'detached' })
-  await jude.getByRole('button', { name: /from your backlog$/ }).click(); await jude.getByText(/from your backlog:|placing Pocket Planet/).waitFor();   /* which of the two depends on how the picks above fell */ await three.first().waitFor(); await jude.context().close()
+  const enough = jude.getByRole('heading', { name: /^(That's enough for this week|Your top 5 is sure enough)$/ })
+  await settle(); await enough.waitFor(); assert.ok(n <= 20, `${n} picks`); await jude.evaluate(() => scrollTo(0, 0)); await shot(jude, 'carry-on'); console.log('      ', n, 'picks for 24')
+  await jude.getByRole('button', { name: '5 more picks' }).click(); await jude.getByText('5 to go', { exact: true }).waitFor(); await three.first().tap(); await jude.getByText('4 to go', { exact: true }).waitFor(); await shot(jude, 'five-more')
+  await jude.getByRole('button', { name: 'Stop here' }).click(); await enough.waitFor(); await three.first().waitFor({ state: 'detached' })
+  const name = (await rows.first().locator('span').first().innerText()).replace(/^1\s*/, ''); await rows.first().getByRole('button', { name: 'Rank it again' }).click(); await three.filter({ hasText: name }).first().waitFor(); await jude.context().close()
 }),
 step('browse: search, filters, favourite, seen it and back, rate, rewatch, rank it now', async () => {
   const p = await as('connie'); await nav(p, 'Browse'); const tile = n => p.locator('.grid button', { hasText: n }); const sheet = p.getByRole('dialog')
@@ -165,15 +165,20 @@ step('browse: search, filters, favourite, seen it and back, rate, rewatch, rank 
   await sheet.getByRole('button', { name: 'Rewatch someday' }).click(); await p.goBack(); await sheet.waitFor({ state: 'detached' })
   await p.getByLabel('Show').selectOption({ label: 'Rewatch someday' }); await tile('Pocket Planet 24').click(); await p.unroute('**/api/title', slow); await p.waitForTimeout(300); await shot(p, 'sheet'); await sheet.getByRole('button', { name: 'Watched' }).click(); await sheet.getByRole('button', { name: 'Take it back' }).click(); await sheet.getByRole('button', { name: 'Rewatch someday' }).waitFor({ state: 'detached' }); assert.equal(await sheet.getByRole('button', { name: 'Not now' }).count(), 0)
   await p.keyboard.press('Escape'); await sheet.waitFor({ state: 'detached' }); await p.getByLabel('Show').selectOption({ label: 'Never looked at' })
-  await tile('Pocket Planet 22').click(); const want = sheet.getByRole('button', { name: /^(Move to top|At the top)$/ }); await want.click(); await sheet.getByText('At the top, until you rank it').waitFor(); await p.waitForTimeout(300); await shot(p, 'want')
-  await want.click(); await sheet.getByText('A favourite, not ranked yet').waitFor(); await want.click(); await p.locator('.toast').getByRole('button', { name: 'Rank it' }).click(); await p.locator('.three .choice', { hasText: 'Pocket Planet 22' }).waitFor(); await p.locator('ol li').first().getByText('Pocket Planet 22').waitFor(); await shot(p, 'want-pick')
-  // and "About" under a pick shows the same window over the page
-  await p.locator('.three').getByRole('button', { name: 'About Pocket Planet 22' }).click(); await sheet.getByRole('heading', { name: 'Pocket Planet 22' }).waitFor(); await sheet.getByRole('button', { name: 'Close' }).click(); await sheet.waitFor({ state: 'detached' }); assert.equal(new URL(p.url()).pathname, '/pick')
+  await tile('Pocket Planet 22').click(); const hot = sheet.getByRole('button', { name: "Can't wait" }); const lit = on => sheet.locator(`button.fire[aria-pressed=${on}]`).waitFor(); await hot.click(); await lit(true); await sheet.getByText(/^Can't wait\. /).waitFor(); assert.equal(await sheet.getByRole('button', { name: 'Favourite' }).getAttribute('aria-pressed'), 'true'); await p.waitForTimeout(300); await shot(p, 'cant-wait')
+  await hot.click(); await lit(false); await sheet.locator('button:enabled', { hasText: "Can't wait" }).waitFor(); await hot.click(); await lit(true)   // still a favourite in between
+  const want = sheet.getByRole('button', { name: /^(Move to top|Keep at the top|At the top)$/ }); const one = sheet.getByText('Your number 1, until you have seen it'); await want.click(); await one.waitFor(); await want.click(); await one.waitFor({ state: 'detached' }); await want.click(); await one.waitFor(); await p.waitForTimeout(300); await shot(p, 'want')
+  await sheet.getByRole('button', { name: 'Close' }).click(); await sheet.waitFor({ state: 'detached' }); await p.getByLabel('Show').selectOption({ label: "Can't wait" }); await tile('Pocket Planet 22').waitFor(); await shot(p, 'browse-cant-wait')
+  await nav(p, 'Pick'); await p.getByRole('tab', { name: 'Series' }).click(); const first = p.locator('ol li').first(); await first.getByText('Pocket Planet 22').waitFor(); await first.getByRole('img', { name: 'moved to the top' }).waitFor(); await first.getByRole('img', { name: "can't wait" }).waitFor(); assert.equal(await p.locator('.three .choice', { hasText: 'Pocket Planet 22' }).count(), 0); await shot(p, 'want-pick')
   await nav(p, 'Browse'); await p.getByLabel('Show').selectOption({ label: 'Never looked at' })
   // wrong category: put right for everybody, and undone
   await tile('Halfway Harbour').click(); await sheet.getByRole('button', { name: 'Anime: wrong category?' }).click(); await sheet.getByRole('button', { name: 'Korean', exact: true }).scrollIntoViewIfNeeded(); await shot(p, 'wrong-type'); await sheet.getByRole('button', { name: 'Korean', exact: true }).click()
   await p.getByText('Halfway Harbour is in Korean now, for everybody').waitFor(); await sheet.getByRole('button', { name: 'Korean: wrong category?' }).waitFor(); await p.locator('.toast').getByRole('button', { name: 'Undo' }).click(); await sheet.getByRole('button', { name: 'Anime: wrong category?' }).waitFor(); await sheet.getByRole('button', { name: 'Close' }).click(); await sheet.waitFor({ state: 'detached' })
-  await tile('Pocket Planet 23').click(); await sheet.getByRole('button', { name: 'Rank it now' }).click(); await p.locator('.three .choice', { hasText: 'Pocket Planet 23' }).waitFor(); await p.context().close()
+  // Pick never asks about what is at the top, so there has to be another one to set it beside
+  await p.getByLabel('Show').selectOption({ label: "Can't wait" }); await tile('Pocket Planet 22').click(); await want.click(); await one.waitFor({ state: 'detached' }); await sheet.getByRole('button', { name: 'Close' }).click(); await sheet.waitFor({ state: 'detached' }); await p.getByLabel('Show').selectOption({ label: 'Never looked at' })
+  await tile('Pocket Planet 23').click(); await sheet.getByRole('button', { name: 'Rank it now' }).click(); await p.locator('.three .choice', { hasText: 'Pocket Planet 23' }).waitFor()
+  // and "About" under a pick shows the same window over the page
+  await p.locator('.three').getByRole('button', { name: 'About Pocket Planet 23' }).click(); await sheet.getByRole('heading', { name: 'Pocket Planet 23' }).waitFor(); await sheet.getByRole('button', { name: 'Close' }).click(); await sheet.waitFor({ state: 'detached' }); assert.equal(new URL(p.url()).pathname, '/pick'); await p.context().close()
 }),
 step('notifications: turned on, encrypted, sent, shown, and a tap opens the group', async () => {
   const p = await as('connie'); const on = p.getByRole('button', { name: 'Turn on' }); await on.waitFor(); await p.evaluate(() => scrollTo(0, 0)); await shot(p, 'notify')
@@ -236,9 +241,9 @@ await step('swiping: drag right stars, buttons work, undo brings it back', async
   const stamp = alice.locator('.stamp'); const strong = l => l.evaluate(e => Number(e.style.opacity)); await alice.mouse.move(box.x + 150, box.y + 152, { steps: 3 }); assert.equal(await stamp.innerText(), 'Add'); assert.ok(await strong(stamp) < .7); const faint = await strong(alice.locator('.tint')); await shot(alice, 'swipe-lean')
   await alice.mouse.move(box.x + 260, box.y + 160, { steps: 6 }); assert.deepEqual([await strong(stamp), await alice.locator('button.lit').allInnerTexts()], [1, ['Add']]); await alice.waitForTimeout(150); const sb = await stamp.boundingBox(); assert.ok(sb.x >= 0 && sb.x + sb.width <= await alice.evaluate(() => innerWidth), 'the stamp stays on the screen'); assert.ok(await strong(alice.locator('.tint')) > faint); await shot(alice, 'swipe-drag')
   await alice.evaluate(() => { window.__glows = []; new MutationObserver(l => l.forEach(m => m.addedNodes.forEach(n => { if (n.classList?.contains('glow')) window.__glows.push(n.className) }))).observe(document.querySelector('main'), { childList: true }) })
-  await alice.mouse.up(); await alice.locator('.did', { hasText: `Added: ${first}` }).waitFor(); assert.ok((await alice.evaluate(() => window.__glows)).some(g => /\bright\b/.test(g))); await alice.locator('button.lit').waitFor({ state: 'detached' }); await shot(alice, 'swipe-did')
+  await alice.mouse.move(box.x + 100, box.y + 150); await alice.mouse.move(box.x + 260, box.y + 160); /* again: the pictures took so long that it was on fire */ await alice.mouse.up(); await alice.locator('.did', { hasText: `Added: ${first}` }).waitFor(); assert.ok((await alice.evaluate(() => window.__glows)).some(g => /\bright\b/.test(g))); await alice.locator('button.lit').waitFor({ state: 'detached' }); await shot(alice, 'swipe-did')
   await alice.waitForFunction(t => document.querySelector('article:not(.under) h1')?.textContent !== t, first)
-  await alice.locator('.lower').getByRole('button', { name: 'Undo' }).click(); await alice.getByText(`Undone: ${first}`).waitFor(); assert.equal(await alice.locator('.did').innerText(), '')
+  await alice.locator('.lower').getByRole('button', { name: 'Undo' }).click(); await alice.getByText(`Undone: ${first}`).waitFor(); assert.equal(await alice.locator('.did').innerText(), 'Hold Add for "Can\'t wait"')   // nothing about what is undone
   await alice.waitForFunction(t => document.querySelector('article:not(.under) h1')?.textContent === t, first)   // the message comes just before the card
   // the message has no Redo of its own (one step back is enough in Swipe), keeps off the buttons, and can be swiped away
   const toast = alice.locator('.toast'); assert.equal(await toast.getByRole('button').count(), 0); const tb = await toast.boundingBox(); assert.ok(tb.y + tb.height < (await alice.locator('.main-three').boundingBox()).y)
@@ -279,7 +284,7 @@ await step('can\'t decide: another question, and when none is left they come bac
   await casey.getByText('That\'s all for now').waitFor(); await shot(casey, 'pick-skipped')
   await casey.getByRole('button', { name: 'Ask me again now' }).click(); await casey.locator('.three').waitFor(); assert.deepEqual((await names()).sort(), first.sort()); console.log('      ', n, 'skips')
 })
-await step('pick one of three until the top 5 is settled', async () => {
+await step('pick one of three until that is enough', async () => {
   await nav(casey, 'Pick'); await casey.locator('.three').waitFor(); await shot(casey, 'pick')
   let n = 0
   while (await casey.locator('.three .choice').count()) { await casey.locator('.three .choice').first().click(); await casey.waitForTimeout(250); await casey.waitForFunction(() => !document.querySelector('.three .choice[disabled]')); assert.ok(++n < 40) }
@@ -500,7 +505,7 @@ await step('Pick and Swipe fit one screen: the buttons are there without scrolli
     await p.getByRole('tab', { name: 'Films' }).click()
     // one that has finished airing says so, on one line, however long its name is
     await p.route('**/api/pick?*', async r => { const a = await (await r.fetch()).json(); a.forEach(x => { x.finished = 'The Apothecary Diaries' }); await r.fulfill({ json: a }) })
-    await nav(p, 'Pick'); const line = p.locator('.asking .line', { hasText: 'settled · finished: The Apothecary Diaries' }); await line.waitFor(); assert.ok(await line.evaluate(e => e.offsetHeight < 30 && (innerWidth < 360 || e.scrollWidth <= e.clientWidth + 1) && document.documentElement.scrollWidth <= innerWidth), `finished at ${w}`); await shot(p, `finished-${w}`)
+    await nav(p, 'Pick'); const line = p.locator('.asking .line', { hasText: 'to go · finished: The Apothecary Diaries' }); await line.waitFor(); assert.ok(await line.evaluate(e => e.offsetHeight < 30 && (innerWidth < 360 || e.scrollWidth <= e.clientWidth + 1) && document.documentElement.scrollWidth <= innerWidth), `finished at ${w}`); await shot(p, `finished-${w}`)
     await p.unrouteAll({ behavior: 'ignoreErrors' }) // the app may be asking again just now
     await p.context().close()
   }))

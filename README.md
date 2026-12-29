@@ -5,8 +5,8 @@
 
 Swipe on films, series and anime, rank your favourites, and settle what to watch together. Works with [Jellyfin](https://jellyfin.org) and [Seerr](https://github.com/seerr-team/seerr).
 
-- **Swipe** through what is on your server, what the others want to see, and every new anime season if you like.
-- **Pick** the best of three, a few times. Rankarr works out your own top 5 from that, and keeps it right when you add something.
+- **Swipe** through what is on your server, what the others want to see, and every new anime season if you like. Hold a swipe for "Can't wait".
+- **Pick** the best of three, twenty times to begin with and a few times a week after that. Rankarr works out your own top 5 from it.
 - **Vote** with each group you watch with: everybody puts their five forward, the best meet in a final, and the winner is next.
 - **Get it now**, or ahead of time: what is wanted is asked for in Seerr.
 - **Play on TV** from a phone, if you like: for people on the couch, at the TV of whoever's house it is. It goes on where that group was, and marks the episode as watched for everybody who was there.

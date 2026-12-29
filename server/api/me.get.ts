@@ -6,13 +6,13 @@ import { languagesFor } from '../../lib/languages.ts'
 import { pushKey } from '../../lib/phones.ts'
 import { sharingOf } from '../../lib/sharing.ts'
 import { SIGN_IN } from '../../lib/signin.ts'
-import { canRedo, hostOf, isSettled, lateOnes, listsOf, mayRequest, person, questions, rankings, reviewsOf } from '../../lib/lists.ts'
+import { canRedo, hostOf, lateOnes, listsOf, mayRequest, person, questions, rankings, reviewsOf } from '../../lib/lists.ts'
 // Whoever runs a changed version sets this to where its source is (LICENSE, section 13).
 const SOURCE = /^https?:\/\//.test(process.env.SOURCE_URL ?? '') ? process.env.SOURCE_URL! : 'https://github.com/rankarr/rankarr'
 export default route(({ db, who, event }) => {
   if (getQuery(event).look) run(db, "INSERT OR REPLACE INTO meta VALUES ('look', ?)", String(Date.now()))   // just come to the app: the worker looks at Seerr's stars now
-  // Only the top 5 asks for attention; carrying on past it is up to you.
-  const waiting = (kind: 'film' | 'series') => rankings(db, who, kind).some(f => f.r.ask && !isSettled(f.r))
+  // Only the picks of this week ask for attention; more is up to you.
+  const waiting = (kind: 'film' | 'series') => rankings(db, who, kind).some(f => f.due)
   return {
     ...person(db, who)!, lists: listsOf(db, who), owns: ownedBy(db, who).groups.length > 0,
     reviews: reviewsOf(db, who).length + toLetGo(db, who).length, redo: canRedo(db, who),

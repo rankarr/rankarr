@@ -234,7 +234,7 @@ const flip = <T,>(l: T[], x: T) => l.includes(x) ? l.splice(l.indexOf(x), 1) : l
           <p v-for="x in ([['notify', 'All of them'], ['weekly', 'The weekly one']] as const)" :key="x[0]" class="line"><span>{{ x[1] }}</span> between
             <select v-model="form[x[0]].from" :aria-label="`${x[1]}: from`"><option v-for="h in HOURS" :key="h" :value="h">{{ clock(h) }}</option></select> and
             <select v-model="form[x[0]].to" :aria-label="`${x[1]}: until`"><option v-for="h in HOURS" :key="h" :value="h + 1">{{ clock(h + 1) }}</option></select></p>
-          <p class="muted small">The weekly one says what came up from somebody's backlog. "Skip the intro?" comes at any hour.</p></fieldset>
+          <p class="muted small">The weekly one says which new favourites somebody could rank. "Skip the intro?" comes at any hour.</p></fieldset>
         <fieldset v-if="d.ahead" class="panel"><legend>Asking for favourites ahead of time</legend>
           <p class="line"><label>Every night at <input v-model="form.aheadAt" type="time" required aria-label="Every night at"></label> <label>at most <input v-model.number="form.aNight" type="number" min="0" max="20" required aria-label="Titles a night"> titles</label></p>
           <p class="line"><label>Not with less free than <input v-model.number="form.stopUnder" type="number" min="0" max="1000" step="any" required aria-label="Not with less free than"> TB</label></p>

@@ -1,6 +1,6 @@
 :root {
   --ink: #15121b; --panel: #211c2b; --raised: #2d263a; --line: #3b334b; --text: #f3eefb; --muted: #b0a6c4;
-  --gold: #ffb62e; --yes: #6fd6a8; --no: #ff8a78; --nav: #1b1723; --r: 14px;
+  --gold: #ffb62e; --yes: #6fd6a8; --no: #ff8a78; --fire: #ff7a1a; --nav: #1b1723; --r: 14px;
   --edges: calc(env(safe-area-inset-top) + env(safe-area-inset-bottom));   /* the clock and the home bar of an iPhone, when installed: 100dvh has them in it */
   color-scheme: dark; font: 16px/1.45 ui-rounded, "SF Pro Rounded", system-ui, "Segoe UI", Roboto, sans-serif;
 }
@@ -8,6 +8,7 @@
 :root.hate { --ink: #250d14; --panel: #3a1620; --raised: #4d1f2c; --line: #6b3040; --muted: #d3a3ae; --gold: #ff8a78; --nav: #30111a; }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 html, body, #__nuxt { height: 100%; }
+#__nuxt { overflow-x: clip; }   /* a card on its way out of the screen: Chrome on a phone made the whole page wider for it, with the bar below out of sight */
 @supports (-webkit-touch-callout: none) { html { -webkit-text-size-adjust: 100%; } }   /* an iPhone on its side makes letters larger by itself; only there: on Android this would switch off the phone's own text size */
 body { margin: 0; background: var(--ink); color: var(--text); overscroll-behavior: none; }
 h1, h2, h3, p { margin: 0; }
@@ -22,6 +23,10 @@ button.main { background: var(--gold); border-color: var(--gold); color: #241700
 button.plain { background: none; border-color: transparent; color: var(--muted); padding: .4rem .6rem; }
 button.yes[aria-pressed="true"] { background: var(--yes); border-color: var(--yes); color: #06281a; }
 button.no[aria-pressed="true"] { background: var(--no); border-color: var(--no); color: #350c05; }
+/* "Can't wait": on fire. Held, it lights up; without movement for who doesn't want any. */
+.burning { border-color: var(--fire) !important; background: var(--fire) !important; color: #2b0f00 !important; box-shadow: 0 0 0 3px #ffb62e, 0 0 22px 6px var(--fire); animation: burn .5s ease-in-out infinite alternate; }
+@keyframes burn { from { box-shadow: 0 0 0 3px #ffb62e, 0 0 14px 3px var(--fire); } to { box-shadow: 0 0 0 4px #ffd36e, 0 0 32px 10px var(--fire); } }
+.holds { touch-action: manipulation; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 :focus-visible { outline: 3px solid var(--gold); outline-offset: 2px; }
 input, select { background: var(--ink); border: 1px solid var(--line); border-radius: 10px; padding: .6rem .75rem; min-height: 44px; width: 100%; }
 .page { max-width: 640px; margin: 0 auto; padding: calc(env(safe-area-inset-top) + 1rem) 1rem calc(env(safe-area-inset-bottom) + 7rem); display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.4rem; }   /* no single line can make a page wider than the phone */

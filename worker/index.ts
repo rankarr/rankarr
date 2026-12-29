@@ -11,7 +11,7 @@ import { giveLanguages } from './languages.ts'
 import { doTasks } from './tasks.ts'
 import { kept, measure, readSpace } from './going.ts'
 import { house, minutes } from '../lib/house.ts'
-import { moveOn } from '../lib/lists.ts'
+import { noteSeen } from '../lib/lists.ts'
 import { FAST, STARS, SYNC, wrong } from '../lib/settings.ts'
 import { origins } from '../lib/signin.ts'
 import { notify } from './notify.ts'
@@ -40,7 +40,7 @@ const readAgain = () => { if (reading) again = true; else readNow() }   // the r
 async function syncLoop() {
   while (!stop) {
     reading = true; again = false
-    try { const r = await sync(db, dir, jf, sr); syncError = null; moveOn(db); log(`read: ${r.onDisk} titles on disk, ${r.stars} stars, ${r.missingPosters} posters missing, ${r.seconds} s`) }
+    try { const r = await sync(db, dir, jf, sr); syncError = null; noteSeen(db); log(`read: ${r.onDisk} titles on disk, ${r.stars} stars, ${r.missingPosters} posters missing, ${r.seconds} s`) }
     catch (e) { syncError = e instanceof Error ? e.message : String(e); log(`reading failed: ${syncError}`) }
     reading = false; if (again && !syncError) continue
     await Promise.race([sleep(syncError ? Math.min(SYNC, 60_000) : SYNC), new Promise<void>((r) => { readNow = r })])

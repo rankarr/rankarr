@@ -26,7 +26,7 @@ What it does and why, for who wants to know, or wants to change it. The code poi
 **Films**
 
 - The group's top 5 comes from everybody's own order. Each person says yes or no, on their own phone. The group's owner sees the result and chooses; a skipped film stays away for three days.
-- The third time you say no to your own favourite, it drops below your top 5, and Pick asks whether you still want to see it.
+- The third time you say no to your own favourite, it drops below your top 5, and Pick asks whether you still want to see it. Until you answer, it isn't in any other question.
 
 **Series**
 
@@ -62,25 +62,35 @@ None of these keeps a title from the others: they can still put it forward.
 
 ## Ranking
 
-Nobody's order is stored. It is worked out from their picks every time.
+Every favourite has a score, and a doubt about that score, for each person. Neither is shown or stored: both are worked out from their picks every time (`lib/rank.ts`). It is how online games rate their players.
 
-- A pick shows three titles and saves two facts: the chosen one beats each of the others, for that person.
-- A title is unbeaten if nothing beats it, directly or through others. When one unbeaten title is left, that is number 1. Take it out, and number 2 is found the same way. Only unbeaten titles are ever shown.
-- It stops when your top 5 is settled; "Rank the next 5" goes on.
-- A new favourite starts in the middle of a settled top 5, so it takes two or three picks to place.
-- "Can't decide" puts that question off for a day.
+- **A pick** shows up to three titles. The chosen one goes up and the others go down: more when it is a surprise, and more when there was a lot of doubt.
+- **What is asked** is what there is most to learn from: the titles around the edge of your top 5, then those around number 1. Two titles you compared in the last 60 days aren't put side by side again, unless one of them is to be ranked again.
+- **It stops when it is sure enough**, not when every place is proven. Two favourites you like nearly the same may change places.
+- **Twenty picks to begin with** in each category, then four a week at the most. "5 more picks" goes on for whoever wants to.
+- **Old picks count for less.** Doubt comes back slowly, so your order follows your taste.
+- **"Can't decide"** puts that question off for a day.
 
-How many picks that takes, simulated with somebody whose taste is steady:
+Three ways to say more than a pick does:
 
-| Favourites | To number 1 | To the top 5 | To rank all |
-| --- | --- | --- | --- |
-| 20 | 10 | 20 | 45 |
-| 40 | 20 | 33 | 114 |
-| 80 | 40 | 55 | 279 |
+| | What it does |
+| --- | --- |
+| **Can't wait:** swipe right and hold until the card catches fire, or hold the button below it, or hold the heart in Browse | A favourite that begins higher. Picks can still move it down. Once more on the heart or the button makes it a favourite like any other |
+| **Move to top** | Your number 1, whatever its score, until you have seen it or take it off. One in each category. It counts as one pick as well, over the two that were on top |
+| **Rank it again** | Its score starts again, and the next question is about it |
 
-**More than 20 favourites in a category?** Then 20 are ranked, the shortlist, and the rest waits in the backlog. Once a week the lowest three change places with the first three of the backlog, but never the top 5.
+**When you have seen it**, its score, its place and the day are kept, to compare with your rating later. Was that a mistake? Take "Watched" back, and it stands where it stood. A new season you carry on with begins at the score it had, with more doubt. Every rating you ever gave is kept too; the last one counts.
 
-**A group's order** is the average of everybody's scores: from 1 for their top title down to 0, and 0.5 for a favourite they haven't placed yet. What nobody has seen goes before what somebody has.
+How many picks it takes, simulated with somebody whose taste is steady, without the limit of a week, and how many of the five are right then:
+
+| Favourites | Picks | Right |
+| --- | --- | --- |
+| 5 | 5 | (all five are in it) |
+| 20 | 20 | 94% |
+| 40 | 35 | 92% |
+| 80 | 59 | 93% |
+
+**A group's order** is the average of everybody's scores: from 1 for their top title down to 0, and 0.5 for a favourite nothing is known about yet (0.25 in a list of more than 20). What somebody moved to the top counts a little more than a number 1. What nobody has seen goes before what somebody has.
 
 ## Who sees what
 
@@ -97,7 +107,7 @@ Web push, encrypted for each browser. On an iPhone they only work in the app on 
 - A new round, and its final, ten minutes after it begins, to those it waits for.
 - A favourite has finished airing, or a new season asks for an answer.
 - New anime in a season you have swiped in, at most every three days.
-- At most once a week: what is waiting to be ranked.
+- At most once a week: new favourites to rank, if you have ranked some before.
 - "Skip the intro?", to the group's owner while something plays. This is the only one that comes at any hour. The others come between 09:00 and 22:00 (admin page, Settings), in the time zone of `TZ`, once each.
 
 Only the push services of Google, Mozilla, Apple and Microsoft are ever called, whatever address a browser sends.
@@ -128,7 +138,7 @@ The TV is signed in to Jellyfin as a user of its own, `TV_USER`. Rankarr knows w
 Rankarr asks Seerr, and Seerr decides.
 
 - **Get it now** is a request in the name of whoever presses it, with their rights in Seerr: at most 20 a day each (`REQUESTS_PER_PERSON`), and for a series the first season.
-- **Ahead of time** (`ahead` in `WRITE`), at 03:45, at most four titles a night (admin page, Settings): for each person who watches alone too and may request in Seerr, their five best films and the first season of their five best series. Only places that their own picks have settled count.
+- **Ahead of time** (`ahead` in `WRITE`), at 03:45, at most four titles a night (admin page, Settings): for each person who watches alone too and may request in Seerr, their five best films and the first season of their five best series. Only places that their own picks are sure enough about count, and what they moved to the top.
 - A series that a group has voted in is asked for whole, and a film chosen for tonight too, at once. That needs a group whose owner may request in Seerr; for somebody who watches alone, they have to be allowed to themselves.
 - Requests ahead of time are made as the user Seerr's key belongs to. What was declined in Seerr isn't asked for again. Whatever happens, no more than 60 requests a day (`REQUESTS_PER_DAY`).
 - Nothing is asked for ahead of time with less room than was set on the admin page (0.2 TB, unless changed).

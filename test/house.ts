@@ -33,5 +33,5 @@ export function add(db: DB, user: string, more: PersonChange = {}) {
 // What Pick shows somebody, where all of it is in one category.
 export function ranking(db: DB, who: string, kind: Kind): Ranking {
   const some = rankings(db, who, kind).filter(f => f.r.order.length); assert.ok(some.length <= 1, `in ${some.length} categories`)
-  return some[0]?.r ?? { order: [], settled: 0, unplaced: [], ask: null, placing: null }
+  return some[0]?.r ?? { order: [], settled: 0, unplaced: [], ask: null, sure: true, placing: null }
 }

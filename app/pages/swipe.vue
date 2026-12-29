@@ -51,9 +51,9 @@ const goTo = (m: Cards['more'][number]) => { deck.value = m.deck; kind.value = m
 const rating = ref(false)
 // Which way did it go? The card takes on the colour of where it is going, the edge it left by glows for a moment with its button, and a line says what
 // happened to it until the next one.
-const did = ref<{ way: Way, text: string } | null>(null)
-const glow = ref<{ way: Way, n: number } | null>(null); let count = 0; let fade: ReturnType<typeof setTimeout> | undefined
-function show(way: Way, text: string) { did.value = { way, text }; glow.value = { way, n: ++count }; clearTimeout(fade); fade = setTimeout(() => { glow.value = null }, 600) }
+const did = ref<{ way: Way, text: string, hot: boolean } | null>(null)
+const glow = ref<{ way: Way, n: number, hot: boolean } | null>(null); let count = 0; let fade: ReturnType<typeof setTimeout> | undefined
+function show(way: Way, text: string, hot = false) { did.value = { way, text, hot }; glow.value = { way, n: ++count, hot }; clearTimeout(fade); fade = setTimeout(() => { glow.value = null }, 600) }
 onUnmounted(() => clearTimeout(fade))
 const drag = reactive({ on: false, x: 0, y: 0, out: '' as '' | Way })
 // What has to be decided (a show that is back, or stopped halfway) lies on top of Everything, films or series, and doesn't count for the ten.
@@ -86,18 +86,19 @@ async function load(): Promise<number> {   // how many fewer are left than befor
   const was = left.value; cards.value = [...got.asks, ...got.cards]; left.value = got.left; more.value = got.more; return was - got.left
 }
 let flying: Promise<unknown> = Promise.resolve()   // every swipe so far, saved and counted
-function go(way: Way, score?: number) { const p = fly(way, score).catch(e => say(e.message)); flying = Promise.allSettled([flying, p]); return p }
-async function fly(way: Way, score?: number) {
+function go(way: Way, score?: number, hot = false) { const p = fly(way, score, hot).catch(e => say(e.message)); flying = Promise.allSettled([flying, p]); return p }
+async function fly(way: Way, score?: number, hot = false) {
   const c = top.value
   if (!c || drag.out) return
   if (way === 'down' && !c.ask && left.value < 2) { Object.assign(drag, { x: 0, y: 0 }); return say('This is the last one here.') }
   if (deck.value === 'watched' && way === 'up' && !score) { rating.value = true; Object.assign(drag, { x: 0, y: 0 }); return }
   if (way === 'up' && deck.value !== 'watched' && !c.ask && c.partway && !confirm(`You are partway through ${c.name}. Mark every episode as watched?`)) { Object.assign(drag, { x: 0, y: 0 }); return }
   rating.value = false
-  const sent = c.ask ? api('ask', { title: c.id, way }) : deck.value === 'season' ? api('season', { title: c.id, ...season.value, way }) : api('swipe', { title: c.id, deck: deck.value, way, score })   // send while the card flies off
+  const sent = c.ask ? api('ask', { title: c.id, way }) : deck.value === 'season' ? api('season', { title: c.id, ...season.value, way, hot }) : api('swipe', { title: c.id, deck: deck.value, way, score, hot })   // send while the card flies off
   swipes++; last = sent; const here = place.value
   if (score) { try { await sent; c.score = score; say(`${c.name}: ${score}. Now keep it for a rewatch, or done?`) } catch (e) { say((e as Error).message) } return }
-  show(way, `${c.ask ? labels.value[way] : DID[deck.value][way]}: ${c.name}`)
+  show(way, `${hot ? "Can't wait" : c.ask ? labels.value[way] : DID[deck.value][way]}: ${c.name}`, hot)
+  if (hot) learnt(); else if (way === 'right' && burns.value) learnt(1)
   drag.out = way; useToast().value = ''   // what was said about the last card
   await new Promise(r => setTimeout(r, 180))
   if (place.value !== here) { Object.assign(drag, { x: 0, y: 0, out: '' }); await sent; return }   // already on another deck: that has its own cards
@@ -118,10 +119,20 @@ async function rest() {
 }
 async function again() { try { await (deck.value === 'season' ? api('season', { ...season.value, again: true }) : api('again', { deck: deck.value, kind: kind.value, part: part.value })); done.value = 0; await load() } catch (e) { say((e as Error).message) } }
 
+// Kept to the right for half a second it catches fire: "Can't wait". Let go then to say so; back to the middle, and it goes out.
+const burns = computed(() => !!top.value && !top.value.ask && deck.value !== 'watched')
+const fire = ref(false); let kindle: ReturnType<typeof setTimeout> | undefined
+const quench = () => { clearTimeout(kindle); kindle = undefined; fire.value = false }
+onUnmounted(quench)
+const { hot: held, on: holds } = useHold<string>(() => go('right'), () => go('right', undefined, true), () => burns.value && !drag.out)
+const hot = computed(() => fire.value || !!held.value)
+// Nobody finds that by themselves: a line says it, until they have done it once or added eight without.
+const news = ref(Number(localStorage.getItem('hold-known') ?? 0) < 8)
+function learnt(n = 8) { const all = Number(localStorage.getItem('hold-known') ?? 0) + n; localStorage.setItem('hold-known', String(all)); news.value = all < 8 }
 let from = { x: 0, y: 0 }
 function down(e: PointerEvent) { if (rating.value || drag.out) return; from = { x: e.clientX, y: e.clientY }; drag.on = true; (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId) }
-function move(e: PointerEvent) { if (drag.on) { drag.x = e.clientX - from.x; drag.y = Math.min(150, e.clientY - from.y) } }
-function up() { if (!drag.on) return; drag.on = false; const w = way.value; if (w) go(w); else Object.assign(drag, { x: 0, y: 0 }) }
+function move(e: PointerEvent) { if (drag.on) { drag.x = e.clientX - from.x; drag.y = Math.min(150, e.clientY - from.y); if (way.value !== 'right' || !burns.value) quench(); else kindle ??= setTimeout(() => { fire.value = true }, HOLD) } }
+function up(e: PointerEvent) { if (!drag.on) return; drag.on = false; const w = e.type === 'pointercancel' ? '' : way.value; const f = fire.value; quench(); if (w) go(w, undefined, f && w === 'right'); else Object.assign(drag, { x: 0, y: 0 }) }
 const way = computed<Way | ''>(() => Math.abs(drag.x) > 90 ? drag.x < 0 ? 'left' : 'right' : drag.y < -100 ? 'up' : drag.y > 90 ? 'down' : '')
 // Where it is heading before it is far enough to count: 0 to 1.
 const lean = computed<{ way: Way, part: number } | null>(() => {
@@ -136,7 +147,7 @@ const moved = computed(() => {
   const [x, y] = o === 'left' ? [-600, 0] : o === 'right' ? [600, 0] : o === 'up' ? [0, -800] : o === 'down' ? [0, 150] : o === 'hate' ? [0, 800] : [drag.x, drag.y]
   return { transform: `translate(${x}px, ${y}px) rotate(${x / 24}deg)${o === 'down' ? ' scale(.85)' : ''}`, opacity: o === 'down' ? 0 : 1, transition: drag.on ? 'none' : 'transform .2s ease-out, opacity .2s' }
 })
-function key(e: KeyboardEvent) { const w = ({ ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down' } as const)[e.key as 'ArrowUp']; if (w && !rating.value) { e.preventDefault(); go(w) } }
+function key(e: KeyboardEvent) { const w = ({ ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down' } as Record<string, Way>)[e.key]; if (w && !rating.value) { e.preventDefault(); if (!e.repeat) go(w, undefined, w === 'right' && e.shiftKey && burns.value) } }
 onMounted(() => addEventListener('keydown', key))
 onUnmounted(() => { removeEventListener('keydown', key); refreshMe().catch(() => {}) })
 let quiet = false   // the server has just said which season it is: the cards are there already
@@ -153,7 +164,7 @@ watch([deck, kind, part, season], () => { if (quiet) { quiet = false; return } l
     <template v-if="cards">
       <template v-if="top">
         <div class="deck">
-          <article v-for="c in pile" :key="c.id" :style="c === top ? moved : undefined" :class="{ under: c !== top }" :aria-hidden="c !== top"
+          <article v-for="c in pile" :key="c.id" :style="c === top ? moved : undefined" :class="{ under: c !== top, burning: c === top && hot }" :aria-hidden="c !== top"
             v-on="c === top ? { pointerdown: down, pointermove: move, pointerup: up, pointercancel: up } : {}">
             <PosterImg :c="c" bare />
             <div class="about">
@@ -169,7 +180,7 @@ watch([deck, kind, part, season], () => { if (quiet) { quiet = false; return } l
               <p class="overview small">{{ c.overview }}</p>
             </div>
             <span v-if="c === top && !c.ask" class="count" :class="[near, { away: lean }]" role="status">{{ togo }} left</span>
-            <template v-if="c === top && lean"><i class="tint" :class="`to-${lean.way}`" :style="{ opacity: lean.part * .5 }" /><span class="stamp" :class="[`to-${lean.way}`, { sure: lean.part === 1 }]" :style="{ opacity: lean.part === 1 ? 1 : lean.part * .75 }">{{ labels[lean.way] }}</span></template>
+            <template v-if="c === top && lean"><i class="tint" :class="hot ? 'to-fire' : `to-${lean.way}`" :style="{ opacity: lean.part * .5 }" /><span class="stamp" :class="[`to-${lean.way}`, { sure: lean.part === 1, 'to-fire': hot }]" :style="{ opacity: lean.part === 1 ? 1 : lean.part * .75 }">{{ hot ? "Can't wait" : labels[lean.way] }}</span></template>
           </article>
         </div>
         <div v-if="rating" class="panel stack">
@@ -178,7 +189,7 @@ watch([deck, kind, part, season], () => { if (quiet) { quiet = false; return } l
           <button class="plain" @click="rating = false">Cancel</button>
         </div>
         <div v-else class="grid main-three">
-          <button class="no to-left" :class="lit('left')" @click="go('left')">{{ labels.left }}</button><button class="to-up" :class="lit('up')" @click="go('up')">{{ labels.up }}</button><button class="yes to-right" :class="lit('right')" @click="go('right')">{{ labels.right }}</button>
+          <button class="no to-left" :class="lit('left')" @click="go('left')">{{ labels.left }}</button><button class="to-up" :class="lit('up')" @click="go('up')">{{ labels.up }}</button><button class="yes to-right holds" :class="[lit('right'), { burning: hot }]" v-on="holds('right')">{{ hot ? "Can't wait" : labels.right }}</button>
         </div>
       </template>
       <div v-else class="panel stack done">
@@ -199,8 +210,8 @@ watch([deck, kind, part, season], () => { if (quiet) { quiet = false; return } l
         </template>
         <button @click="back">Undo</button>
       </div>
-      <p class="did small" :class="did && `to-${did.way}`" role="status">{{ did?.text }}</p>
-      <i v-if="glow" :key="glow.n" class="glow" :class="[`to-${glow.way}`, glow.way]" aria-hidden="true" />
+      <p class="did small" :class="did ? did.hot ? 'to-fire' : `to-${did.way}` : 'tip'" role="status">{{ did?.text ?? (news && burns ? `Hold ${labels.right} for "Can't wait"` : '') }}</p>
+      <i v-if="glow" :key="glow.n" class="glow" :class="[glow.hot ? 'to-fire' : `to-${glow.way}`, glow.way]" aria-hidden="true" />
     </template>
     <div v-else-if="trouble" class="panel stack done"><p>{{ trouble }}</p><button class="main" @click="load().catch(() => {})">Try again</button></div>
     <p v-else-if="deck === 'season' && slow" class="muted" role="status">Fetching {{ where }}, this takes a few seconds the first time.</p>
@@ -223,7 +234,8 @@ article :deep(img) { height: 100%; border-radius: 0; }
 @media (max-height: 640px) { .asks { font-size: .92rem; } .about:has(.asks) > :not(h1, .asks) { display: none; } }   /* a small card: the name and the question */
 .overview { display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; margin-top: .4rem; }
 .stamp { position: absolute; top: 1.2rem; left: 50%; translate: -50% 0; padding: .4rem 1rem; border-radius: 10px; background: var(--text); color: var(--ink); font-weight: 800; font-size: 1.2rem; white-space: nowrap; }
-.to-left { --to: var(--no); } .to-right { --to: var(--yes); } .to-up { --to: #8cc4ff; } .to-down { --to: #cbbfe0; } .to-hate { --to: #e5484d; }
+.to-left { --to: var(--no); } .to-right { --to: var(--yes); } .to-up { --to: #8cc4ff; } .to-down { --to: #cbbfe0; } .to-hate { --to: #e5484d; } .to-fire { --to: var(--fire); } .tip { --to: var(--muted); font-weight: 500; }
+article.burning { background: var(--panel) !important; color: inherit !important; }
 .stamp { background: var(--to); transition: scale .12s; scale: .9; } .stamp.sure { scale: 1.08; } .stamp.to-right { left: 1.1rem; translate: none; } .stamp.to-left { left: auto; right: 1.1rem; translate: none; }   /* on the side that leaves the screen last */
 .count.away { opacity: 0; }
 .tint { position: absolute; inset: 0; background: var(--to); pointer-events: none; }

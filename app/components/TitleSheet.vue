@@ -48,16 +48,15 @@ function watched() {
 const more = ref(false)
 const toPick = () => navigateTo(`/pick?kind=${props.t.kind}&part=${props.t.part ?? ''}`, { replace: true })
 async function rank() { if (await act('rank', `${props.t.name} is up for a place`)) await toPick() }
-// First of all from now on, and the first thing Pick asks about; they can go and rank it at once, or carry on browsing.
-async function want() {
-  if (props.t.want) return act('unwant', 'Still a favourite, no longer at the top')
-  if (await act('want', '')) say(`${props.t.name} is at the top of your list`, () => { toPick() }, 'Rank it')
-}
+// Number 1 until they have seen it or take it off; one in each category.
+const want = () => props.t.want ? act('unwant', 'Off the top. Its own score says where it stands now', {}, undo) : act('want', `${props.t.name} is your number 1`, {}, undo)
+const hot = () => props.t.hot ? act('cool', `${props.t.name} is a favourite like any other`, {}, undo) : act('hot', `You can't wait for ${props.t.name}`, {}, undo)
 const rate = (n: number) => act('rate', `You gave it ${n}`, { score: n })
 const standing = computed(() => {
   const t = props.t
   if (!t.star || t.rest) return ''
-  return t.want ? 'At the top, until you rank it' : t.place ? `Number ${t.place} in your ranking` : t.backlog ? 'In your backlog' : t.ranked ? 'Ranked below your top 5' : 'A favourite, not ranked yet'
+  const it = t.want ? 'Your number 1, until you have seen it' : t.place ? `Number ${t.place} in your ranking` : t.ranked ? 'Somewhere below your top 5' : t.hot ? 'Not ranked yet' : 'A favourite, not ranked yet'
+  return t.hot && !t.want ? `Can't wait. ${it}` : it
 })
 const others = computed(() => props.t.rewatch.filter(n => n !== useMe().value!.name))
 const key = (e: KeyboardEvent) => { if (e.key === 'Escape') emit('close') }
@@ -111,7 +110,8 @@ onUnmounted(() => { removeEventListener('keydown', key); document.body.style.ove
       <button v-if="canGet" class="main wide" :disabled="busy" @click="getIt"><ActIcon of="get" />Get it now</button>
       <PutForward v-if="t.kind === 'series'" :t="t" />
       <div v-if="t.known && !t.seen" class="pair">
-        <button v-if="t.place !== 1" class="want" :aria-pressed="t.want" :disabled="busy" @click="want"><ActIcon of="top" />{{ t.want ? 'At the top' : 'Move to top' }}</button>
+        <button class="fire" :aria-pressed="t.hot && t.star" :disabled="busy" @click="hot"><ActIcon of="fire" />Can't wait</button>
+        <button class="want" :aria-pressed="t.want" :disabled="busy" @click="want"><ActIcon of="top" />{{ t.want ? 'At the top' : t.place === 1 ? 'Keep at the top' : 'Move to top' }}</button>
         <button :disabled="busy" @click="rank"><ActIcon of="rank" />{{ t.ranked || t.place ? 'Rank it again' : 'Rank it now' }}</button>
       </div>
       <div v-if="t.seen" class="pair">
@@ -147,7 +147,7 @@ h1 { font-size: 1.3rem; line-height: 1.2; }
 .one [aria-pressed="true"] { background: var(--yes); color: #06281a; } .one .no[aria-pressed="true"] { background: var(--no); color: #350c05; } .one [aria-pressed="mixed"] { color: var(--yes); box-shadow: inset 0 0 0 1px var(--yes); }
 .about { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; } .about.more { display: block; } .longer { justify-self: start; min-height: 32px; margin: -.8rem 0 -.4rem; padding: 0; text-decoration: underline; }
 .hint .row { display: grid; grid-template-columns: repeat(auto-fit, minmax(7.4rem, 1fr)); gap: .5rem; } .hint .row button { border-radius: 14px; padding: .3rem .5rem; line-height: 1.15; }
-.want { color: var(--gold); } .want[aria-pressed="true"] { background: var(--gold); color: #241700; }
+button.fire { color: var(--fire); } button.fire[aria-pressed="true"] { background: var(--fire); color: #2b0f00; } .want { color: var(--gold); } .want[aria-pressed="true"] { background: var(--gold); color: #241700; }
 .types { justify-items: start; } .types .plain { padding-inline: 0; text-decoration: underline; } .types .row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .5rem; width: 100%; } .types .row button { padding-inline: .3rem; border-radius: 14px; } .types .chosen { border-color: var(--gold); color: var(--gold); opacity: 1; }
 .hint { border-left: 3px solid var(--gold); padding-left: .7rem; }
 .x { min-width: 44px; margin: -.4rem -.4rem 0 0; }

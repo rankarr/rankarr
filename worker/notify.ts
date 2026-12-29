@@ -1,7 +1,7 @@
 // Who gets a notification, and when (docs/how-it-works.md "Notifications"). Each thing is said once, in the daytime, and never repeated.
 import { inText } from '../lib/categories.ts'
 import { all, mains, one, run, stylesOf, tx, type DB } from '../lib/db.ts'
-import { cameUp, isSequel, justFinished, lateOnes, membersOf, questions, rankings, reviewsOf, roundOf, takesOf } from '../lib/lists.ts'
+import { isSequel, justFinished, lateOnes, membersOf, questions, rankings, reviewsOf, roundOf, takesOf } from '../lib/lists.ts'
 import { appName, house, within } from '../lib/house.ts'
 import { canGo, cleans, space } from '../lib/going.ts'
 import { checks } from '../lib/tv.ts'
@@ -23,7 +23,7 @@ export async function notify(db: DB, send: Send, log: (m: string) => void, now =
   }
   for (const p of phones) if (p.hello) {
     run(db, 'UPDATE phones SET hello = 0 WHERE endpoint = ?', p.endpoint)
-    await tell([p], { title: 'Notifications are on', body: 'You hear about a new vote, and when something comes up from your backlog.', url: '/', tag: 'hello' })
+    await tell([p], { title: 'Notifications are on', body: 'You hear about a new vote, and at most once a week when you have new favourites to rank.', url: '/', tag: 'hello' })
   }
   const h = hour(now); const when = house(db)
   if (!within(h, when.notify)) return
@@ -129,21 +129,21 @@ function seasonMessage(db: DB, who: string, now: number): Message | null {
   const some = these.slice(0, 3).map(x => x.name)
   return { title: `${these.length} new anime in ${first.season[0]!.toUpperCase()}${first.season.slice(1)} ${first.year}`, body: `${and(these.length > 3 ? [...some, `${these.length - 3} more`] : some)}. On top of that season's deck.`, url: `/swipe?year=${first.year}&season=${first.season}`, tag: `season-${first.year}-${first.season}` }
 }
-// What came up from the backlog, and favourites that dropped: one message for all of it, a week apart.
+// New favourites of who has ranked some before, and favourites that dropped: one message for all of it, a week apart.
 function weekly(db: DB, who: string, now: number): Message | null {
   const last = told(db, who, 'weekly') ?? 0
   if (now - last < WEEK) return null
-  const since = (table: 'shortlist' | 'reviews', id: number) => (one(db, `SELECT at FROM ${table} WHERE person = ? AND title = ?`, who, id)?.at ?? 0) > last
+  const since = (table: 'stars' | 'reviews', id: number) => (one(db, `SELECT at FROM ${table} WHERE person = ? AND title = ?`, who, id)?.at ?? 0) > last
   const name = (id: number) => one(db, 'SELECT name FROM titles WHERE id = ?', id)!.name as string
-  const up = (['film', 'series'] as const).flatMap(kind => rankings(db, who, kind).flatMap(f => cameUp(db, who, f.r.order).map(id => ({ id, kind, part: f.part }))))
-    .filter(x => since('shortlist', x.id))
+  const up = (['film', 'series'] as const).flatMap(kind => rankings(db, who, kind).flatMap(f => f.ever && f.due ? f.r.unplaced.map(id => ({ id, kind, part: f.part })) : []))
+    .filter(x => since('stars', x.id))
   const reviews = reviewsOf(db, who).filter(id => since('reviews', id))
   if (!up.length && !reviews.length) return null
   mark(db, who, 'weekly', now)
   const some = up.slice(0, 3).map(x => name(x.id))
   const more = up.length - some.length
   const parts = [
-    up.length ? `${and(more ? [...some, `${more} more`] : some)} came up from your backlog. Where do they belong?` : '',
+    up.length ? `${and(more ? [...some, `${more} more`] : some)} ${up.length > 1 ? 'are' : 'is'} new among your favourites. Where ${up.length > 1 ? 'do they' : 'does it'} belong?` : '',
     reviews.length ? `Still want to watch ${and(reviews.slice(0, 3).map(name))}?` : '',
   ].filter(Boolean)
   const first = up[0]

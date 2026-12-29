@@ -25,8 +25,8 @@ async function world(t: any, away: Made[], here: Made[] = [film('Here', 1), { ..
   const id = (tmdb: number) => one(db, 'SELECT id FROM titles WHERE tmdb = ?', tmdb)!.id as number
   const log: string[] = []; const w = (on: boolean) => new Set(on ? ['stars', 'seen', 'requests', 'ahead'] : ['stars'])
   const star = (who: string, ...tmdb: number[]) => f.stars.set(who, tmdb.map(n => [...here, ...away].find(x => x.tmdb === n)!))
-  // These in this order, by picks.
-  const order = (who: string, ...tmdb: number[]) => { for (let i = 1; i < tmdb.length; i++) run(db, 'INSERT INTO facts (person, winner, loser, at) VALUES (?, ?, ?, ?)', who, id(tmdb[i - 1]!), id(tmdb[i]!), Date.now()) }
+  // These in this order, by picks: each before all that come after it.
+  const order = (who: string, ...tmdb: number[]) => tmdb.forEach((a, i) => { for (const b of tmdb.slice(i + 1)) run(db, 'INSERT INTO facts (person, winner, loser, at) VALUES (?, ?, ?, ?)', who, id(a), id(b), Date.now()) })
   return { f, db, sr, id, log, star, order, read: () => sync(db, dir, jf, sr), work: () => doTasks(db, jf, sr, w(true), () => {}),
     night: (on = true, now = Date.now()) => askNightly(db, sr, w(on), m => log.push(m), now), decided: (on = true, now = Date.now()) => askDecided(db, sr, w(on), m => log.push(m), now), follow: (now?: number) => follow(db, sr, now),
     states: async (now = Date.now()) => Object.fromEntries((await favourites(db, sr, ['seerr-admin', 'casey', 'connie'], now)).filter(r => r.who === 'casey').map(r => [r.name, r.state])),
@@ -51,10 +51,10 @@ test('a place that is only a guess is no reason to download', async (t) => {
   await w.night(); assert.deepEqual(w.asked(), []); w.order('casey', 12, 11); w.order('casey', 12, 13); await w.night(); assert.deepEqual(w.asked(), ['seerr-admin 12'])
 })
 test('new favourites nobody has picked for yet put no proven place in doubt; "I really want to watch this" comes first', async (t) => {
-  const w = await world(t, [1, 2, 3, 4, 5].map(n => film(`F${n}`, 10 + n))); w.star('casey', 11, 12, 13, 14, 15); await w.read(); w.order('casey', 12, 11)
-  assert.equal(ranking(w.db, 'casey', 'film').settled, 0)   // Pick still has to ask
+  const w = await world(t, [1, 2, 3, 4, 5].map(n => film(`F${n}`, 10 + n))); w.star('casey', 11, 12, 13, 14, 15); await w.read(); w.order('casey', 12, 11, 13)
+  assert.ok(ranking(w.db, 'casey', 'film').ask)   // Pick still has to ask
   const turns = () => inTurns(w.db, 'casey', 'film').map(x => one(w.db, 'SELECT name FROM titles WHERE id = ?', x.title)!.name)
-  assert.deepEqual(turns(), ['F2', 'F1']); L.act(w.db, 'casey', w.id(15), 'want'); assert.deepEqual(turns(), ['F5', 'F2', 'F1'])
+  assert.deepEqual(turns(), ['F2', 'F1', 'F3']); L.act(w.db, 'casey', w.id(15), 'want'); assert.deepEqual(turns(), ['F5', 'F2', 'F1', 'F3'])
 })
 test('kinds in turns', async (t) => {
   const w = await world(t, [film('En1', 11), film('En2', 12), film('An1', 13, { genres: ['Animation'] }), film('An2', 14, { genres: ['Animation'] }), film('As1', 15, { lang: 'ko' })])

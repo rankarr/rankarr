@@ -11,8 +11,6 @@ watch(() => route.query, (q) => {
   if (!all.value || kind.value !== q.kind) wanted = to   // for when the page has loaded
   part.value = to; kind.value = q.kind; navigateTo('/pick', { replace: true })
 }, { immediate: true })
-const find = ref('')
-const behind = computed(() => (p.value?.backlog ?? []).filter(c => c.name.toLowerCase().includes(find.value.trim().toLowerCase())))
 const p = computed(() => all.value?.find(x => x.part === part.value))
 // A title that is asked about again never stays where it was, and nothing looks chosen already: it has to be plain that this is a new
 // question. The same question, asked for again, stays as it is.
@@ -32,7 +30,6 @@ const note = computed(() => {
   if (x.season) return `new season: ${x.season}`
   if (x.finished) return `finished: ${x.finished}`
   if (x.placing) return `placing ${x.placing}`
-  if (x.cameUp.length) return `from your backlog: ${and(x.cameUp)}`
   return ''
 })
 const sorts = computed(() => (['film', 'series'] as const).map(k => ({ id: k, name: k === 'film' ? 'Films' : 'Series', ask: k !== kind.value && me.value!.pick[k] })))   // picks waiting on the other side
@@ -75,22 +72,20 @@ watch(kind, () => { all.value = null; rewatch.value = []; part.value = ''; load(
     <template v-if="all">
       <template v-if="p">
         <header v-if="p.ask" class="asking"><h1>Which would you watch first?</h1>
-          <p class="line"><b>{{ p.settled }} of {{ p.want }}</b> settled<span v-if="note" class="small" :class="p.finished || p.season ? 'up' : 'muted'"> · {{ note }}</span></p></header>
+          <p class="line"><b>{{ p.about ? `About ${p.left}` : p.left }} to go</b>{{ p.extra || p.about ? '' : ' this week' }}<span v-if="note" class="small" :class="p.finished || p.season ? 'up' : 'muted'"> · {{ note }}</span></p></header>
         <header v-else-if="p.skipped" class="stack"><h1>That's all for now</h1><p class="muted">The ones you couldn't decide on come back tomorrow. Until then a best guess counts.</p>
           <div class="row"><button v-if="next" class="main" @click="part = next.part">On to {{ inText(next.part) }}</button>
             <button :disabled="busy" @click="send('pick-later', { now: true })">Ask me again now</button></div></header>
-        <header v-else class="stack"><h1>{{ p.settled >= p.total ? (p.total > 1 ? `All ${p.total} are ranked` : 'Nothing to compare yet') : `Your top ${p.settled} is settled` }}</h1><p class="muted">{{ p.settled < p.total || p.untried ? 'That is enough for the votes. Carry on if you like.' : 'A new favourite gets its turn here.' }}</p>
+        <header v-else class="stack"><h1>{{ p.total < 2 ? 'Nothing to compare yet' : p.sure ? p.total <= 5 ? `All ${p.total} are ranked` : 'Your top 5 is sure enough' : "That's enough for this week" }}</h1><p class="muted">{{ p.sure ? `A new favourite gets its turn here.${p.on ? ' Carry on if you like, and rank more of the places after it.' : ''}` : 'There is more next week. Carry on now if you like, it makes your order better.' }}</p>
           <div class="row"><button v-if="next" class="main" @click="part = next.part">On to {{ inText(next.part) }}</button>
-            <button v-if="p.settled < p.total" :class="{ main: !next }" :disabled="busy" @click="carryOn('next')">Rank the next 5</button>
-            <button v-if="p.untried" :class="{ main: !next && p.settled >= p.total }" :disabled="busy" @click="carryOn('backlog')">{{ Math.min(5, p.untried) }} from your backlog</button></div>
-          <p v-if="p.untried" class="muted small">{{ p.untried }} in your backlog haven't had a turn yet.</p></header>
+            <button v-if="p.on" :class="{ main: !next }" :disabled="busy" @click="carryOn('more')">5 more picks</button></div></header>
         <div v-if="p.ask" :key="set" class="three" :class="{ pair: asked.length === 2 }">
           <div v-for="c in asked" :key="c.id"><button class="choice" :disabled="busy" @click="pick(c.id)"><PosterImg :c="c" /><strong>{{ c.name }}</strong><span class="muted small">{{ facts(c) }}</span></button>
             <button class="plain small" :aria-label="`About ${c.name}`" @click="openTitle(c.id)">About</button></div>
         </div>
         <div class="row under">
           <button v-if="p.ask" :disabled="busy" @click="send('pick-later', { titles: p.ask.map(c => c.id) })">Can't decide</button>
-          <button v-if="p.ask && p.want > 5" :disabled="busy" @click="carryOn('stop')">Stop here</button>
+          <button v-if="p.ask && p.extra" :disabled="busy" @click="carryOn('stop')">Stop here</button>
           <button class="plain" :disabled="busy" @click="turnBack('undo', reload)">Undo</button>
           <button v-if="me!.redo" class="plain" :disabled="busy" @click="turnBack('redo', reload)">Redo</button>
         </div>
@@ -110,21 +105,10 @@ watch(kind, () => { all.value = null; rewatch.value = []; part.value = ''; load(
         <section class="stack">
           <h2>Your order{{ allTypes().length > 1 ? `: ${inText(p.part)}` : '' }}</h2>
           <ol><li v-for="(c, i) in whole ? p.order : p.order.slice(0, FEW)" :key="c.id" class="row spread" :class="{ guess: i >= p.settled }">
-            <span><b>{{ i + 1 }}</b>{{ c.name }}</span><button class="plain small" :disabled="busy" @click="send('rank-again', { title: c.id })">Rank it again</button></li></ol>
+            <span><b>{{ i + 1 }}</b>{{ c.name }}<i v-if="c.top" class="up" role="img" aria-label="moved to the top"><ActIcon of="top" /></i><i v-if="c.hot" class="hot" role="img" aria-label="can't wait"><ActIcon of="fire" /></i></span><button class="plain small" :disabled="busy" @click="send('rank-again', { title: c.id })">Rank it again</button></li></ol>
           <button v-if="p.order.length > FEW" class="plain more" :aria-expanded="whole" @click="whole = !whole">{{ whole ? `Only the top ${FEW}` : `Show all ${p.order.length}` }}</button>
           <p v-if="p.settled < p.total" class="muted small">Dimmed places are a best guess.</p>
         </section>
-        <details v-if="p.backlog.length" class="backlog">
-          <summary><h2>Your backlog: {{ p.backlog.length }} more</h2></summary>
-          <div class="stack">
-            <p class="muted small">You rank {{ p.total }} at a time. Every week a few from here take the place of your lowest ones.</p>
-            <input v-if="p.backlog.length > 10" v-model="find" type="search" placeholder="Search your backlog" aria-label="Search your backlog">
-            <ul><li v-for="c in behind.slice(0, 50)" :key="c.id" class="row spread"><span>{{ c.name }} <span class="muted small">{{ c.year }}</span></span>
-              <button class="plain small" :disabled="busy" @click="send('rank-again', { title: c.id }, `${c.name} is up for a place`)">Rank it now</button></li></ul>
-            <p v-if="!behind.length" class="muted small">Nothing by that name.</p>
-            <p v-else-if="behind.length > 50" class="muted small">And {{ behind.length - 50 }} more. Search to find one.</p>
-          </div>
-        </details>
       </template>
       <template v-else><header><h1>Nothing to rank yet</h1><p class="muted">Choose some favourite {{ kind === 'film' ? 'films' : 'series' }} first. <NuxtLink to="/swipe">Swipe</NuxtLink></p></header>
         <LetGo @changed="reload" /></template>
@@ -159,7 +143,7 @@ header h1 { font-size: clamp(1.1rem, 5.7vw, 1.6rem); } .asking h1, .line { white
 .review { display: grid; grid-template-columns: 90px 1fr; gap: 1rem; align-items: start; border: 1px solid #6b5220; }
 .under { justify-content: center; margin-top: -.6rem; } .more { justify-self: start; }
 .up { color: var(--gold); } .line b { color: var(--gold); }
-summary { cursor: pointer; padding: .6rem 0; } summary h2 { display: inline; }
+.hot { color: var(--fire); } li i svg { width: 1.1em; height: 1.1em; margin-left: .4rem; vertical-align: -.15em; }
 ol, ul { list-style: none; margin: 0; padding: 0; }
 li { border-bottom: 1px solid var(--line); flex-wrap: nowrap; }
 li b { display: inline-block; width: 1.8rem; color: var(--gold); }

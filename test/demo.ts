@@ -27,7 +27,7 @@ const made = [
 const day = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10)   // from today
 made.find(m => m.name === 'Teahouse of Small Gods')!.seasons = [-700, -400, -100].map(from => Array.from({ length: 12 }, (_, i) => day(from + i)))   // only its first season is here
 const elsewhere: Made[] = [F('Hollow Sun', 2025, 7.6, 'Science Fiction', 'An expedition to find out why it is dark.'), S('Nine Tailed Notary', 2026, 7.9, 'Animation/Fantasy', 13, 'All contracts with spirits must be signed in triplicate.'),
-  // enough for one person to have a backlog
+  // enough for one person to have a long list
   ...Array.from({ length: 24 }, (_, i) => S(`Pocket Planet ${i + 1}`, 2000 + i, 6 + i / 10, 'Animation/Comedy', 12, 'Every season a smaller planet.')),
   { ...S('Halfway Harbour', 2026, 8.1, 'Animation/Mystery', 12, 'Half a harbour, half a season, and a ferry that left in between.'), airs: { last: day(-12), next: day(95), on: [1, 13] as [number, number], status: 'Returning Series' } },
   { ...S('Weekly Umbrella', 2026, 8.2, 'Animation/Drama', 24, 'Somebody keeps leaving the same umbrella on the last train.'), airs: { last: day(-3), next: day(4), status: 'Returning Series' } }].map((m, i) => ({ ...m, tmdb: 200 + i }))
