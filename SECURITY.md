@@ -18,4 +18,9 @@ The pages are the only part that people from outside should ever reach, and bett
 - Getting at the keys of Jellyfin or Seerr from the web app, or making the worker do what it shouldn't.
 - Reaching the admin page's functions from the web app.
 
-Everybody in one house seeing everybody's favourites and votes is on purpose. So is that the admin page has only a password, and at home may go over plain `http`: it isn't meant for the internet.
+- Seeing favourites, hate watches or ratings that somebody keeps to their groups, without being in one of those groups.
+
+These are on purpose:
+
+- People in a group see each other's votes and what each of them has seen. Favourites are shown to everybody until somebody changes that in Settings.
+- The admin page only has a password, and at home it may go over plain `http`. It isn't meant for the internet.
