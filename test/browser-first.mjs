@@ -43,7 +43,7 @@ await row.getByRole('button', { name: 'Add', exact: true }).click(); await adm.l
 // Both have it now, and there is something to swipe.
 await signIn(connie, 'connie'); await connie.locator('nav').waitFor(); assert.equal((await api(connie, 'me')).status, 200); await connie.waitForTimeout(500); await shot(connie, 'first-connie')
 await connie.goto(`${base}/swipe`); await connie.getByRole('button', { name: 'Add', exact: true }).click(); await connie.getByText(/^Added: /).waitFor(); await shot(connie, 'first-swiped')
-await casey.goto(`${base}/`); await casey.getByRole('tab', { name: 'Us', exact: true }).click(); await casey.waitForTimeout(500); await shot(casey, 'first-group')
+await casey.goto(`${base}/`); await casey.getByRole('tab', { name: /^Us(,|$)/ }).click(); await casey.waitForTimeout(500); await shot(casey, 'first-group')
 
 // No categories yet: everything is together, and nothing asks which. Then Anime, and one of our own.
 const kinds = p => p.getByRole('tablist', { name: 'Which kind' })

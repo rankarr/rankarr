@@ -67,6 +67,7 @@ Every favourite has a score, and a doubt about that score, for each person. Neit
 - **A pick** shows up to three titles. The chosen one goes up and the others go down: more when it is a surprise, and more when there was a lot of doubt.
 - **What is asked** is what there is most to learn from: the titles around the edge of your top 5, then those around number 1. Two titles you compared in the last 60 days aren't put side by side again, unless one of them is to be ranked again.
 - **It stops when it is sure enough**, not when every place is proven. Two favourites you like nearly the same may change places.
+- **Next to each other, your own pick decides.** The one you picked last time you saw those two together is the higher one, whatever their scores.
 - **Twenty picks to begin with** in each category, then four a week at the most. "5 more picks" goes on for whoever wants to.
 - **Old picks count for less.** Doubt comes back slowly, so your order follows your taste.
 - **"Can't decide"** puts that question off for a day.

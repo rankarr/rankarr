@@ -62,6 +62,12 @@ export function rank(pool: number[], facts: Fact[], want = 5, k: Known = {}): Ra
   for (const [id, a] of k.again ?? []) if (a.low !== undefined) picked.add(id)
   const pin = k.pin !== undefined && st.has(k.pin) ? k.pin : undefined
   const order = pool.filter(id => id !== pin).sort((a, b) => st.get(b)!.mean - st.get(a)!.mean || nth.get(a)! - nth.get(b)!)   // nothing between them: as they came
+  // Two next to each other: what they picked between those two decides. Each one walks up past what lost to it, which leaves no such pair the wrong way round.
+  // What to ask still goes by the scores.
+  const fresh = (id: number) => (k.again?.get(id)?.at ?? -Infinity)
+  const beat = new Map<string, number>(); for (const [w, l, t = now] of facts) if (t >= Math.max(fresh(w), fresh(l))) beat.set(pairKey(w, l), w)   // the last time counts
+  const shown: number[] = []
+  for (const id of order) { let i = shown.length; while (i && beat.get(pairKey(id, shown[i - 1]!)) === id) i--; shown.splice(i, 0, id) }
   const unplaced = pool.length > 1 ? pool.filter(id => !picked.has(id) && !k.hot?.has(id) && id !== pin) : []
   const top = Math.min(order.length, Math.max(0, want - Number(pin !== undefined)))
   // The lines that matter: under the number 1 and under the last place wanted. With fewer than that, between all of them.
@@ -71,7 +77,6 @@ export function rank(pool: number[], facts: Fact[], want = 5, k: Known = {}): Ra
   const off = (id: number, c: number) => { const x = st.get(id)!; return (x.mean - c) / Math.sqrt(x.doubt) }
   const wrong = (n: number) => { const c = cut(n); return order.reduce((sum, id, i) => { if (low(id)) return sum; const z = i < n ? off(id, c) : -off(id, c); return sum + Math.sqrt(st.get(id)!.doubt) * (pdf(z) - z * cdf(-z)) }, 0) }
   const recent = new Set(facts.filter(([, , t = now]) => now - t < RECENT).map(([w, l]) => pairKey(w, l)))
-  const fresh = (id: number) => (k.again?.get(id)?.at ?? -Infinity)
   const lastPair = (a: number, b: number) => recent.has(pairKey(a, b)) && facts.some(([w, l, t = now]) => pairKey(w, l) === pairKey(a, b) && t >= Math.max(fresh(a), fresh(b)))
   // The title somebody wants a place for now is what a question is about: then the others may have been side by side lately.
   const open = (a: number, b: number, first?: number) => !k.later?.has(pairKey(a, b)) && ((first !== undefined && a !== first && b !== first) || !lastPair(a, b))
@@ -94,12 +99,12 @@ export function rank(pool: number[], facts: Fact[], want = 5, k: Known = {}): Ra
   const sure = !doubts.length || (!ask && !k.later?.size)
   const c = top && top < order.length ? cut(top) : -Infinity
   // In a short list everything is in the top 5: there a place is sure enough when the next one is.
-  const next = (i: number) => { const [a, b] = [st.get(order[i]!)!, st.get(order[i + 1]!)]; return !b || cdf((a.mean - b.mean) / Math.sqrt(a.doubt + b.doubt)) > .75 }
+  const next = (i: number) => { const [a, b] = [st.get(shown[i]!)!, st.get(shown[i + 1]!)]; return !b || cdf((a.mean - b.mean) / Math.sqrt(a.doubt + b.doubt)) > .75 }
   let settled = 0
-  while (settled < top && (sure || (picked.has(order[settled]!) && (top < order.length ? cdf(off(order[settled]!, c)) > .75 : next(settled))))) settled++
+  while (settled < top && (sure || (picked.has(shown[settled]!) && (top < order.length ? cdf(off(shown[settled]!, c)) > .75 : next(settled))))) settled++
   const known = order.filter(id => picked.has(id)).length
   const placing = known >= want ? ask?.find(id => !picked.has(id)) ?? null : null
-  return { order: pin === undefined ? order : [pin, ...order], settled: settled + Number(pin !== undefined), unplaced, ask, sure, placing }
+  return { order: pin === undefined ? shown : [pin, ...shown], settled: settled + Number(pin !== undefined), unplaced, ask, sure, placing }
 }
 
 // What a favourite adds to a group's order: 1 for the top down towards 0. Somebody with a long list counts no less than somebody with a short

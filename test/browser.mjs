@@ -31,7 +31,8 @@ async function as(who, device = 'Pixel 7') {
   return p
 }
 const shot = (p, n) => p.screenshot({ path: `${shots}/${n}.png` })
-const nav = (p, n) => p.locator('nav a', { hasText: n }).click()
+// Until the other page is there: some have the same tabs, and a tap would go to the one before.
+const nav = async (p, n) => { const a = p.locator('nav a', { hasText: n }); await a.click(); await p.waitForFunction(at => location.pathname === at, await a.getAttribute('href')) }
 // The buttons of every film line up however long the texts are.
 const lined = async (p) => {
   const films = await p.evaluate(() => [...document.querySelectorAll('li.film')].map(f => [...f.querySelectorAll('.buttons button')].map(b => Math.round(b.getBoundingClientRect().left)).slice(0, 3).join()))

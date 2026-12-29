@@ -44,6 +44,18 @@ test('a new favourite is placed in a few picks, and removing one asks nothing ag
   }
   assert.ok(extra / 100 < 5, `took ${extra / 100}`); assert.ok(right / 100 > .88, `right: ${right / 100}`)
 })
+test('two next to each other: what was picked between them decides, unless one is ranked again', () => {
+  const facts: Fact[] = [[1, 2], [2, 3], [2, 4], [2, 5], [2, 6], [2, 7]]                // 2 won more, but not from 1
+  const s = scoreOf(facts); assert.ok(s(2).mean > s(1).mean); assert.deepEqual(rank([2, 1, 3, 4], facts).order.slice(0, 2), [1, 2])
+  assert.equal(rank([2, 1, 3, 4], [...facts, [2, 1]]).order[0], 2)                      // the last time counts
+  assert.equal(rank([2, 1, 3, 4], facts.map(f => [f[0], f[1], 5]), 5, { now: 9, again: new Map([[1, { at: 7, keep: true }]]) }).order[0], 2)
+  assert.deepEqual(rank([1, 2, 3], [[1, 2], [2, 3], [3, 1]]).order.length, 3)           // round in a circle: it still ends
+  for (let i = 0; i < 60; i++) {                                                         // whatever was picked, also when it makes no sense
+    const pool = shuffled(12); const any = Array.from({ length: 40 }, () => shuffled(12).slice(0, 2) as Fact); const last = new Map(any.map(([w, l]) => [pairKey(w, l), w]))
+    const { order } = rank(pool, any); assert.deepEqual([...order].sort((a, b) => a - b), [...pool].sort((a, b) => a - b))
+    order.slice(1).forEach((id, j) => assert.notEqual(last.get(pairKey(id, order[j]!)), id))
+  }
+})
 test('what a pick said about a title that has gone still counts for the others', () => {
   assert.deepEqual(rank([3, 1], [[1, 2], [2, 3]], 2).order, [1, 3])
 })
