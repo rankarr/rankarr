@@ -56,6 +56,7 @@ You need a domain of your own, and a reverse proxy at home, such as [Caddy](http
      acme_dns cloudflare {env.CLOUDFLARE_API_TOKEN}
    }
    rankarr.example.com {
+     encode
      reverse_proxy 192.168.0.10:8080
    }
    rankarr-admin.example.com {
