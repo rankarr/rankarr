@@ -34,6 +34,8 @@ You need Docker, and nothing else: no Jellyfin, no Seerr, no Cloudflare. This st
 
 GitHub runs all of it on every pull request.
 
+**The pictures in the README** come from the same made-up house. If a change makes them look out of date, `test/pictures.mjs` takes them again; how is at the top of that file.
+
 ## How the code is written
 
 - [`docs/how-it-works.md`](docs/how-it-works.md) has the rules and the map of the folders. A change to a rule changes that page too.

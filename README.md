@@ -5,6 +5,12 @@
 
 Swipe on films, series and anime, rank your favourites, and settle what to watch together. Works with [Jellyfin](https://jellyfin.org) and [Seerr](https://github.com/seerr-team/seerr).
 
+| Swipe | Pick | Vote |
+| :---: | :---: | :---: |
+| <img src="docs/pictures/swipe.webp" width="240" alt="Swiping through films on a phone: one is added, one is left, one is held until it says Must watch, and one is marked as seen"> | <img src="docs/pictures/pick.png" width="240" alt="Three films side by side under the question Which would you watch first?, with the ranking so far below them"> | <img src="docs/pictures/vote.png" width="240" alt="The final of a group's vote: four series, two of them tapped as first and second choice"> |
+
+The household is made up. The films are Blender Studio's [open movies](https://studio.blender.org/films/), © Blender Foundation, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). In the vote, some of them stand in for series.
+
 - **Swipe** through the titles on your server, the ones other people want to see and, if you like, every new anime season. Hold a swipe to mark a title "Must watch".
 - **Pick** the best of three, twenty times to begin with and a few times a week after that. Rankarr works out your top 5 from your picks.
 - **Vote** with each group you watch with. Everybody puts five titles forward, the best of them meet in a final, and the winner is what you watch next.
@@ -163,6 +169,10 @@ To switch, replace your `compose.yml` with the other file and run `docker compos
 - People in a group see each other's votes. They see each other's favourites too, unless a person or a group turns that off.
 
 If you find a security problem, see [`SECURITY.md`](SECURITY.md).
+
+## Help
+
+Rankarr is a hobby project, made for one household and shared in case it suits yours. If something doesn't work or isn't clear, [open an issue](https://github.com/rankarr/rankarr/issues). Answers and fixes come when there is time for them, and not every idea will fit.
 
 ## More
 
