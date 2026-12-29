@@ -1,0 +1,37 @@
+# New versions of what Rankarr is made of, each as a pull request that runs all the tests. Only versions that have been out for three days,
+# so that a bad one has been found by then; a security fix comes straight away.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule: { interval: weekly, day: monday, time: "05:00", timezone: Europe/London }
+    cooldown: { default-days: 3 }
+    commit-message: { prefix: "Packages" }
+    labels: []
+    groups:
+      packages:   # together: they share one lock file. A new major version comes by itself
+        update-types: [minor, patch]
+    ignore:   # only the even versions of Node get long support, and the types follow the one in the Dockerfile
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
+
+  - package-ecosystem: docker
+    directory: /
+    schedule: { interval: weekly, day: monday, time: "05:00", timezone: Europe/London }
+    cooldown: { default-days: 3 }
+    commit-message: { prefix: "Node" }
+    labels: []
+
+  - package-ecosystem: docker-compose
+    directory: /
+    schedule: { interval: weekly, day: monday, time: "05:00", timezone: Europe/London }
+    cooldown: { default-days: 3 }
+    commit-message: { prefix: "Compose" }
+    labels: []
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: weekly, day: monday, time: "05:00", timezone: Europe/London }
+    cooldown: { default-days: 3 }
+    commit-message: { prefix: "Actions" }
+    labels: []
