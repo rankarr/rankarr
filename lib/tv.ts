@@ -83,6 +83,14 @@ export function mayPause(db: DB, list: string, who: string, id: number) {
   if (p?.id !== id || p.list !== list || p.state !== 'on') throw new Refused('That is not on any more. Look again.', 409)
   return p
 }
+// Turning the TV off: whoever watches on it, while nothing is on.
+export function mayTurnOff(db: DB, list: string, who: string) {
+  if (!can(db, 'tv')) throw new Refused('Playing on the TV is switched off.', 409)
+  if (!membersOf(db, list).includes(who)) throw new Refused('You are not in this group.', 403)
+  if (!onTv(db, list)) throw new Refused('This group doesn\'t watch on the TV. Its owner can change that in Settings.', 409)
+  if (playing(db)) throw new Refused('Something is on the TV. Stop it first.', 409)
+}
+const AFTER = 2 * 3_600_000   // offered this long after what they watched; by then somebody else may be using it
 export function awayTonight(db: DB, list: string, now = Date.now()) {
   const p = one<Play>(db, "SELECT * FROM plays WHERE list = ? AND state <> 'failed' AND COALESCE(ended, at) > ? ORDER BY id DESC LIMIT 1", list, now - EVENING)
   return p ? names(p.away) : []
@@ -188,8 +196,10 @@ export function tvView(db: DB, list: string, who: string) {
   const on = playing(db); const mine = on?.list === list
   const last = one<Play>(db, 'SELECT * FROM plays WHERE list = ? AND at > ? ORDER BY id DESC LIMIT 1', list, now - DAY)
   const done = one<Play>(db, "SELECT * FROM plays WHERE list = ? AND state = 'done' AND ended > ? ORDER BY id DESC LIMIT 1", list, now - DAY / 2)
-  const off = !onTv(db, list); if (!can(db, 'tv')) return { off, on: null, busy: false, failed: null, done: null, next: {} as Record<number, string>, ready: [] as number[], checks: [] }   // no TV here: nothing about it on the page
+  const off = !onTv(db, list); if (!can(db, 'tv')) return { off, on: null, busy: false, failed: null, done: null, turnOff: null, next: {} as Record<number, string>, ready: [] as number[], checks: [] }   // no TV here: nothing about it on the page
+  const [set, wasOff] = ['tv-set', 'tv-off'].map(k => one(db, 'SELECT value FROM meta WHERE key = ?', k)?.value)
   return {
+    turnOff: set === '1' && !off && !on && last?.ended && last.state !== 'failed' && now - last.ended < AFTER && last.ended > Number(wasOff ?? 0) ? last.title : null,   // beside what they watched last
     off, on: on && mine ? show(on) : null, busy: !off && !!on && !mine,   // what other people watch is theirs
     failed: last?.state === 'failed' && now - (last.ended ?? 0) < 120_000 ? last.title : null,
     done: done ? show(done) : null,

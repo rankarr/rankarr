@@ -35,6 +35,10 @@ services:
       REQUESTS_PER_PERSON: ${REQUESTS_PER_PERSON:-}   # empty, here and below: the default (README, "Settings")
       REQUESTS_PER_DAY: ${REQUESTS_PER_DAY:-}
       TV_USER: ${TV_USER:-}
+      LG_HOST: ${LG_HOST:-}   # README, "Turning the TV on"
+      LG_MAC: ${LG_MAC:-}
+      LG_INPUT: ${LG_INPUT:-}
+      LG_KEY: ${LG_KEY:-}
       SYNC_SECONDS: ${SYNC_SECONDS:-}
       STARS_SECONDS: ${STARS_SECONDS:-}
       SOURCE_URL: ${SOURCE_URL:-}

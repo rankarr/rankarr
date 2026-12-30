@@ -63,7 +63,7 @@ export const backOr = (ms: number) => new Promise<void>((ok) => { const go = () 
 export const line = makeLine({
   fetch: (at, how) => fetch(at, how), wait: backOr, cut: (on) => { useCut().value = on },
 })
-const forTv = (path: string, body: object) => path === 'tv' || (path.startsWith('list/') && ['play', 'pause', 'stop', 'skip-intro'].includes((body as { do?: string }).do ?? ''))
+const forTv = (path: string, body: object) => path === 'tv' || (path.startsWith('list/') && ['play', 'pause', 'stop', 'skip-intro', 'off'].includes((body as { do?: string }).do ?? ''))
 export async function api<T = unknown>(path: string, body?: object): Promise<T> {
   const { ok, status, data } = await (!body ? line.ask(path) : forTv(path, body) ? line.order(path, body) : line.tell(path, body))
   // Not signed in any more (Cloudflare answers that with a redirect): load the page again to get to where one signs in.

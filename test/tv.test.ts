@@ -22,13 +22,13 @@ import { fakes, type Made } from './fakes.ts'
 const EN = reads('en')
 const film = (name: string, tmdb: number): Made => ({ type: 'Movie', name, tmdb, year: 2020, rating: 7, genres: ['Action'] })
 const MIN = 60 * 1e7
-async function world(t: any, writes = 'stars,seen,requests,tv') {
+async function world(t: any, writes = 'stars,seen,requests,tv', set: any = null) {
   const f = fakes([film('One', 1), { ...film('Show', 3), type: 'Series', episodes: 4 }, { ...film('Other', 4), type: 'Series', episodes: 2 }], [], ['casey', 'connie', 'alice', 'cooper', 'jude'])
   const base = await f.start(); t.after(() => f.server.close())
   const dir = mkdtempSync(join(tmpdir(), 'rankarr-tv-')); const db = open(dir); const log: string[] = []
   const jf = jellyfin(base, 'jk'); const sr = seerr(`${base}/api/v1`, 'sk'); const w = new Set(writes.split(','))
   run(db, "INSERT OR REPLACE INTO meta VALUES ('write', ?), ('language', 'en')", JSON.stringify([...w])); setHouse(db, { tvApp: 'Jellium Desktop', fullScreen: true })
-  const told: any[] = []; const make = () => tv(db, jf, w, m => log.push(m), 0, (who, m) => told.push({ who, ...m })); let lounge = make()
+  const told: any[] = []; const make = () => tv(db, jf, w, m => log.push(m), 0, (who, m) => told.push({ who, ...m }), set); let lounge = make()
   await sync(db, dir, jf, sr); const id = (n: number) => one(db, 'SELECT id FROM titles WHERE tmdb = ?', n)!.id as number
   const work = () => doTasks(db, jf, sr, w, () => {}); const read = () => sync(db, dir, jf, sr)
   const others = () => answer(db, dir, sr, {} as any, () => {}, new Set())   // who answers the searches: not for them
@@ -53,10 +53,14 @@ async function world(t: any, writes = 'stars,seen,requests,tv') {
     const n = run(db, "INSERT INTO asks (kind, q, at) VALUES ('stop', ?, ?)", JSON.stringify({ list, who, id }), Date.now()).lastInsertRowid
     await others(); await lounge.answer(); return JSON.parse(one(db, 'SELECT answer FROM asks WHERE id = ?', n)!.answer)
   }
+  const off = async (list: string, who: string) => {
+    const n = run(db, "INSERT INTO asks (kind, q, at) VALUES ('off', ?, ?)", JSON.stringify({ list, who }), Date.now()).lastInsertRowid
+    await others(); await lounge.answer(); return JSON.parse(one(db, 'SELECT answer FROM asks WHERE id = ?', n)!.answer)
+  }
   const has = (who: string, series = 1) => [0, 1, 2, 3].map(n => f.played.get(`u-${who}/i${series}e${n}`)?.Played ? 1 : 0).join('')
   const mark = (who: string, item: string, ticks = 0) => f.played.set(`u-${who}/${item}`, { Played: !ticks, PlaybackPositionTicks: ticks })
   const watch = async (share: number, then: string | null = null) => { f.tv.ticks = f.RUN * share; await lounge.look(); f.show(then); await lounge.look(); await work() }
-  return { f, db, log, id, work, read, ask, browse, pause, skip, stop, has, mark, watch, look: () => lounge.look(), told, wait: () => lounge.wait(), again: () => { lounge = make() }, last: () => one<T.Play>(db, 'SELECT * FROM plays ORDER BY id DESC LIMIT 1')! }
+  return { f, db, log, id, work, read, ask, browse, pause, skip, stop, off, has, mark, watch, look: () => lounge.look(), told, wait: () => lounge.wait(), again: () => { lounge = make() }, last: () => one<T.Play>(db, 'SELECT * FROM plays ORDER BY id DESC LIMIT 1')! }
 }
 const votedIn = (db: any, list: string, title: number) => { run(db, "INSERT INTO queue VALUES (?, 'other', 0, ?, ?)", list, title, Date.now()); run(db, "INSERT INTO history (list, title, what, detail, at) VALUES (?, ?, 'voted in', '{}', ?)", list, title, Date.now()) }
 
@@ -323,4 +327,30 @@ test('without the TV there is nothing about it on the pages', async (t) => {
   const { db, id } = await world(t, 'stars,seen'); const s = id(3); votedIn(db, 'us', s)
   assert.deepEqual([T.tvView(db, 'us', 'casey').off, T.tvView(db, 'us', 'casey').checks], [true, []]); assert.throws(() => T.mayPlay(db, 'us', 'casey', s), /switched off/)
   assert.equal(languagesFor(db, 'casey'), null); run(db, "UPDATE meta SET value = '[\"tv\"]' WHERE key = 'write'"); assert.equal(languagesFor(db, 'connie'), null); assert.equal(languagesFor(db, 'casey')!.account, false)
+})
+
+// ---------------------------------------------------------------- the TV itself: on, and off (worker/lg.ts has its own tests)
+const screen = () => { const s = { asleep: false, no: '', readied: 0, offs: 0, ready: async () => { s.readied++; if (s.no) throw new L.Refused(s.no); const was = s.asleep; s.asleep = false; return was }, off: async () => { s.offs++; s.asleep = true } }; return s }
+test('Play turns the TV on first; if it can\'t, nothing is started and no mark is touched', async (t) => {
+  const set = screen(); const { f, db, id, ask, look, mark } = await world(t, undefined, set); const s = id(3); votedIn(db, 'us', s)
+  set.no = 'The TV is showing something else: HDMI 1.'; assert.match((await ask('us', 'casey', s)).no, /HDMI 1/); assert.equal(f.tv.item, null)
+  run(db, "INSERT INTO tonight (list, title, at) VALUES ('us', ?, ?)", id(1), Date.now()); mark('tv', 'i0'); assert.match((await ask('us', 'casey', id(1))).no, /HDMI 1/); assert.ok(f.played.get('u-tv/i0')!.Played)
+  set.no = ''; set.asleep = true; assert.ok((await ask('us', 'casey', s)).ok); await look(); assert.equal(f.tv.item, 'i1e0'); assert.equal(set.asleep, false)
+})
+test('turned off while paused: Resume starts it anew at the same place, still the same evening', async (t) => {
+  const set = screen(); const { f, db, id, ask, look, pause, last, has, watch } = await world(t, undefined, set); const s = id(3); votedIn(db, 'us', s)
+  await ask('us', 'casey', s); await look(); f.tv.ticks = 9 * MIN; await look(); const p = last(); await pause('us', 'casey', p.id, true); await look()
+  const began = () => f.calls.filter(c => /\/Playing(?!\/)/.test(c)).length; const n = began()
+  await pause('us', 'connie', p.id, false); assert.equal(began(), n)   // it was on all the time: only goes on
+  await look(); await pause('us', 'casey', p.id, true); await look(); set.asleep = true
+  assert.deepEqual(await pause('us', 'connie', p.id, false), { ok: true }); assert.equal(began(), n + 1); assert.equal(f.tv.item, 'i1e0')
+  assert.ok(f.tv.ticks > 8 * MIN && f.tv.ticks < 9 * MIN, String(f.tv.ticks / MIN)); await look(); await look(); assert.equal(last().id, p.id); assert.equal(last().state, 'on'); assert.equal(last().paused, 0)
+  await watch(0.95); assert.deepEqual([has('casey'), has('connie')], ['1000', '1000'])
+})
+test('Turn off the TV: offered after what they watched, by who watches there, never while something is on', async (t) => {
+  const set = screen(); const { f, db, id, ask, look, stop, off, last } = await world(t, undefined, set); const s = id(3); votedIn(db, 'us', s); const offered = () => T.tvView(db, 'us', 'casey').turnOff
+  await ask('us', 'casey', s); await look(); assert.match((await off('us', 'casey')).no, /Stop it first/); f.tv.ticks = 9 * MIN; await look(); await stop('us', 'casey', last().id)
+  assert.equal(offered(), null); run(db, "INSERT OR REPLACE INTO meta VALUES ('tv-set', '1')"); assert.equal(offered(), s)   // only with a TV that can be
+  assert.match((await off('us', 'alice')).no, /not in this group/); f.show('i2e0'); assert.match((await off('us', 'casey')).no, /Stop it first/); f.show(null); assert.equal(set.offs, 0)
+  assert.deepEqual(await off('us', 'casey'), { ok: true }); assert.equal(set.offs, 1); assert.equal(offered(), null)
 })

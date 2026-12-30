@@ -132,11 +132,25 @@ The settings below are in `.env`, because they are secret, are needed before any
 | `SEERR_URL`, `SEERR_KEY` | worker | Seerr's address and API key. Default address: `http://seerr:5055/api/v1`. The `/api/v1` is required |
 | `WRITE` | worker | What Rankarr may change, separated by commas. Empty means nothing. `stars`: put favourites on people's watchlists in Seerr. `seen`: mark titles as watched in Jellyfin. `requests`: "Get it now". `ahead`: requests ahead of time. `tv`: Play on TV; without it, the pages don't mention a TV at all. `languages`: set the sound and subtitles that people choose under Settings in their own Jellyfin account |
 | `TV_USER` | worker | The Jellyfin user that the TV is signed in as. Default: `tv` |
+| `LG_HOST`, `LG_MAC`, `LG_INPUT`, `LG_KEY` | worker | An LG TV that Play on TV may turn on and off: its address, its MAC address, the input the computer is on (such as `HDMI_3`) and its key. See "Turning the TV on" |
 | `MEDIA_DIRS` | worker | Sonarr's and Radarr's folders **as Jellyfin sees them**, such as `/data/movies,/data/tv`. Titles outside these folders are never listed as ready to remove. If it is empty, any title can be listed |
 | `REQUESTS_PER_PERSON`, `REQUESTS_PER_DAY` | worker | How many times a day one person can press "Get it now" (default 20), and how many requests Rankarr makes a day in total (default 60) |
 | `SYNC_SECONDS`, `STARS_SECONDS` | worker | How often Rankarr reads Jellyfin and Seerr (default 900), and how often it looks for new favourites in Seerr while somebody has Rankarr open (default 15) |
 | `TZ` | all | Your time zone. All times in Rankarr use it |
 | `SOURCE_URL` | web | Where to find the source code of the version you run. Change it if you changed Rankarr |
+
+## Turning the TV on
+
+Optional, and only for LG TVs with webOS. Play on TV then turns the TV on and switches it to the computer before it starts, and you can turn the TV off from your phone.
+
+1. On the TV, allow it to be turned on over the network. The setting is called "Mobile TV On" or "TV On With Mobile", then "Turn on via Wi-Fi". It counts for a cable too.
+2. With the TV on and showing the computer, run this, with the TV's address in place of `ADDRESS`. Accept the question on the TV with the remote.
+
+       docker compose exec rankarr-worker node worker/lg-pair.ts ADDRESS
+
+   With `compose.example.yml` the container is called `rankarr`.
+3. Put the settings it prints in `.env`, then run `docker compose up -d`. `LG_KEY` is a key to your TV: keep it to yourself. Give the TV a fixed address in your router.
+4. A sleeping TV only hears a packet that is sent to everybody on your home network, and Docker's own networks don't let that out. Give the container that holds the worker a second network of the type `macvlan`, with an address on your home network. Docker explains how under [Macvlan network driver](https://docs.docker.com/engine/network/drivers/macvlan/).
 
 ## Safety
 

@@ -157,6 +157,8 @@ The TV is signed in to Jellyfin as a user of its own, `TV_USER`. Rankarr remembe
 - **Play on TV** resumes a half-watched episode, a little before where it stopped, or plays the next one. It refuses if the TV isn't available or is playing something else. If Rankarr can't start playing within 20 seconds, it drops the request, so nothing starts by itself later.
 - When an episode has been watched to the end, Rankarr marks it as watched for everybody in the group, each on their own Jellyfin user. If somebody wasn't there, untick them under "Watching". You can also do that afterwards.
 - Everybody in the group can pause, resume and stop. Only the group's owner gets "Skip intro".
+- **An LG TV can be turned on and off too**, if you set that up (README, "Turning the TV on"). Play on TV then turns it on and switches it to the computer first. If the TV is on and shows something else, such as a game console, Rankarr leaves it alone and says so. "Turn off the TV" is offered for two hours after something was watched, while nothing is on.
+- If the TV was turned off while a video was paused, Resume starts the video again from the same place. A player that was left open keeps sending its sound to the TV that went away, and would stay silent.
 - **If somebody starts an episode with the TV's own remote**, Rankarr marks nobody. It asks the group's owner, or the host, who watched.
 
 ## Requests
@@ -194,7 +196,7 @@ This is a list of titles that could be removed from the disk. **Rankarr only mak
 - If an action gets no answer, it is sent again until it does. Each action has a key, which tells the server whether it has already carried it out (`server/utils/once.ts`).
 - On a good connection, nothing has to wait. After two failed tries, the page says "No connection. Trying again…".
 - Actions that are waiting to be sent only exist on the open page. If you close the app before the connection is back, they are lost.
-- "Play on TV" and the other TV buttons give up after half a minute, so nothing starts by itself later.
+- "Play on TV" and the other TV buttons give up after half a minute, or a minute if the TV has to be turned on first, so nothing starts by itself later.
 
 | Folder | What is in it |
 | --- | --- |
