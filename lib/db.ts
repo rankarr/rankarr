@@ -223,6 +223,7 @@ CREATE TABLE IF NOT EXISTS coming (  -- asked for in Seerr by Rankarr: ahead of 
   why TEXT NOT NULL, who TEXT NOT NULL,              -- favourite, voted, tonight, started, button; the person, or the list
   loading INTEGER NOT NULL DEFAULT 0,                -- 1: it is downloading
   at INTEGER NOT NULL, got INTEGER,                  -- got: it has been here. Never asked for twice by itself, unless it had been
+  part INTEGER NOT NULL DEFAULT 0,                   -- 1: some of the season's episodes are here, so there is something to watch
   PRIMARY KEY (title, season)
 );
 CREATE TABLE IF NOT EXISTS lets (  -- "Done with it" (docs/how-it-works.md): go: "Not for me, it can go", from somebody who hasn't seen it; keep: "Keep it here", from anybody
@@ -316,6 +317,7 @@ export function open(dir: string): DB {
     if (!db.prepare("SELECT 1 FROM pragma_table_info('lists') WHERE name = 'wait'").get()) db.exec("ALTER TABLE lists ADD COLUMN open INTEGER NOT NULL DEFAULT 1; ALTER TABLE lists ADD COLUMN wait TEXT NOT NULL DEFAULT 'anime'")
     if (!db.prepare("SELECT 1 FROM pragma_table_info('titles') WHERE name = 'air_season'").get()) db.exec('ALTER TABLE titles ADD COLUMN air_season INTEGER; ALTER TABLE titles ADD COLUMN air_episode INTEGER; ALTER TABLE titles ADD COLUMN newest INTEGER')
     if (!db.prepare("SELECT 1 FROM pragma_table_info('lists') WHERE name = 'tv'").get()) db.exec('ALTER TABLE lists ADD COLUMN tv INTEGER NOT NULL DEFAULT 1')
+    if (!db.prepare("SELECT 1 FROM pragma_table_info('coming') WHERE name = 'part'").get()) db.exec('ALTER TABLE coming ADD COLUMN part INTEGER NOT NULL DEFAULT 0')
     if (!db.prepare("SELECT 1 FROM pragma_table_info('proposals') WHERE name = 'star'").get()) db.exec('ALTER TABLE proposals ADD COLUMN star INTEGER NOT NULL DEFAULT 0')
     // The host has every group that has no owner; a list of one person is theirs, and holds one series at a time.
     db.exec(`UPDATE lists SET owner = CASE (SELECT COUNT(*) FROM members m WHERE m.list = lists.id) WHEN 1 THEN (SELECT person FROM members m WHERE m.list = lists.id)

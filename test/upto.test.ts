@@ -9,7 +9,7 @@ import { open } from './house.ts'
 import * as L from '../lib/lists.ts'
 import * as T from '../lib/tv.ts'
 import * as U from '../lib/upto.ts'
-import { askDecided, favourites } from '../worker/ahead.ts'
+import { askDecided, favourites, follow } from '../worker/ahead.ts'
 import { jellyfin, seerr } from '../worker/apps.ts'
 import { answer } from '../worker/find.ts'
 import { sync } from '../worker/sync.ts'
@@ -36,6 +36,7 @@ async function world(t: any) {
   const votedIn = () => { run(db, "INSERT INTO queue VALUES ('us', 'anime', 0, ?, ?)", s, Date.now()); run(db, "INSERT INTO history (list, title, what, detail, at) VALUES ('us', ?, 'voted in', '{}', ?)", s, Date.now()) }
   const next = () => T.tvView(db, 'us', 'casey').next[s] ?? null
   return { f, db, sr, s, show, log, read, work, seasons, say, has, mark, mine, votedIn, next, look: () => lounge.look(), to: () => L.view(db, 'us', 'casey').queues.find(q => q.style === 'anime')!.seenTo[0],
+    queue: () => L.view(db, 'us', 'casey').queues.find(q => q.style === 'anime')!, late: () => run(db, 'UPDATE coming SET at = at - 4 * 86400000'), follow: () => follow(db, sr),
     decided: () => askDecided(db, sr, w, m => log.push(m)), asked: () => f.requests.splice(0).map(r => `S${r.seasons}`) }
 }
 const ONE = '1'.repeat(12); const NONE = '0'.repeat(12)
@@ -139,4 +140,45 @@ test('all of it, and then a new season: asked about, like after "Seen it" in Swi
     show.seasons![3] = year(-99); show.airs = { season: 4, last: day(-1), status: 'Ended' }; await again(); assert.deepEqual(asks(), [s], way)
     L.answer(db, 'casey', s, 'right'); assert.deepEqual([w.mine('casey').star, w.mine('casey').seen], [true, false], way)
   }
+})
+// The season they need next, not whether anything at all of it is here.
+const S4 = (u: { f: any }, seasons: Record<number, number>, loading = false) => u.f.media.set(3, { status: 4, seasons, loading })
+const vote = (db: any, list = 'us') => [L.groupOrder(db, list, 'series', 'anime').length, L.view(db, list, 'casey').leftOut.filter(o => o.why === 'not found').map(o => 'season' in o && o.season)]
+test('the season they need next was asked for and not found: out of the vote for that group, until it is here', async (t) => {
+  const w = await world(t); const { db, s, say, late } = w; S4(w, { 1: 5 }); assert.deepEqual(vote(db), [1, []])
+  run(db, "INSERT INTO coming (title, season, why, who, at) VALUES (?, 2, 'favourite', 'casey', ?), (?, 3, 'favourite', 'casey', ?)", s, Date.now(), s, Date.now()); late()
+  assert.equal(L.lacks(db, 'us', s), null); assert.deepEqual(vote(db), [1, []])   // they begin at the first, and that is here
+  await say('casey', 2, 12); assert.deepEqual(vote(db), [1, []]); assert.equal(L.lacks(db, 'casey', s)!.season, 3)   // Connie hasn't seen any; alone Casey is further
+  await say('connie', 2, 1); assert.deepEqual(L.lacks(db, 'us', s), { season: 2, state: 'missing' }); assert.deepEqual(vote(db), [0, [2]])
+  assert.match(L.forwards(db, 'connie', s).find(f => f.id === 'us')!.no!, /Season 2 .* not found yet/); assert.equal(L.forwards(db, 'connie', s).find(f => f.id === 'students')!.no, null)
+  S4(w, { 1: 5, 2: 4 }); await w.follow(); assert.equal(L.lacks(db, 'us', s), null); assert.deepEqual(vote(db), [1, []])   // some of it is here
+  S4(w, { 1: 5 }); await w.follow(); assert.deepEqual(vote(db), [0, [2]]); S4(w, { 1: 5 }, true); await w.follow(); assert.deepEqual([L.lacks(db, 'us', s)!.state, ...vote(db)], ['loading', 1, []])
+  S4(w, { 1: 5, 2: 5 }); await w.follow(); assert.equal(L.lacks(db, 'us', s), null); assert.deepEqual(vote(db), [1, []])
+})
+test('all of what is here seen, and the new season not found: that one is what they need', async (t) => {
+  const w = await world(t); const { db, s } = w
+  for (const p of ['casey', 'connie']) { for (let n = 0; n < 12; n++) w.mark(p, n) }
+  await w.work(); run(db, "INSERT INTO coming (title, season, why, who, at) VALUES (?, 2, 'favourite', 'casey', 1)", s)
+  for (const p of ['casey', 'connie']) run(db, 'INSERT OR REPLACE INTO sequels VALUES (?, ?, 12, 1)', p, s)
+  assert.deepEqual(L.lacks(db, 'us', s), { season: 2, state: 'missing' }); assert.equal(L.lacks(db, 'students', s), null)
+})
+test('in the queue: it says so, and what is behind it can go first; undone, everything is as it was', async (t) => {
+  const w = await world(t); const { db, s, say, votedIn, look, next, late, queue } = w; S4(w, { 1: 5 }); votedIn()
+  const other = { ...w.show, tmdb: 9, name: 'Other', seasons: undefined }; w.f.known.push(other); w.f.items.push({ m: other, id: 'i9' }); w.f.media.set(9, { status: 5, seasons: { 1: 5, 2: 5 } }); await w.read(); const o = one(db, 'SELECT id FROM titles WHERE tmdb = 9')!.id as number
+  run(db, "UPDATE titles SET style = 'anime' WHERE id = ?", o); run(db, "INSERT INTO queue VALUES ('us', 'anime', 1, ?, 5)", o); const order = () => queue().queue.map(c => c?.id ?? null)
+  await say('casey', 3, 1); await say('connie', 2, 12); await w.decided(); assert.deepEqual(w.asked(), ['S3']); await look(); assert.equal(next(), null)
+  assert.deepEqual([queue().seenTo[0]!.next, queue().lacks], ['S3 E1', [{ season: 3, state: 'searching' }, null, null]]); late(); assert.equal(queue().lacks[0]!.state, 'missing')
+  assert.deepEqual(vote(db)[1], [])   // in the queue it is not left out
+  assert.throws(() => L.goFirst(db, 'us', 'connie', o), /decide|owner|Casey/i); assert.throws(() => L.goFirst(db, 'us', 'casey', s), /has changed/)
+  L.goFirst(db, 'us', 'casey', o); assert.deepEqual(order(), [o, s, null]); assert.equal(queue().undo!.what, 'moved'); await look(); assert.equal(T.tvView(db, 'us', 'casey').next[o], 'S1 E1')
+  L.takeBack(db, 'us', 'casey', queue().undo!.id); assert.deepEqual(order(), [s, o, null]); L.doAgain(db, 'us', 'casey', queue().redo!.id); assert.deepEqual(order(), [o, s, null])
+})
+test('watched to the end of what is here without saying anything: the TV knows, and the next season is what they need', async (t) => {
+  const w = await world(t); const { db, s, votedIn, look, next } = w; votedIn(); await look(); assert.equal(next(), 'S1 E1')
+  run(db, "INSERT INTO coming (title, season, why, who, at) VALUES (?, 2, 'voted', 'us', 1)", s); assert.equal(L.lacks(db, 'us', s), null)
+  run(db, 'UPDATE tv_runs SET next = NULL WHERE title = ?', s); assert.deepEqual(L.lacks(db, 'us', s), { season: 2, state: 'missing' }); assert.deepEqual(T.tvView(db, 'us', 'casey').ready, [s])
+})
+test('a database from before: nothing in it counts as partly here', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'rankarr-old-')); const db = open(dir); run(db, "INSERT INTO coming (title, season, why, who, at) VALUES (1, 1, 'voted', 'us', 1)"); db.exec('ALTER TABLE coming DROP COLUMN part'); db.close()
+  assert.equal(one(open(dir), 'SELECT part FROM coming')!.part, 0)
 })

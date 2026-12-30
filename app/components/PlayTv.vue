@@ -1,11 +1,13 @@
 <script setup lang="ts">
 // Play on TV, and what is on there: for the series a list is on, and for tonight's film. Who isn't there is unticked, for the rest of the evening.
-const props = defineProps<{ title: number, tv: TvView, busy: boolean, onDisk: boolean, away?: string, beside?: boolean, look?: boolean, seenTo?: Queue['seenTo'][number] }>()   // look: no Play for this person. beside: not what the list is on, so no Play here
+const props = defineProps<{ title: number, tv: TvView, busy: boolean, onDisk: boolean, away?: string, beside?: boolean, look?: boolean, seenTo?: Queue['seenTo'][number], lacks?: Queue['lacks'][number] }>()   // look: no Play for this person. beside: not what the list is on, so no Play here
 const emit = defineEmits<{ act: [body: Record<string, unknown>] }>()
 const on = computed(() => props.tv.on?.title === props.title ? props.tv.on : null)
 const done = computed(() => !on.value && props.tv.done?.title === props.title ? props.tv.done : null)
 const next = computed(() => props.tv.next[props.title])
-const later = computed(() => props.seenTo?.next && !next.value ? props.seenTo.next : null)   // they have seen what is here, and that comes after it
+// They have seen what is here, and that comes after it. Only the TV knows that for sure, and it only looks at what they are on; of a season that was asked for, Rankarr knows too.
+const later = computed(() => props.lacks ? props.seenTo?.next ?? `Season ${props.lacks.season}` : props.seenTo?.next && !next.value && props.tv.ready.includes(props.title) ? props.seenTo.next : null)
+const how = computed(() => props.lacks ? away({ coming: props.lacks }) : props.away)
 const pressed = ref(false)   // the answer comes when the TV has been told; a disk that sleeps takes a little longer
 watch(() => props.busy, (b) => { if (!b) pressed.value = false })
 const state = computed(() => !on.value ? '' : on.value.state === 'starting' ? 'Starting on the TV…' : on.value.paused ? on.value.pausedBy ? `Paused by ${on.value.pausedBy}` : 'Paused on the TV' : 'On the TV now')
@@ -30,7 +32,7 @@ onMounted(() => { tick = setInterval(() => { if (on.value?.intro) now.value = Da
         <button v-if="intro !== null" class="main" :disabled="busy || intro > 0" @click="emit('act', { do: 'skip-intro', id: on.id })">Skip intro{{ intro ? ` in ${intro}` : '' }}</button></div>
     </template>
     <template v-else-if="!beside">
-      <p v-if="later" class="small">{{ later }} isn't here yet<template v-if="away && away !== 'not downloaded yet'">: {{ away }}</template></p>
+      <p v-if="later" class="small">{{ later }} isn't here yet<template v-if="how && how !== 'not downloaded yet'">: {{ how === 'not found yet' ? 'it was asked for, but not found' : how }}</template></p>
       <button v-else-if="!tv.off && !look" class="main" :disabled="busy" @click="pressed = true; emit('act', { do: 'play', title })">{{ pressed && busy ? 'Starting on the TV…' : 'Play on TV' }}</button>
       <p v-if="tv.failed === title" class="small">It didn't start. Is the TV on?</p>
       <p v-else-if="next" class="muted small">Next: {{ next }}</p>

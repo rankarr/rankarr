@@ -188,12 +188,13 @@ export function tvView(db: DB, list: string, who: string) {
   const on = playing(db); const mine = on?.list === list
   const last = one<Play>(db, 'SELECT * FROM plays WHERE list = ? AND at > ? ORDER BY id DESC LIMIT 1', list, now - DAY)
   const done = one<Play>(db, "SELECT * FROM plays WHERE list = ? AND state = 'done' AND ended > ? ORDER BY id DESC LIMIT 1", list, now - DAY / 2)
-  const off = !onTv(db, list); if (!can(db, 'tv')) return { off, on: null, busy: false, failed: null, done: null, next: {} as Record<number, string>, checks: [] }   // no TV here: nothing about it on the page
+  const off = !onTv(db, list); if (!can(db, 'tv')) return { off, on: null, busy: false, failed: null, done: null, next: {} as Record<number, string>, ready: [] as number[], checks: [] }   // no TV here: nothing about it on the page
   return {
     off, on: on && mine ? show(on) : null, busy: !off && !!on && !mine,   // what other people watch is theirs
     failed: last?.state === 'failed' && now - (last.ended ?? 0) < 120_000 ? last.title : null,
     done: done ? show(done) : null,
     next: Object.fromEntries(all(db, 'SELECT title, next FROM tv_runs WHERE list = ? AND saved IS NULL AND next IS NOT NULL', list).map(r => [r.title, r.next as string])) as Record<number, string>,
+    ready: all(db, 'SELECT title FROM tv_runs WHERE list = ? AND saved IS NULL', list).map(r => r.title as number),   // with no `next`: they have seen all that is here
     checks: checks(db, who),
   }
 }

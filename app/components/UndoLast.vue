@@ -4,7 +4,7 @@
 defineProps<{ u: Queue['undo'], r: Queue['redo'], busy: boolean }>()
 const emit = defineEmits<{ act: [body: Record<string, unknown>] }>()
 const words = (x: NonNullable<Queue['undo']>) => ({
-  'current': `Started: ${x.name}`, 'voted in': `Locked in: ${x.name}`, 'finished': `Finished: ${x.name}`, 'dropped': `Dropped: ${x.name}`, 'final': 'The final has begun',
+  'current': `Started: ${x.name}`, 'moved': `Goes first: ${x.name}`, 'voted in': `Locked in: ${x.name}`, 'finished': `Finished: ${x.name}`, 'dropped': `Dropped: ${x.name}`, 'final': 'The final has begun',
   'swapped': `Swapped out: ${x.name}`, 'chosen': `Chosen: ${x.name}`, 'skipped': `Skipped: ${x.name}`,
 }[x.what])
 </script>

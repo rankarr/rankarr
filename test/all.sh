@@ -32,6 +32,8 @@ story() { # test file, DEMO ("", 2, 3...)
     { for _ in $(seq 60); do docker logs "$work" 2>&1 | grep -q "read:" && break; sleep 0.5; done; true; } &&
     # The other stories start with everybody's email there; browser.mjs fills them in itself, on the admin page.
     { [ "$1" = browser.mjs ] || [ -n "$empty" ] || docker exec "$work" node -e "import('/app/lib/db.ts').then(({ open, run }) => run(open('/data'), \"UPDATE people SET email = id || '@example.com' WHERE email IS NULL\"))"; } &&
+    # browser-upto.mjs: a season that was asked for four days ago and never found.
+    { [ "$1" != browser-upto.mjs ] || docker exec "$work" node -e "import('/app/lib/db.ts').then(({ open, run }) => run(open('/data'), \"INSERT INTO coming (title, season, why, who, at) SELECT id, 3, 'favourite', 'connie', ? FROM titles WHERE name = 'Teahouse of Small Gods'\", Date.now() - 4 * 86400000))"; } &&
     docker run --rm --ipc host --user "$(id -u):$(id -g)" -e HOME=/tmp -e "PUSH_AT=http://172.31.$((200 - ${2:-1})).2:8092" --network "container:$u-demo" \
       -v "$out/npm/node_modules":/t/node_modules:ro -v "$PWD/test/$1":/t/$1:ro -v "$out/$name":/shots -w /t \
       "mcr.microsoft.com/playwright:v$pw-noble" node "$1" $at /shots $adm

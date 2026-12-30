@@ -124,7 +124,8 @@ export async function askNightly(db: DB, sr: Seerr, write: Set<string>, log: (m:
 export async function follow(db: DB, sr: Seerr, now = Date.now()) {
   for (const t of all(db, 'SELECT DISTINCT t.id, t.kind, t.tmdb FROM coming c JOIN titles t ON t.id = c.title WHERE c.got IS NULL AND t.tmdb IS NOT NULL')) {
     const m: Json = (await sr.details(t.kind, t.tmdb)).mediaInfo ?? {}
-    run(db, 'UPDATE coming SET loading = ? WHERE title = ? AND got IS NULL', Number(list(m.downloadStatus).length > 0), t.id)
+    const part = new Set(list(m.seasons).filter(s => s.status === 4).map(s => num(s.seasonNumber)))
+    for (const c of all(db, 'SELECT season FROM coming WHERE title = ? AND got IS NULL', t.id)) run(db, 'UPDATE coming SET loading = ?, part = ? WHERE title = ? AND season = ?', Number(list(m.downloadStatus).length > 0), Number(part.has(c.season)), t.id, c.season)
     for (const s of list(m.seasons)) if (s.status === 5) run(db, 'UPDATE coming SET got = ? WHERE title = ? AND season = ? AND got IS NULL', now, t.id, num(s.seasonNumber))
   }
 }

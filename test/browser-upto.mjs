@@ -43,9 +43,21 @@ await sheet.waitFor({ state: 'detached' }); await casey.locator('main > .grid').
 
 // On Vote: what comes next isn't here; and with both somewhere else, the TV begins at the first one that somebody hasn't seen.
 await api(casey, 'list/us', { do: 'current', title: tea.id }); await casey.goto(`${base}/?list=us`); await casey.getByRole('tablist', { name: 'Which kind' }).getByRole('tab', { name: 'Anime' }).click()
-await casey.getByText("S3 E1 isn't here yet", { exact: true }).waitFor(); await casey.getByText('You have both seen up to S2 E12').waitFor(); assert.equal(await casey.getByRole('button', { name: 'Play on TV' }).count(), 0); await fits(casey); await shot(casey, 'upto-vote-wait')
+await casey.getByText("S3 E1 isn't here yet: it was asked for, but not found", { exact: true }).waitFor(); await casey.getByText('You have both seen up to S2 E12').waitFor(); assert.equal(await casey.getByRole('button', { name: 'Play on TV' }).count(), 0); await fits(casey); await shot(casey, 'upto-vote-wait')
 await api(connie, `upto?title=${kestrel.id}`); await api(connie, 'upto', { title: kestrel.id, at: { season: 1, episode: 3 } })
 await casey.getByRole('button', { name: 'Finished it' }).click(); await casey.getByText('Already partway through one?').waitFor(); await api(casey, 'list/us', { do: 'current', title: kestrel.id })
 await casey.getByText('You have both seen up to S1 E3').waitFor(); await casey.getByText(/^Next: S1 E4/).waitFor(); await shot(casey, 'upto-vote-next')
 await casey.getByRole('button', { name: 'Play on TV' }).click(); await casey.getByText('On the TV now: S1 E4').waitFor()
+
+// The season they need next was asked for and not found: not in a vote. In the queue already, the one behind it can go first.
+await casey.getByRole('button', { name: 'Stop' }).click(); await casey.getByRole('button', { name: 'Play on TV' }).waitFor()
+await casey.getByText(/out for now, and why/).click(); await casey.getByText('needs season 3 next, which was asked for but not found yet').waitFor(); await fits(casey); await casey.getByText('needs season 3 next').evaluate(e => e.scrollIntoView({ block: 'center' })); await shot(casey, 'upto-left-out')
+await api(casey, 'list/us', { do: 'current', title: tea.id }); const find = async (p, n) => (await api(p, 'library')).find(t => t.name === n).id; const moon = await find(casey, 'Moon Rabbit Express')
+for (const [p, id] of [[casey, kestrel.id], [connie, moon]]) await api(p, 'list/us', { do: 'propose', style: 'anime', titles: [id], done: true })
+for (const p of [casey, connie]) await api(p, 'list/us', { do: 'vote', style: 'anime', order: [kestrel.id, moon], no: [] })
+await api(casey, 'list/us', { do: 'confirm', title: kestrel.id }); await casey.reload(); const first = casey.getByRole('button', { name: 'Watch Kestrel Station first' }); await first.waitFor(); await fits(casey); await first.evaluate(e => e.scrollIntoView({ block: 'center' })); await shot(casey, 'upto-queue-stuck')
+await connie.goto(`${base}/?list=us`); await connie.getByText("S3 E1 isn't here yet: it was asked for, but not found", { exact: true }).waitFor(); assert.equal(await connie.getByRole('button', { name: /^Watch .* first$/ }).count(), 0)   // the owner decides
+const names = () => casey.locator('.queue figcaption strong').allInnerTexts(); await first.click(); await casey.getByText('Goes first: Kestrel Station').waitFor(); assert.deepEqual(await names(), ['Kestrel Station', 'Teahouse of Small Gods'])
+await casey.getByRole('button', { name: 'Play on TV' }).waitFor(); assert.equal(await first.count(), 0); await fits(casey); await shot(casey, 'upto-queue-first')
+await casey.locator('.undo-last').getByRole('button', { name: 'Undo' }).click(); await first.waitFor(); assert.deepEqual(await names(), ['Teahouse of Small Gods', 'Kestrel Station'])
 assert.deepEqual(problems, []); await browser.close(); console.log('upto: fine')

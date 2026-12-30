@@ -103,7 +103,7 @@ const FEW = 4; const allMine = ref(false); watch([chosen, at], () => { allMine.v
 const more = (o: Out) => ('whole' in o && o.whole) || 'more'
 const reason = (o: Out) => ({
   'elsewhere': `can't come up now: ${o.who} is watching it`, 'airing': 'is still airing, it waits for the last episode', 'not here': 'You said "Not for this group"',
-  'not found': 'was asked for, but not found yet. It comes back by itself when it is here',
+  'not found': 'season' in o && o.season ? `needs season ${o.season} next, which was asked for but not found yet. It comes back by itself when that is here` : 'was asked for, but not found yet. It comes back by itself when it is here',
   'not now': `You said "Not now" here, until ${until(o.until ?? 0)}`, 'not now anywhere': `You said "Not now" for everywhere, until ${until(o.until ?? 0)}`,
   'stopped': o.mine ? `${capital(more(o))} starts on ${until(o.until ?? 0)}` : `has more to come${more(o) === 'more' ? '' : `: ${more(o)},`} on ${until(o.until ?? 0)}. Nobody here has said "Watch now" yet`,
   'done': 'You have seen it. Done with it',
