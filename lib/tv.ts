@@ -132,13 +132,13 @@ export function filmed(tracks: Track[], made: string | null, spoken: string[], c
 // fresh: started here from the beginning; else no subtitles, or another language, is somebody's own choice.
 export interface Words { index: number, language: string, title: string, forced: boolean }
 const PART = /sign|song|forced|karaoke|lyric|comment|\bs ?& ?s\b|dubtitle/i; const WHOLE = /\bfull\b|dialog/i; const DEAF = /\bsdh\b|\bcc\b|hearing|impaired/i
-// before: the language of the sound Jellyfin chose them for, when Rankarr takes another.
-export function words(subs: Words[], spoken: string, chosen: number | null, fresh: boolean, reads: Reads | null, before = spoken) {
+export function words(subs: Words[], spoken: string, chosen: number | null, fresh: boolean, reads: Reads | null) {
   if (!reads) return fresh && subs.some(t => t.index === chosen) ? -1 : null
   const ours = (t: Words) => reads.codes.includes(t.language) || (['', 'und'].includes(t.language) && reads.names.some(n => t.title.toLowerCase().includes(n)))
   const cur = subs.find(t => t.index === chosen); const part = (t: Words) => t.forced || PART.test(t.title)
-  // They were for sound the host doesn't understand, and now it is one they do: at most what is spoken in yet another language.
-  if (fresh && cur && !part(cur) && reads.codes.includes(spoken) && !reads.codes.includes(before)) return subs.find(t => ours(t) && t.forced)?.index ?? -1
+  // Spoken in what the host reads: at most what is said in yet another language. Jellyfin can have the whole of it all the same: chosen for sound that
+  // Rankarr replaces, or remembered from the last time.
+  if (fresh && cur && !part(cur) && reads.codes.includes(spoken)) return subs.find(t => ours(t) && t.forced)?.index ?? -1
   if (!spoken || reads.codes.includes(spoken) || spoken === 'und') return null
   if (!fresh && (!cur || !ours(cur))) return null
   const whole = subs.filter(t => ours(t) && (WHOLE.test(t.title) || !part(t)))

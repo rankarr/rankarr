@@ -29,7 +29,7 @@ export function tv(db: DB, jf: Jellyfin, write: Set<string>, log: (m: string) =>
   let user: { id: string, at: number } | null = null
   let at: { play: number, ticks: number, still: boolean, runtime: number, saved: number, jump: number } | null = null   // where the video is; in the database only now and then
   let told: { play: number, paused: number, until: number } | null = null   // asked of the TV, which says so a moment later
-  let track: { item: string, index: number | null, fresh: boolean, until: number } | null = null   // the sound it should have (null: as it is), looked at once it plays; then the subtitles
+  let track: { item: string, index: number | null, words: number | null, fresh: boolean, until: number } | null = null   // the sound and subtitles it should have (null: as it is), looked at once it plays
   let gone: { play: number, since: number } | null = null   // the player isn't there, while this one starts
   let drop: { item: string, until: number, told: number } | null = null   // cancelled while it was starting: the TV may begin with it all the same
   let intro: { play: number, at: { from: number, to: number } | null, told: boolean } | null = null   // of what is on
@@ -57,18 +57,18 @@ export function tv(db: DB, jf: Jellyfin, write: Set<string>, log: (m: string) =>
       if (film && fresh && !likes.sound && new Set(s.tracks.map(t => t.language)).size > 1) try { s.made = filmed(s.tracks, s.made, await soon(spokenIn(film)), s.chosen) } catch (e) { log(`tv: what is spoken in it: ${e instanceof Error ? e.message : e}`) }
       const best = on || !fresh ? null : sound(s.tracks, s.made, s.chosen, likes.sound)   // going on: the sound they had
       const spoken = s.tracks.find(t => t.index === (best ?? on?.sound ?? s.chosen))?.language ?? ''
-      return { sound: best, words: words(s.subs, spoken, on ? on.words : s.subbed, fresh, likes.reads, on ? spoken : s.tracks.find(t => t.index === s.chosen)?.language) }
-    } catch (e) { log(`tv: which sound: ${e instanceof Error ? e.message : e}`); return { sound: null, words: null } }
+      return { sound: best, words: words(s.subs, spoken, on ? on.words : s.subbed, fresh, likes.reads), source: s.source }
+    } catch (e) { log(`tv: which sound: ${e instanceof Error ? e.message : e}`); return { sound: null, words: null, source: null } }
   }
   // Asked for with Play; should the TV not have listened to that, once more when it plays. After that whoever sits there decides.
   async function checkTracks(u: string, s: Json) {
     if (!track) return
-    const has = num(s.PlayState?.AudioStreamIndex); const { item, index, fresh } = track
+    const has = num(s.PlayState?.AudioStreamIndex); const { item, index, words: asked, fresh } = track
     if (String(s.NowPlayingItem?.Id) !== item || Date.now() > track.until) { track = null; return }
     if (has === null) return
     track = null; const id = String(s.Id)
     if (index !== null && has !== index) { log(`tv: sound ${has} should be ${index}`); await jf.setSound(id, index) }
-    const now = num(s.PlayState?.SubtitleStreamIndex); const w = (await tracksOf(u, item, fresh, { sound: index ?? has, words: now })).words
+    const now = num(s.PlayState?.SubtitleStreamIndex); const w = asked === null ? (await tracksOf(u, item, fresh, { sound: index ?? has, words: now })).words : asked === (now ?? -1) ? null : asked
     if (w !== null) { log(`tv: subtitles ${now} should be ${w}`); await jf.setWords(id, w) }
   }
   async function episodesOf(u: string, title: number) {
@@ -203,8 +203,8 @@ export function tv(db: DB, jf: Jellyfin, write: Set<string>, log: (m: string) =>
     if (cur) await close(u, cur)   // just now, or ended while nobody looked
     if (resume) resume = Math.max(1, resume - 10 * SECOND)   // a few seconds again, always: an exact one is hard to follow
     const want = await tracksOf(u, item, !resume, undefined, t.kind === 'film' ? title : undefined); drop = null
-    await jf.playNow(String(s.Id), item, want.sound, resume, want.words)
-    track = { item, index: want.sound, fresh: !resume, until: Date.now() + START + 30_000 }
+    await jf.playNow(String(s.Id), item, want.sound, resume, want.words, want.source)
+    track = { item, index: want.sound, words: want.words, fresh: !resume, until: Date.now() + START + 30_000 }
     run(db, "INSERT INTO plays (item, title, name, list, person, people, away, was, state, start, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'starting', ?, ?)",
       item, title, name, list, who, JSON.stringify(membersOf(db, list)), JSON.stringify(awayTonight(db, list)), JSON.stringify(had), resume, Date.now())
     log(`tv: ${t.name} ${name} for ${list}, by ${who}`)
@@ -235,8 +235,8 @@ export function tv(db: DB, jf: Jellyfin, write: Set<string>, log: (m: string) =>
   async function again(p: Play, s: Json, who: string) {
     const id = String(s.Id); const [heard, read] = [num(s.PlayState?.AudioStreamIndex), num(s.PlayState?.SubtitleStreamIndex)]
     const from = Math.max(1, (num(s.PlayState?.PositionTicks) ?? p.ticks) - 10 * SECOND)
-    await quiet(id); await jf.playNow(id, p.item, heard, from, read)
-    at = null; told = null; track = { item: p.item, index: heard, fresh: false, until: Date.now() + START + 30_000 }
+    await quiet(id); await jf.playNow(id, p.item, heard, from, read, text(s.PlayState?.MediaSourceId) ?? p.item)
+    at = null; told = null; track = { item: p.item, index: heard, words: read, fresh: false, until: Date.now() + START + 30_000 }
     run(db, "UPDATE plays SET state = 'starting', start = ?, ticks = ?, at = ?, paused = 0, paused_by = NULL WHERE id = ?", from, from, Date.now(), p.id)
     log(`tv: goes on, started anew, by ${who}`); return { ok: true }
   }
@@ -376,7 +376,7 @@ export function tv(db: DB, jf: Jellyfin, write: Set<string>, log: (m: string) =>
     if (p) { await close(u, p, i && text(i.SeriesId) && one(db, "SELECT 1 FROM titles WHERE id = ? AND ',' || jellyfin || ',' LIKE '%,' || ? || ',%'", p.title, i.SeriesId) ? i : undefined); p = undefined }
     if (i) {
       const n = one<Play>(db, 'SELECT * FROM plays WHERE id = ?', await begin(u, i))!; follow(n, s!)
-      if (n.list) track = { item: n.item, index: null, fresh: false, until: Date.now() + 30_000 }   // the next episode, by itself
+      if (n.list) track = { item: n.item, index: null, words: null, fresh: false, until: Date.now() + 30_000 }   // the next episode, by itself
     }
     await tidy(u)
   }

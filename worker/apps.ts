@@ -60,7 +60,7 @@ export function jellyfin(base: string, key: string) {
       const i = list((await get(`/Items?userId=${safe(user)}&Ids=${safe(id)}&Fields=MediaSources,OriginalLanguage`))?.Items)[0]
       const made = text(i?.OriginalLanguage) ?? (text(i?.SeriesId) ? text(list((await get(`/Items?userId=${safe(user)}&Ids=${safe(i!.SeriesId)}&Fields=OriginalLanguage`))?.Items)[0]?.OriginalLanguage) : null)
       const m = list(i?.MediaSources)[0]
-      return { made, chosen: num(m?.DefaultAudioStreamIndex), subbed: num(m?.DefaultSubtitleStreamIndex),
+      return { made, source: text(m?.Id), chosen: num(m?.DefaultAudioStreamIndex), subbed: num(m?.DefaultSubtitleStreamIndex),
         subs: list(m?.MediaStreams).filter(s => s.Type === 'Subtitle' && num(s.Index) !== null).map(s => ({ index: num(s.Index)!, language: text(s.Language) ?? '', title: text(s.Title) ?? '', forced: s.IsForced === true })),
         tracks: list(m?.MediaStreams).filter(s => s.Type === 'Audio' && num(s.Index) !== null).map(s => ({ index: num(s.Index)!, language: text(s.Language) ?? '', title: text(s.Title) ?? '', channels: num(s.Channels) ?? 0 })) }
     },
@@ -74,7 +74,8 @@ export function jellyfin(base: string, key: string) {
     async sessions() { return list(await get('/Sessions')) },
     // Says for the TV what it says itself when it starts: Jellyfin forgets that in its own restart, every night, though the TV stays connected.
     async listens(session: string) { await call('Jellyfin capabilities', `${base}/Sessions/Capabilities?id=${safe(session)}&playableMediaTypes=Audio,Video&supportsMediaControl=true`, { method: 'POST', headers }) },
-    async playNow(session: string, item: string, sound: number | null, ticks = 0, words: number | null = null) { await call('Jellyfin play', `${base}/Sessions/${safe(session)}/Playing?playCommand=PlayNow&itemIds=${safe(item)}${sound === null ? '' : `&audioStreamIndex=${sound}`}${words === null ? '' : `&subtitleStreamIndex=${words}`}${ticks ? `&startPositionTicks=${ticks}` : ''}`, { method: 'POST', headers }) },
+    // source: which of its files. Without that Jellyfin takes no notice of the sound and subtitles asked for.
+    async playNow(session: string, item: string, sound: number | null, ticks = 0, words: number | null = null, source: string | null = null) { await call('Jellyfin play', `${base}/Sessions/${safe(session)}/Playing?playCommand=PlayNow&itemIds=${safe(item)}${sound === null ? '' : `&audioStreamIndex=${sound}`}${words === null ? '' : `&subtitleStreamIndex=${words}`}${source && (sound !== null || words !== null) ? `&mediaSourceId=${safe(source)}` : ''}${ticks ? `&startPositionTicks=${ticks}` : ''}`, { method: 'POST', headers }) },
     async seek(session: string, ticks: number) { await call('Jellyfin jump', `${base}/Sessions/${safe(session)}/Playing/Seek?seekPositionTicks=${ticks}`, { method: 'POST', headers }) },
     async stop(session: string) { await call('Jellyfin stop', `${base}/Sessions/${safe(session)}/Playing/Stop`, { method: 'POST', headers }) },
     async pause(session: string, on: boolean) { await call('Jellyfin pause', `${base}/Sessions/${safe(session)}/Playing/${on ? 'Pause' : 'Unpause'}`, { method: 'POST', headers }) },

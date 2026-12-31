@@ -132,16 +132,20 @@ test('a film\'s original language that isn\'t spoken in it: the one it was filme
   f.sounds.set('i0', { made: 'fr', chosen: 1, tracks: [['fre', 2], ['fre', 6]] }); assert.equal(await plays(), 2)   // nothing to choose
   votedIn(db, 'us', id(3)); f.sounds.set('i1', { made: 'ja', chosen: 0, tracks: [] }); f.sounds.set('i1e0', { chosen: 1, tracks: [['eng', 2], ['jpn', 2]] }); assert.equal(await plays(id(3)), 2); assert.equal(spoken.asked, n)   // films only
 })
-test('subtitles that were for the sound Jellyfin would take: gone with it', async (t) => {
+test('no whole subtitles for what is spoken in the language the host reads, whatever Jellyfin had', async (t) => {
   const sub = (...l: [string, string?, boolean?][]) => l.map(([language, title, forced], i) => ({ index: i + 5, language, title: title ?? '', forced: !!forced }))
-  assert.equal(T.words(sub(['eng'], ['fre']), 'eng', 5, true, EN, 'fre'), -1); assert.equal(T.words(sub(['eng'], ['eng', 'Forced', true]), 'eng', 5, true, EN, 'fre'), 6)
-  assert.equal(T.words(sub(['eng', 'Signs']), 'eng', 5, true, EN, 'jpn'), null); assert.equal(T.words(sub(['eng']), 'eng', null, true, EN, 'fre'), null)
-  assert.equal(T.words(sub(['eng']), 'eng', 5, true, EN), null); assert.equal(T.words(sub(['eng']), 'eng', 5, false, EN, 'fre'), null)   // English all along; or going on
-  assert.equal(T.words(sub(['fre'], ['eng']), 'jpn', 5, true, EN, 'fre'), 6)
+  assert.equal(T.words(sub(['eng'], ['fre']), 'eng', 5, true, EN), -1); assert.equal(T.words(sub(['eng'], ['eng', 'Forced', true]), 'eng', 5, true, EN), 6)
+  assert.equal(T.words(sub(['eng', 'Signs']), 'eng', 5, true, EN), null); assert.equal(T.words(sub(['eng']), 'eng', null, true, EN), null)
+  assert.equal(T.words(sub(['eng']), 'eng', 5, false, EN), null)   // going on: as they had it
+  assert.equal(T.words(sub(['fre'], ['eng']), 'jpn', 5, true, EN), 6)
   const { f, db, id, ask, look, spoken } = await world(t); const film = id(1); run(db, "INSERT INTO tonight (list, title, at) VALUES ('us', ?, ?)", film, Date.now())
   f.sounds.set('i0', { made: 'fr', chosen: 2, tracks: [['eng', 8], ['fre', 6]], subbed: 3, subs: [['eng'], ['fre']] }); spoken.in = ['en']
   await ask('us', 'casey', film); assert.deepEqual([f.tv.sound, f.tv.words], [1, -1]); await look(); await look(); assert.deepEqual([f.tv.sound, f.tv.words], [1, -1]); f.show(null); await look()
-  spoken.in = ['fr']; await ask('us', 'casey', film); assert.deepEqual([f.tv.sound, f.tv.words], [null, null])   // really French: with subtitles
+  assert.ok(!f.calls.some(c => /Command$/.test(c)))   // right from the first moment, not put right afterwards
+  f.sounds.get('i0')!.chosen = 1; await ask('us', 'casey', film); assert.deepEqual([f.tv.sound, f.tv.words], [null, -1]); await look(); f.show(null); await look()   // Jellyfin remembered both from the last time
+  f.tv.deaf = true; await ask('us', 'casey', film); assert.equal(f.tv.words, null); await look(); await look(); assert.equal(f.tv.words, -1)   // it didn't listen: told again, once
+  f.tv.words = 3; await look(); await look(); assert.equal(f.tv.words, 3); f.tv.deaf = false; f.show(null); await look()   // somebody turned them on: theirs to choose
+  f.sounds.get('i0')!.chosen = 2; spoken.in = ['fr']; await ask('us', 'casey', film); assert.deepEqual([f.tv.sound, f.tv.words], [null, null])   // really French: with subtitles
 })
 test('cancelled while it starts: not on, no word that it failed, and stopped when it begins all the same', async (t) => {
   const { f, db, id, ask, stop, pause, look, last, log, wait } = await world(t); const s = id(3); votedIn(db, 'us', s); const view = () => T.tvView(db, 'us', 'casey'); const stops = () => f.calls.filter(c => c.endsWith('/Stop')).length

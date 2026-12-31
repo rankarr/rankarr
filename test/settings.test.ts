@@ -48,7 +48,7 @@ test('subtitles in another language than English', () => {
   const de = reads('de'); const s = (language: string, title: string, forced = false, index = 0) => ({ index, language, title, forced })
   const subs = [s('eng', 'English', false, 2), s('ger', 'Forced', true, 3), s('und', 'Deutsch', false, 4), s('deu', 'Voll', false, 5)]
   assert.equal(words(subs, 'jpn', 2, true, de), 4); assert.equal(words([subs[0]!, subs[3]!], 'eng', null, true, de), 5)   // English is a foreign language here
-  assert.equal(words(subs, 'ger', 2, true, de), null); assert.deepEqual([words(subs, 'jpn', 2, true, null), words(subs, 'jpn', null, true, null), words(subs, 'jpn', 2, false, null)], [-1, null, null])   // no subtitles at all; switched on by somebody stays
+  assert.equal(words(subs, 'ger', 2, true, de), 3); assert.equal(words(subs, 'ger', 2, false, de), null); assert.deepEqual([words(subs, 'jpn', 2, true, null), words(subs, 'jpn', null, true, null), words(subs, 'jpn', 2, false, null)], [-1, null, null])   // no subtitles at all; switched on by somebody stays
 })
 test('every setting of Docker is in the README, the example and compose', () => {
   const names = [...readFileSync('lib/settings.ts', 'utf8').matchAll(/\bE(?:, '|\.)([A-Z_]{4,})/g)].map(m => m[1]!).filter(n => n !== 'DEMO_FAST'); assert.ok(names.length >= 4, String(names.length))
