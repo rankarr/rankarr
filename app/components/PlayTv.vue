@@ -10,7 +10,7 @@ const later = computed(() => props.lacks ? props.seenTo?.next ?? `Season ${props
 const how = computed(() => props.lacks ? away({ coming: props.lacks }) : props.away)
 const pressed = ref(false)   // the answer comes when the TV has been told; a disk that sleeps takes a little longer
 watch(() => props.busy, (b) => { if (!b) pressed.value = false })
-const state = computed(() => !on.value ? '' : on.value.state === 'starting' ? 'Starting on the TV…' : on.value.paused ? on.value.pausedBy ? `Paused by ${on.value.pausedBy}` : 'Paused on the TV' : 'On the TV now')
+const state = computed(() => !on.value ? '' : on.value.waking ? 'Starting the computer at the TV…' : on.value.state === 'starting' ? 'Starting on the TV…' : on.value.paused ? on.value.pausedBy ? `Paused by ${on.value.pausedBy}` : 'Paused on the TV' : 'On the TV now')
 // Skip intro: 5 s before it begins, counting down. In between two answers of the server the phone counts itself.
 const now = ref(Date.now()); const got = ref(now.value)
 watch(() => on.value?.intro, () => { got.value = now.value = Date.now() })
@@ -35,7 +35,7 @@ onMounted(() => { tick = setInterval(() => { if (on.value?.intro) now.value = Da
     <template v-else-if="!beside">
       <p v-if="later" class="small">{{ later }} isn't here yet<template v-if="how && how !== 'not downloaded yet'">: {{ how === 'not found yet' ? 'it was asked for, but not found' : how }}</template></p>
       <button v-else-if="!tv.off && !look" class="main" :disabled="busy" @click="pressed = true; emit('act', { do: 'play', title })">{{ pressed && busy ? 'Starting on the TV…' : 'Play on TV' }}</button>
-      <p v-if="tv.failed === title" class="small">It didn't start. Is the TV on?</p>
+      <p v-if="tv.failed === title" class="small">{{ tv.why }}</p>
       <p v-else-if="next" class="muted small">Next: {{ next }}</p>
       <p v-if="seenTo" class="muted small">You have {{ seenTo.many > 2 ? 'all ' : seenTo.many === 2 ? 'both ' : '' }}seen up to {{ seenTo.at }}</p>
     </template>

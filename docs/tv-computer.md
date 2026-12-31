@@ -2,7 +2,7 @@
 
 Optional. Play on TV needs the player open on the computer that the TV shows. If you set this up, Rankarr also:
 
-- wakes the computer if it is off;
+- wakes the computer if it is off, waits until it has started (three minutes at most), and then plays;
 - starts the player if it is closed;
 - brings the player to the front before it plays or resumes something.
 

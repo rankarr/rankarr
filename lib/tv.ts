@@ -210,19 +210,24 @@ export function answerCheck(db: DB, who: string, ids: number[], people: string[]
   })
 }
 
+const NOT_ON = 'It didn\'t start. Is the TV on?'
+// Why it didn't start, when that was found out after whoever pressed had their answer: the computer had to start first.
+function whyNot(db: DB, id: number) { const w = JSON.parse(String(one(db, "SELECT value FROM meta WHERE key = 'tv-why'")?.value ?? '{}')) as { id?: number, no?: string }; return w.id === id ? w.no ?? null : null }
+
 // ---------------------------------------------------------------- what the Vote page shows
 export function tvView(db: DB, list: string, who: string) {
   const name = new Map(all(db, 'SELECT id, name FROM people').map(p => [p.id as string, p.name as string])); const now = Date.now()
-  const show = (p: Play) => ({ id: p.id, title: p.title, called: (one(db, 'SELECT name FROM titles WHERE id = ?', p.title)?.name ?? '') as string, name: p.name, state: p.state, paused: !!p.paused, pausedBy: p.paused && p.paused_by ? name.get(p.paused_by) ?? p.paused_by : null, resumed: p.start > 0, intro: p.list && decides(db, p.list, who) ? introOf(p, now) : null, people: names(p.people).map(w => ({ id: w, name: name.get(w) ?? w, here: !names(p.away).includes(w) })) })
+  const show = (p: Play) => ({ id: p.id, title: p.title, called: (one(db, 'SELECT name FROM titles WHERE id = ?', p.title)?.name ?? '') as string, name: p.name, state: p.state, waking: p.state === 'starting' && one(db, "SELECT value FROM meta WHERE key = 'tv-waking'")?.value === String(p.id), paused: !!p.paused, pausedBy: p.paused && p.paused_by ? name.get(p.paused_by) ?? p.paused_by : null, resumed: p.start > 0, intro: p.list && decides(db, p.list, who) ? introOf(p, now) : null, people: names(p.people).map(w => ({ id: w, name: name.get(w) ?? w, here: !names(p.away).includes(w) })) })
   const on = playing(db); const mine = on?.list === list
   const last = one<Play>(db, 'SELECT * FROM plays WHERE list = ? AND at > ? ORDER BY id DESC LIMIT 1', list, now - DAY)
   const done = one<Play>(db, "SELECT * FROM plays WHERE list = ? AND state = 'done' AND ended > ? ORDER BY id DESC LIMIT 1", list, now - DAY / 2)
-  const off = !onTv(db, list); if (!can(db, 'tv')) return { off, on: null, busy: false, failed: null, done: null, turnOff: false, next: {} as Record<number, string>, ready: [] as number[], checks: [] }   // no TV here: nothing about it on the page
+  const off = !onTv(db, list); if (!can(db, 'tv')) return { off, on: null, busy: false, failed: null, why: null, done: null, turnOff: false, next: {} as Record<number, string>, ready: [] as number[], checks: [] }   // no TV here: nothing about it on the page
   const set = one(db, "SELECT value FROM meta WHERE key = 'tv-set'")?.value
   return {
     turnOff: set === '1' && !off && !on && turnsOff(db, who) && showsComputer(db, now),   // whatever was on last
     off, on: on && mine ? show(on) : null, busy: !off && !!on && !mine,   // what other people watch is theirs
     failed: last?.state === 'failed' && now - (last.ended ?? 0) < 120_000 ? last.title : null,   // cancelled: ended is 0
+    why: last?.state === 'failed' ? whyNot(db, last.id) ?? NOT_ON : null,
     done: done ? show(done) : null,
     next: Object.fromEntries(all(db, 'SELECT title, next FROM tv_runs WHERE list = ? AND saved IS NULL AND next IS NOT NULL', list).map(r => [r.title, r.next as string])) as Record<number, string>,
     ready: all(db, 'SELECT title FROM tv_runs WHERE list = ? AND saved IS NULL', list).map(r => r.title as number),   // with no `next`: they have seen all that is here
@@ -235,5 +240,6 @@ export function directView(db: DB, who: string, title: number) {
   let no: string | null = null
   try { mayPlay(db, who, who, title, true) } catch (e) { if (!(e instanceof Refused)) throw e; no = e.message }
   const p = playing(db); const r = tvRun(db, title)
-  return { no, next: r?.list === who ? r.next : null, on: p?.title === title && p.list === who ? tvView(db, who, who) : null }
+  const on = p?.title === title && p.list === who; const v = no && !on ? null : tvView(db, who, who)
+  return { no, next: r?.list === who ? r.next : null, on: on ? v : null, why: !on && v?.failed === title ? v.why : null }
 }

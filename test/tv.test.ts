@@ -438,9 +438,39 @@ test('something else plays on the computer: nothing is started or turned on or o
   let tv: any; const set = screen(); const c = computer(() => tv, { busy_: 'Something else is playing on the computer. Stop it first.' }); const { f, db, id, ask, off } = await world(t, undefined, set, c); tv = f.tv; const s = id(3); votedIn(db, 'us', s)
   assert.match((await ask('us', 'casey', s)).no, /else is playing/); assert.match((await off('us', 'casey')).no, /else is playing/); assert.deepEqual([set.readied, set.offs, c.opened, f.tv.item], [0, 0, 0, null])
 })
-test('the computer doesn\'t answer: said when the player isn\'t there, else it plays without it', async (t) => {
+test('the computer doesn\'t answer, but the player is there: it plays without it', async (t) => {
   let tv: any; const set = screen(); const c = computer(() => tv, { there: false }); const { f, db, id, ask } = await world(t, undefined, set, c); tv = f.tv; const s = id(3); votedIn(db, 'us', s)
-  f.tv.on = false; assert.match((await ask('us', 'casey', s)).no, /starting now: try again/); assert.equal(set.readied, 0); f.tv.on = true; assert.ok((await ask('us', 'casey', s)).ok); assert.equal(c.opened, 0)
+  assert.ok((await ask('us', 'casey', s)).ok); assert.equal(c.opened, 0); assert.equal(f.tv.item, 'i1e0')
+})
+// The computer is off: one press, and it plays once that has started.
+async function asleep(t: any) {
+  let tv: any; const set = screen(); const c = computer(() => tv, { there: false }); const w = await world(t, undefined, { ...set, ready: async () => { c.order.push('tv'); return false } }, c); tv = w.f.tv; tv.on = false
+  const s = w.id(3); votedIn(w.db, 'us', s); t.mock.timers.enable({ apis: ['Date'], now: Date.now() })
+  const later = async (ms: number) => { t.mock.timers.tick(ms); await w.look() }
+  return { ...w, c, s, later, view: () => T.tvView(w.db, 'us', 'casey') }
+}
+test('the computer was off: the TV goes on, and it plays by itself when the computer has started', async (t) => {
+  const { f, c, s, ask, later, view, last, log, wait } = await asleep(t)
+  assert.deepEqual(await ask('us', 'casey', s), { ok: true, name: 'S1 E1' }); assert.deepEqual(c.order, ['look', 'tv']); assert.deepEqual([view().on!.state, view().on!.waking], ['starting', true]); assert.equal(wait(), 1000)
+  await later(50_000); await later(50_000); assert.equal(last().state, 'starting'); assert.match((await ask('us', 'casey', s)).no, /starting already/); assert.equal(f.tv.item, null)   // longer than anything else may take
+  c.there = true; await later(1000); assert.equal(f.tv.item, 'i1e0'); assert.equal(c.opened, 1); assert.equal(view().on!.waking, false); assert.ok(log.some(l => /ready after 101 s/.test(l)), log.join('\n'))
+  await later(1000); assert.equal(last().state, 'on'); assert.equal(f.calls.filter(x => x.endsWith('/lounge/Playing')).length, 1)
+})
+test('the computer was off, and is busy when it has started: a moment is let pass, else the page says why', async (t) => {
+  const { f, c, s, ask, later, view, last } = await asleep(t)
+  await ask('us', 'casey', s); c.there = true; c.busy_ = 'Something else is playing on the computer. Stop it first.'; await later(1000); await later(10_000); assert.equal(last().state, 'starting'); c.busy_ = ''; await later(3000); assert.equal(f.tv.item, 'i1e0')
+  await later(1000); f.show(null); await later(1000); f.tv.on = false; c.there = false; await ask('us', 'casey', s); c.there = true; c.busy_ = 'Something else is playing on the computer. Stop it first.'; await later(1000); await later(21_000)
+  assert.equal(last().state, 'failed'); assert.deepEqual([view().failed, view().why, f.tv.item, c.opened], [s, c.busy_, null, 1]); c.busy_ = ''; await later(5000); assert.equal(f.tv.item, null)   // never later by itself
+})
+test('the computer never starts: given up, and said', async (t) => {
+  const { f, c, s, ask, later, view, last } = await asleep(t)
+  await ask('us', 'casey', s); await later(170_000); assert.equal(last().state, 'starting'); await later(11_000); assert.equal(last().state, 'failed'); assert.match(view().why!, /computer at the TV did not start/); c.there = true; await later(1000); assert.equal(f.tv.item, null)
+})
+test('the computer is starting: Cancel, something started by hand, and Rankarr itself started again', async (t) => {
+  const { f, c, s, ask, stop, later, view, last, again } = await asleep(t)
+  await ask('us', 'casey', s); assert.ok((await stop('us', 'casey', last().id)).ok); assert.deepEqual([view().on, view().failed], [null, null]); c.there = true; await later(1000); assert.equal(f.tv.item, null); assert.equal(c.opened, 0)
+  c.there = false; await ask('us', 'casey', s); f.tv.on = true; f.show('i2e0'); c.there = true; await later(1000); assert.equal(f.tv.item, 'i2e0'); await later(1000); assert.equal(c.opened, 0); f.show(null); await later(1000)
+  f.tv.on = false; c.there = false; await ask('us', 'casey', s); again(); await later(91_000); await later(9000); assert.equal(last().state, 'failed'); assert.match(view().why!, /Is the TV on/)
 })
 test('something odd answers there: it plays without it', async (t) => {
   let tv: any; const c = computer(() => tv, { broken: true }); const { f, db, id, ask } = await world(t, undefined, null, c); tv = f.tv; const s = id(3); votedIn(db, 'us', s); assert.ok((await ask('us', 'casey', s)).ok)

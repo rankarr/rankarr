@@ -19,7 +19,8 @@ onMounted(() => { timer = setInterval(() => { if (!document.hidden) load().catch
   <p v-else-if="d?.no" class="muted small">{{ d.no }}</p>
   <div v-else-if="d" class="direct">
     <button class="main" :disabled="busy" @click="play"><ActIcon of="play" />{{ starting ? 'Starting on the TV…' : 'Play on TV, just for me' }}</button>
-    <p v-if="d.next" class="muted small">Next: {{ d.next }}</p>
+    <p v-if="d.why" class="small">{{ d.why }}</p>
+    <p v-else-if="d.next" class="muted small">Next: {{ d.next }}</p>
   </div>
 </template>
 
