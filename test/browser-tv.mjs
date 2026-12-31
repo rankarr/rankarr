@@ -21,6 +21,11 @@ await api(casey, 'list/us', { do: 'current', title: series.id }); await casey.re
 await connie.getByRole('button', { name: 'Play on TV' }).click(); await connie.getByText('Starting on the TV…').first().waitFor(); await shot(connie, 'tv-1-starting')
 await casey.getByText('On the TV now: S1 E1').waitFor(); await wide(casey); await shot(casey, 'tv-2-on')
 // Paused on one phone: it says who, on both.
+// Cancel, while it is starting. The demo's TV begins at once, so the page is told that it hasn't yet.
+let did = null; const slow = async (r) => { if (r.request().method() === 'POST') { did = r.request().postDataJSON().do; await r.fallback(); return } const g = await r.fetch().catch(() => null); if (!g) return; const j = await g.json(); await r.fulfill({ response: g, json: { ...j, tv: { ...j.tv, on: j.tv.on && { ...j.tv.on, state: 'starting' } } } }).catch(() => {}) }
+await casey.route('**/api/list/us', slow); await casey.reload(); const cancel = casey.getByRole('button', { name: 'Cancel' }); await cancel.waitFor(); assert.equal(await casey.getByRole('button', { name: 'Pause' }).count(), 0); await wide(casey); await shot(casey, 'tv-1a-cancel')
+await cancel.click(); await casey.getByRole('button', { name: 'Play on TV' }).waitFor(); assert.equal(did, 'stop'); await casey.unroute('**/api/list/us', slow)
+await connie.getByRole('button', { name: 'Play on TV' }).click(); await connie.getByText('On the TV now: S1 E1').waitFor()
 await connie.getByRole('button', { name: 'Stop' }).click(); await connie.getByRole('button', { name: 'Play on TV' }).waitFor();
 // The demo's TV can't be turned off, so the page is told that it can.
 assert.equal(await casey.getByRole('button', { name: 'Turn off the TV' }).count(), 0); let asked = null; const answers = async (r) => { if (r.request().method() === 'POST') { asked = r.request().postDataJSON().do; await r.fallback(); return } const g = await r.fetch().catch(() => null); if (!g) return; const j = await g.json(); await r.fulfill({ response: g, json: { ...j, tv: { ...j.tv, turnOff: true } } }).catch(() => {}) }   // the page may be gone by then

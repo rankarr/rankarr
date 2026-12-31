@@ -30,6 +30,7 @@ onMounted(() => { tick = setInterval(() => { if (on.value?.intro) now.value = Da
       <div v-if="on.state === 'on'" class="row"><button :class="{ main: on.paused }" :disabled="busy" @click="emit('act', { do: 'pause', id: on.id, on: !on.paused })">{{ on.paused ? 'Resume' : 'Pause' }}</button>
         <button :disabled="busy" @click="emit('act', { do: 'stop', id: on.id })">Stop</button>
         <button v-if="intro !== null" class="main" :disabled="busy || intro > 0" @click="emit('act', { do: 'skip-intro', id: on.id })">Skip intro{{ intro ? ` in ${intro}` : '' }}</button></div>
+      <button v-else :disabled="busy" @click="emit('act', { do: 'stop', id: on.id })">Cancel</button>
     </template>
     <template v-else-if="!beside">
       <p v-if="later" class="small">{{ later }} isn't here yet<template v-if="how && how !== 'not downloaded yet'">: {{ how === 'not found yet' ? 'it was asked for, but not found' : how }}</template></p>

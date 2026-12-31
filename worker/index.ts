@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { all, one, open, run } from '../lib/db.ts'
 import { askDecided, askNightly, follow, nightOf } from './ahead.ts'
 import { forget } from './about.ts'
-import { anilist, jellyfin, seerr } from './apps.ts'
+import { anilist, jellyfin, list, seerr, text } from './apps.ts'
 import { answer, dueSeasons, readSeason, tidy } from './find.ts'
 import { starNews, sync } from './sync.ts'
 import { giveLanguages } from './languages.ts'
@@ -68,7 +68,8 @@ const subject = origins(E.PUBLIC_ORIGIN).find(o => o.startsWith('https:')) ?? 'h
 // time; the task loop asks too, should a touch get lost.
 const answering = new Set<number>()
 const answers = () => answer(db, dir, sr, al, log, answering, jf).catch(e => log(`questions: ${e instanceof Error ? e.message : e}`))
-const lounge = tv(db, jf, write, log, 1000, (who, m) => { for (const p of all<Phone>(db, 'SELECT endpoint, person, p256dh, auth FROM phones WHERE person = ?', who)) send(db, p, m, keys, subject).then(e => log(e ? `intro for ${who}: ${e}` : `notification for ${who}: intro`), () => {}) }, set, pc); let lookNow = () => {}
+const lounge = tv(db, jf, write, log, 1000, (who, m) => { for (const p of all<Phone>(db, 'SELECT endpoint, person, p256dh, auth FROM phones WHERE person = ?', who)) send(db, p, m, keys, subject).then(e => log(e ? `intro for ${who}: ${e}` : `notification for ${who}: intro`), () => {}) }, set, pc,
+  async (id) => { const t = one<{ tmdb: number }>(db, 'SELECT tmdb FROM titles WHERE id = ?', id); return t ? list((await sr.details('film', t.tmdb)).spokenLanguages).map(l => text(l.iso_639_1)).filter(k => k !== null) : [] }); let lookNow = () => {}
 const plays = () => lounge.answer().then((some) => { if (some) lookNow() }).catch(e => log(`tv: ${e instanceof Error ? e.message : e}`))
 watch(join(dir, 'bell'), () => { answers(); plays() }).on('error', e => log(`bell: ${e.message}`))
 async function seasonLoop() {

@@ -76,13 +76,14 @@ export function maySkip(db: DB, list: string, who: string, id: number) {
   const p = mayPause(db, list, who, id); if (!decides(db, list, who)) throw new Refused('Only the group\'s owner skips the intro.', 403)
   return p
 }
-// Pause and Resume: everybody in the group whose evening it is, also who isn't there.
-export function mayPause(db: DB, list: string, who: string, id: number) {
+// Pause and Resume: everybody in the group whose evening it is, also who isn't there. Stop too, which while it is still starting is Cancel.
+export function mayPause(db: DB, list: string, who: string, id: number, starting = false) {
   if (!membersOf(db, list).includes(who)) throw new Refused('You are not in this group.', 403)
   const p = playing(db)
-  if (p?.id !== id || p.list !== list || p.state !== 'on') throw new Refused('That is not on any more. Look again.', 409)
+  if (p?.id !== id || p.list !== list || (p.state !== 'on' && !starting)) throw new Refused('That is not on any more. Look again.', 409)
   return p
 }
+export const mayStop = (db: DB, list: string, who: string, id: number) => mayPause(db, list, who, id, true)
 // Turning the TV off, while nothing is on: the host, whose TV it is, and who may play anything there from Browse ("Plays from Browse" on the admin page).
 const turnsOff = (db: DB, who: string) => admin(db, who) || person(db, who)?.direct === 1
 export function mayTurnOff(db: DB, list: string, who: string) {
@@ -116,6 +117,14 @@ export function sound(tracks: Track[], made: string | null, chosen: number | nul
   const best = l.reduce<Track | null>((a, t) => !a || t.channels > a.channels || (t.channels === a.channels && t.index === cur.index) ? t : a, null)
   return best && best.index !== cur.index ? best.index : null
 }
+// A film's "original language" can be that of the country that paid for it: The Fifth Element is French, and was filmed in English. What is spoken in
+// it tells (TMDB, by way of Seerr). When the original isn't among that: the spoken one Jellyfin would take, else the first there is a track for.
+export function filmed(tracks: Track[], made: string | null, spoken: string[], chosen: number | null) {
+  const as = (k: string) => THREE[k] ?? [k]
+  if (!made || !spoken.length || spoken.some(k => as(k).some(c => as(made).includes(c)))) return made
+  const has = (k: string, l = tracks) => l.some(t => as(k).includes(t.language) && !EXTRA.test(t.title))
+  return spoken.find(k => has(k, tracks.filter(t => t.index === chosen))) ?? spoken.find(k => has(k)) ?? made
+}
 
 // Subtitles ("just signs and songs, not the full subs"): not spoken in the language the host reads, then the whole of it in that. Jellyfin takes the
 // track the file calls its default, which in a release with a dub is the one for the dub: signs and songs only. null: leave it as it is; -1: none.
@@ -123,12 +132,16 @@ export function sound(tracks: Track[], made: string | null, chosen: number | nul
 // fresh: started here from the beginning; else no subtitles, or another language, is somebody's own choice.
 export interface Words { index: number, language: string, title: string, forced: boolean }
 const PART = /sign|song|forced|karaoke|lyric|comment|\bs ?& ?s\b|dubtitle/i; const WHOLE = /\bfull\b|dialog/i; const DEAF = /\bsdh\b|\bcc\b|hearing|impaired/i
-export function words(subs: Words[], spoken: string, chosen: number | null, fresh: boolean, reads: Reads | null) {
+// before: the language of the sound Jellyfin chose them for, when Rankarr takes another.
+export function words(subs: Words[], spoken: string, chosen: number | null, fresh: boolean, reads: Reads | null, before = spoken) {
   if (!reads) return fresh && subs.some(t => t.index === chosen) ? -1 : null
   const ours = (t: Words) => reads.codes.includes(t.language) || (['', 'und'].includes(t.language) && reads.names.some(n => t.title.toLowerCase().includes(n)))
+  const cur = subs.find(t => t.index === chosen); const part = (t: Words) => t.forced || PART.test(t.title)
+  // They were for sound the host doesn't understand, and now it is one they do: at most what is spoken in yet another language.
+  if (fresh && cur && !part(cur) && reads.codes.includes(spoken) && !reads.codes.includes(before)) return subs.find(t => ours(t) && t.forced)?.index ?? -1
   if (!spoken || reads.codes.includes(spoken) || spoken === 'und') return null
-  const cur = subs.find(t => t.index === chosen); if (!fresh && (!cur || !ours(cur))) return null
-  const whole = subs.filter(t => ours(t) && (WHOLE.test(t.title) || (!t.forced && !PART.test(t.title))))
+  if (!fresh && (!cur || !ours(cur))) return null
+  const whole = subs.filter(t => ours(t) && (WHOLE.test(t.title) || !part(t)))
   if (cur && whole.includes(cur)) return null
   return (whole.find(t => !DEAF.test(t.title)) ?? whole[0])?.index ?? null
 }
@@ -209,7 +222,7 @@ export function tvView(db: DB, list: string, who: string) {
   return {
     turnOff: set === '1' && !off && !on && turnsOff(db, who) && showsComputer(db, now),   // whatever was on last
     off, on: on && mine ? show(on) : null, busy: !off && !!on && !mine,   // what other people watch is theirs
-    failed: last?.state === 'failed' && now - (last.ended ?? 0) < 120_000 ? last.title : null,
+    failed: last?.state === 'failed' && now - (last.ended ?? 0) < 120_000 ? last.title : null,   // cancelled: ended is 0
     done: done ? show(done) : null,
     next: Object.fromEntries(all(db, 'SELECT title, next FROM tv_runs WHERE list = ? AND saved IS NULL AND next IS NOT NULL', list).map(r => [r.title, r.next as string])) as Record<number, string>,
     ready: all(db, 'SELECT title FROM tv_runs WHERE list = ? AND saved IS NULL', list).map(r => r.title as number),   // with no `next`: they have seen all that is here

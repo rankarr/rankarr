@@ -1,7 +1,7 @@
 // Everything that can happen on a list. Who may do it is checked in lib/lists.ts.
 import { stylesOf } from '../../../lib/db.ts'
 import * as L from '../../../lib/lists.ts'
-import { answerCheck, mayPause, mayPlay, maySkip, mayTurnOff, setHere, tvView } from '../../../lib/tv.ts'
+import { answerCheck, mayPause, mayPlay, maySkip, mayStop, mayTurnOff, setHere, tvView } from '../../../lib/tv.ts'
 export default route(async ({ db, who, event, body }) => {
   const list = getRouterParam(event, 'id')!
   const title = () => int(body.title)
@@ -24,7 +24,7 @@ export default route(async ({ db, who, event, body }) => {
     case 'first': L.goFirst(db, list, who, title()); break
     case 'play': mayPlay(db, list, who, title()); await ask(db, 'play', { list, who, title: title() }, 80); break   // the TV may have to be turned on first, and the player started
     case 'pause': mayPause(db, list, who, int(body.id)); await ask(db, 'pause', { list, who, id: int(body.id), on: body.on === true }, 45); break
-    case 'stop': mayPause(db, list, who, int(body.id)); await ask(db, 'stop', { list, who, id: int(body.id) }, 12); break
+    case 'stop': mayStop(db, list, who, int(body.id)); await ask(db, 'stop', { list, who, id: int(body.id) }, 12); break
     case 'off': mayTurnOff(db, list, who); await ask(db, 'off', { list, who }, 15); break
     case 'skip-intro': maySkip(db, list, who, int(body.id)); await ask(db, 'skip', { list, who, id: int(body.id), tap: body.tap === true }, 10); break
     case 'here-tonight': setHere(db, who, int(body.id), String(body.person), body.here === true); break

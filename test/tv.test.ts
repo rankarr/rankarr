@@ -28,7 +28,8 @@ async function world(t: any, writes = 'stars,seen,requests,tv', set: any = null,
   const dir = mkdtempSync(join(tmpdir(), 'rankarr-tv-')); const db = open(dir); const log: string[] = []
   const jf = jellyfin(base, 'jk'); const sr = seerr(`${base}/api/v1`, 'sk'); const w = new Set(writes.split(','))
   run(db, "INSERT OR REPLACE INTO meta VALUES ('write', ?), ('language', 'en')", JSON.stringify([...w])); setHouse(db, { tvApp: 'Jellium Desktop', fullScreen: true })
-  const told: any[] = []; const make = () => tv(db, jf, w, m => log.push(m), 0, (who, m) => told.push({ who, ...m }), set, pc); let lounge = make()
+  const spoken: { in: string[], asked: number, broken: boolean } = { in: [], asked: 0, broken: false }
+  const told: any[] = []; const make = () => tv(db, jf, w, m => log.push(m), 0, (who, m) => told.push({ who, ...m }), set, pc, async () => { spoken.asked++; if (spoken.broken) throw new Error('Seerr: 503'); return spoken.in }); let lounge = make()
   await sync(db, dir, jf, sr); const id = (n: number) => one(db, 'SELECT id FROM titles WHERE tmdb = ?', n)!.id as number
   const work = () => doTasks(db, jf, sr, w, () => {}); const read = () => sync(db, dir, jf, sr)
   const others = () => answer(db, dir, sr, {} as any, () => {}, new Set())   // who answers the searches: not for them
@@ -60,7 +61,7 @@ async function world(t: any, writes = 'stars,seen,requests,tv', set: any = null,
   const has = (who: string, series = 1) => [0, 1, 2, 3].map(n => f.played.get(`u-${who}/i${series}e${n}`)?.Played ? 1 : 0).join('')
   const mark = (who: string, item: string, ticks = 0) => f.played.set(`u-${who}/${item}`, { Played: !ticks, PlaybackPositionTicks: ticks })
   const watch = async (share: number, then: string | null = null) => { f.tv.ticks = f.RUN * share; await lounge.look(); f.show(then); await lounge.look(); await work() }
-  return { f, db, log, id, work, read, ask, browse, pause, skip, stop, off, has, mark, watch, look: () => lounge.look(), shows: () => lounge.shows(), told, wait: () => lounge.wait(), again: () => { lounge = make() }, last: () => one<T.Play>(db, 'SELECT * FROM plays ORDER BY id DESC LIMIT 1')! }
+  return { f, db, log, spoken, id, work, read, ask, browse, pause, skip, stop, off, has, mark, watch, look: () => lounge.look(), shows: () => lounge.shows(), told, wait: () => lounge.wait(), again: () => { lounge = make() }, last: () => one<T.Play>(db, 'SELECT * FROM plays ORDER BY id DESC LIMIT 1')! }
 }
 const votedIn = (db: any, list: string, title: number) => { run(db, "INSERT INTO queue VALUES (?, 'other', 0, ?, ?)", list, title, Date.now()); run(db, "INSERT INTO history (list, title, what, detail, at) VALUES (?, ?, 'voted in', '{}', ?)", list, title, Date.now()) }
 
@@ -112,6 +113,56 @@ test('the sound: the language it was made in, no commentary, the most channels',
   f.tv.sound = 1; await look(); await look(); assert.equal(f.tv.sound, 1)   // somebody took English: theirs to choose
   await watch(0.5); await ask('us', 'casey', s); assert.equal(f.tv.sound, null); await look(); await watch(1)   // going on: as it was
   f.tv.deaf = true; await ask('us', 'casey', s); assert.equal(f.tv.sound, null); await look(); await look(); assert.equal(f.tv.sound, 2)   // didn't listen: told again
+})
+test('a film\'s original language that isn\'t spoken in it: the one it was filmed in', async (t) => {
+  const tr = (...l: [string, number, string?][]) => l.map(([language, channels, title], i) => ({ index: i + 1, language, channels, title: title ?? '' }))
+  const fifth = tr(['eng', 8], ['eng', 8], ['eng', 6], ['fre', 6], ['spa', 6]); assert.equal(T.filmed(fifth, 'fr', ['en', 'sv', 'de'], 1), 'en'); assert.equal(T.filmed(fifth, 'fr', ['sv', 'en'], 4), 'en')
+  assert.equal(T.filmed(tr(['spa', 2], ['fre', 6]), 'fr', ['de', 'es', 'fr'], 1), 'fr')                    // spoken in it, among others
+  assert.equal(T.filmed(tr(['chi', 2], ['eng', 6]), 'zh', ['cn'], 2), 'zh')                                // the same, written another way
+  assert.equal(T.filmed(tr(['ita', 6], ['deu', 6], ['eng', 6]), 'fr', ['en', 'de'], 2), 'de')              // two of them: what Jellyfin would take
+  assert.equal(T.filmed(tr(['eng', 2, 'Commentary'], ['fre', 6]), 'fr', ['en'], 1), 'fr')                  // only talked over in English
+  assert.equal(T.filmed(fifth, 'fr', [], 1), 'fr'); assert.equal(T.filmed(fifth, null, ['en'], 1), null)   // not known
+  const { f, db, id, ask, look, spoken, log } = await world(t); const film = id(1); run(db, "INSERT INTO tonight (list, title, at) VALUES ('us', ?, ?)", film, Date.now())
+  const plays = async (title = film) => { await ask('us', 'casey', title); const got = f.tv.sound; await look(); f.show(null); await look(); return got }
+  f.sounds.set('i0', { made: 'fr', chosen: 1, tracks: [['eng', 8], ['fre', 6]] }); spoken.in = ['en', 'sv']; assert.equal(await plays(), null)   // Jellyfin's own choice is right
+  f.sounds.set('i0', { made: 'fr', chosen: 2, tracks: [['eng', 8], ['fre', 6]] }); assert.equal(await plays(), 1)
+  spoken.in = ['fr']; f.sounds.set('i0', { made: 'fr', chosen: 1, tracks: [['eng', 8], ['fre', 6]] }); assert.equal(await plays(), 2)
+  spoken.in = ['en']; spoken.broken = true; assert.equal(await plays(), 2); assert.ok(log.some(l => /what is spoken in it: Seerr/.test(l))); spoken.broken = false   // can't be asked: as before
+  const n = spoken.asked; setLanguages(db, 'casey', { sound: 'fr', words: null }); assert.equal(await plays(), 2); setLanguages(db, 'casey', { sound: 'original', words: null })   // French is what they like
+  f.sounds.set('i0', { made: 'fr', chosen: 1, tracks: [['fre', 2], ['fre', 6]] }); assert.equal(await plays(), 2)   // nothing to choose
+  votedIn(db, 'us', id(3)); f.sounds.set('i1', { made: 'ja', chosen: 0, tracks: [] }); f.sounds.set('i1e0', { chosen: 1, tracks: [['eng', 2], ['jpn', 2]] }); assert.equal(await plays(id(3)), 2); assert.equal(spoken.asked, n)   // films only
+})
+test('subtitles that were for the sound Jellyfin would take: gone with it', async (t) => {
+  const sub = (...l: [string, string?, boolean?][]) => l.map(([language, title, forced], i) => ({ index: i + 5, language, title: title ?? '', forced: !!forced }))
+  assert.equal(T.words(sub(['eng'], ['fre']), 'eng', 5, true, EN, 'fre'), -1); assert.equal(T.words(sub(['eng'], ['eng', 'Forced', true]), 'eng', 5, true, EN, 'fre'), 6)
+  assert.equal(T.words(sub(['eng', 'Signs']), 'eng', 5, true, EN, 'jpn'), null); assert.equal(T.words(sub(['eng']), 'eng', null, true, EN, 'fre'), null)
+  assert.equal(T.words(sub(['eng']), 'eng', 5, true, EN), null); assert.equal(T.words(sub(['eng']), 'eng', 5, false, EN, 'fre'), null)   // English all along; or going on
+  assert.equal(T.words(sub(['fre'], ['eng']), 'jpn', 5, true, EN, 'fre'), 6)
+  const { f, db, id, ask, look, spoken } = await world(t); const film = id(1); run(db, "INSERT INTO tonight (list, title, at) VALUES ('us', ?, ?)", film, Date.now())
+  f.sounds.set('i0', { made: 'fr', chosen: 2, tracks: [['eng', 8], ['fre', 6]], subbed: 3, subs: [['eng'], ['fre']] }); spoken.in = ['en']
+  await ask('us', 'casey', film); assert.deepEqual([f.tv.sound, f.tv.words], [1, -1]); await look(); await look(); assert.deepEqual([f.tv.sound, f.tv.words], [1, -1]); f.show(null); await look()
+  spoken.in = ['fr']; await ask('us', 'casey', film); assert.deepEqual([f.tv.sound, f.tv.words], [null, null])   // really French: with subtitles
+})
+test('cancelled while it starts: not on, no word that it failed, and stopped when it begins all the same', async (t) => {
+  const { f, db, id, ask, stop, pause, look, last, log, wait } = await world(t); const s = id(3); votedIn(db, 'us', s); const view = () => T.tvView(db, 'us', 'casey'); const stops = () => f.calls.filter(c => c.endsWith('/Stop')).length
+  f.tv.slow = 60_000; await ask('us', 'casey', s); await look(); assert.equal(view().on!.state, 'starting'); assert.match((await pause('us', 'casey', last().id, true)).no, /not on any more/)
+  assert.match((await stop('us', 'alice', last().id)).no, /not in this group/); assert.deepEqual(await stop('us', 'connie', last().id), { ok: true }); assert.deepEqual([view().on, view().failed, last().state, f.tv.item], [null, null, 'failed', null]); assert.equal(stops(), 1)
+  await look(); await look(); assert.equal(all(db, 'SELECT id FROM plays').length, 1)
+  f.tv.deaf = true; await ask('us', 'casey', s); await stop('us', 'casey', last().id); assert.equal(f.tv.item, 'i1e0'); await look(); assert.equal(wait(), 1000); const n = stops()   // it doesn't listen while it loads
+  f.tv.ready = 0; await look(); assert.equal(stops(), n + 1); assert.equal(f.tv.item, null); await look(); assert.equal(wait(), 5000); assert.equal(all(db, 'SELECT id FROM plays').length, 2); assert.equal(T.checks(db, 'casey').length, 0); assert.ok(log.some(l => /after it was cancelled/.test(l)))
+  await ask('us', 'casey', s); await stop('us', 'casey', last().id); f.tv.slow = 0; assert.ok((await ask('us', 'casey', s)).ok); await look(); await look(); assert.deepEqual([last().state, f.tv.item], ['on', 'i1e0'])   // Play again: that one stays
+})
+test('cancelled when it had just begun, or while it was started anew after a pause', async (t) => {
+  const set = screen(); const { f, db, id, ask, stop, pause, look, last } = await world(t, undefined, set); const s = id(3); votedIn(db, 'us', s)
+  await ask('us', 'casey', s); assert.equal(last().state, 'starting'); await stop('us', 'casey', last().id); assert.deepEqual([last().state, f.tv.item], ['failed', null])
+  await ask('us', 'casey', s); await look(); f.tv.ticks = 9 * MIN; await look(); await pause('us', 'casey', last().id, true); await look(); set.asleep = true; f.tv.slow = 60_000; await pause('us', 'casey', last().id, false); assert.equal(last().state, 'starting')
+  await stop('us', 'casey', last().id); assert.equal(last().state, 'part'); assert.ok(last().ticks > 8 * MIN)
+})
+test('the player closed while something starts: given up after a few seconds, not after a minute and a half', async (t) => {
+  const { f, db, id, ask, look, last, log } = await world(t); const s = id(3); votedIn(db, 'us', s); t.mock.timers.enable({ apis: ['Date'], now: Date.now() })
+  f.tv.slow = 600_000; await ask('us', 'casey', s); await look(); f.tv.on = false; await look(); t.mock.timers.tick(5000); await look(); assert.equal(last().state, 'starting'); f.tv.on = true; await look()   // a hiccup
+  t.mock.timers.tick(20_000); await look(); assert.equal(last().state, 'starting'); f.tv.hears = false; await look(); t.mock.timers.tick(9000); await look(); assert.equal(last().state, 'failed'); assert.equal(T.tvView(db, 'us', 'casey').failed, s); assert.ok(log.some(l => /Jellium Desktop is not there any more/.test(l)))
+  f.tv.hears = true; await ask('us', 'casey', s); t.mock.timers.tick(80_000); await look(); assert.equal(last().state, 'starting'); t.mock.timers.tick(11_000); await look(); assert.equal(last().state, 'failed')   // there, but it never begins
 })
 test('one episode runs into the next, and both are marked', async (t) => {
   const { f, db, id, ask, has, watch, look, last } = await world(t); const s = id(3); votedIn(db, 'us', s)

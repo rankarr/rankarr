@@ -145,7 +145,7 @@ In a watch party, each person can have their own sound and subtitles. Choose the
 ## Sound and subtitles
 
 - Each person chooses their own sound and subtitles in Settings. Subtitles are shown when the sound is in a different language from the subtitles. With `languages` in `WRITE`, Rankarr sets this in the person's Jellyfin account. It does so once each time they choose, so later changes in Jellyfin are kept.
-- **The TV** uses what the host chose. If the host chose nothing, it plays the original language, with subtitles in the language of the house (set on the admin page) if that is a different one.
+- **The TV** uses what the host chose. If the host chose nothing, it plays the original language, with subtitles in the language of the house (set on the admin page) if that is a different one. A film's original language is sometimes only that of the country that paid for it. If TMDB says that it isn't spoken in the film, Rankarr takes a language that is.
 - On the TV, Rankarr picks the full subtitles rather than a track with only signs and songs, and avoids commentary tracks.
 
 ## Play on TV
@@ -156,7 +156,7 @@ The TV is signed in to Jellyfin as a user of its own, `TV_USER`. Rankarr remembe
 
 - **Play on TV** resumes a half-watched episode, a little before where it stopped, or plays the next one. It refuses if the TV isn't available or is playing something else. If Rankarr can't start playing within 20 seconds, it drops the request, so nothing starts by itself later.
 - When an episode has been watched to the end, Rankarr marks it as watched for everybody in the group, each on their own Jellyfin user. If somebody wasn't there, untick them under "Watching". You can also do that afterwards.
-- Everybody in the group can pause, resume and stop. Only the group's owner gets "Skip intro".
+- Everybody in the group can pause, resume and stop, and cancel while it is still starting. If the player on the TV is closed before it begins, Rankarr gives up after a few seconds. Only the group's owner gets "Skip intro".
 - **An LG TV can be turned on and off too**, if you set that up (README, "Turning the TV on"). Play on TV then turns it on and switches it to the computer first. If the TV is on and shows something else, such as a game console, Rankarr leaves it alone and says so. "Turn off the TV" is on the Vote page and in Browse, for the host and for people who have "Plays from Browse" on the admin page, while the TV is on, shows the computer and nothing plays.
 - **The computer at the TV can be woken too**, and the player on it started and brought to the front, with a small program there (`docs/tv-computer.md`). If something else is playing or full screen on it, Rankarr leaves it alone and says so.
 - If the TV was turned off while a video was paused, Resume starts the video again from the same place. A player that was left open keeps sending its sound to the TV that went away, and would stay silent.
