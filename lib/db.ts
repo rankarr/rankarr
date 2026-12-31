@@ -252,6 +252,12 @@ CREATE TABLE IF NOT EXISTS tv_runs (  -- whose place in a series the TV's own ma
   next TEXT, at INTEGER NOT NULL,
   start TEXT NOT NULL DEFAULT ''       -- how far everybody there had seen it, when the marks were last made to match (worker/tv.ts)
 );
+CREATE TABLE IF NOT EXISTS tv_tracks (  -- sound and subtitles somebody chose on the TV, for the whole series or film: one choice for each list
+  list TEXT NOT NULL, title INTEGER NOT NULL,
+  sound TEXT,                          -- the language, as the file has it; NULL: nothing chosen
+  words TEXT,                          -- {language, title, forced} of the subtitles; empty: none; NULL: nothing chosen
+  at INTEGER NOT NULL, PRIMARY KEY (list, title)
+);
 CREATE TABLE IF NOT EXISTS direct (  -- series started from Browse, beside every queue: whose they are and where they began (who pressed it)
   title INTEGER PRIMARY KEY, list TEXT NOT NULL, person TEXT NOT NULL, at INTEGER NOT NULL
 );

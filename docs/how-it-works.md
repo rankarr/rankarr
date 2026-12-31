@@ -147,6 +147,7 @@ In a watch party, each person can have their own sound and subtitles. Choose the
 - Each person chooses their own sound and subtitles in Settings. Subtitles are shown when the sound is in a different language from the subtitles. With `languages` in `WRITE`, Rankarr sets this in the person's Jellyfin account. It does so once each time they choose, so later changes in Jellyfin are kept.
 - **The TV** uses what the host chose. If the host chose nothing, it plays the original language, with subtitles in the language of the house (set on the admin page) if that is a different one. A film's original language is sometimes only that of the country that paid for it. If TMDB says that it isn't spoken in the film, Rankarr takes a language that is.
 - On the TV, Rankarr picks the full subtitles rather than a track with only signs and songs, and avoids commentary tracks.
+- If somebody changes the sound to another language on the TV itself, or turns subtitles on or off there, Rankarr remembers it for that series or film, for the group that is watching: also in the next episodes, and when it goes on another day. So an anime can be in English from the first episode to the last. This works for what was started from Rankarr. Subtitles that Jellyfin remembers by itself don't count.
 
 ## Play on TV
 

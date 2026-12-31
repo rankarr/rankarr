@@ -111,7 +111,7 @@ test('the sound: the language it was made in, no commentary, the most channels',
   f.sounds.set('i1', { made: 'ja', chosen: 0, tracks: [] }); for (const e of ['i1e0', 'i1e1']) f.sounds.set(e, { chosen: 1, tracks: [['eng', 2], ['jpn', 2]] })
   await ask('us', 'casey', s); assert.equal(f.tv.sound, 2); await look(); await look(); assert.ok(!f.calls.some(c => /Command$/.test(c)))
   f.tv.sound = 1; await look(); await look(); assert.equal(f.tv.sound, 1)   // somebody took English: theirs to choose
-  await watch(0.5); await ask('us', 'casey', s); assert.equal(f.tv.sound, null); await look(); await watch(1)   // going on: as it was
+  await watch(0.5); await ask('us', 'casey', s); assert.equal(f.tv.sound, null); await look(); await watch(1); run(db, 'DELETE FROM tv_tracks')   // going on: as it was; and so for the next ones, a test of its own
   f.tv.deaf = true; await ask('us', 'casey', s); assert.equal(f.tv.sound, null); await look(); await look(); assert.equal(f.tv.sound, 2)   // didn't listen: told again
 })
 test('a film\'s original language that isn\'t spoken in it: the one it was filmed in', async (t) => {
@@ -134,17 +134,16 @@ test('a film\'s original language that isn\'t spoken in it: the one it was filme
 })
 test('no whole subtitles for what is spoken in the language the host reads, whatever Jellyfin had', async (t) => {
   const sub = (...l: [string, string?, boolean?][]) => l.map(([language, title, forced], i) => ({ index: i + 5, language, title: title ?? '', forced: !!forced }))
-  assert.equal(T.words(sub(['eng'], ['fre']), 'eng', 5, true, EN), -1); assert.equal(T.words(sub(['eng'], ['eng', 'Forced', true]), 'eng', 5, true, EN), 6)
-  assert.equal(T.words(sub(['eng', 'Signs']), 'eng', 5, true, EN), null); assert.equal(T.words(sub(['eng']), 'eng', null, true, EN), null)
-  assert.equal(T.words(sub(['eng']), 'eng', 5, false, EN), null)   // going on: as they had it
-  assert.equal(T.words(sub(['fre'], ['eng']), 'jpn', 5, true, EN), 6)
+  assert.equal(T.words(sub(['eng'], ['fre']), 'eng', 5, EN), -1); assert.equal(T.words(sub(['eng'], ['eng', 'Forced', true]), 'eng', 5, EN), 6)
+  assert.equal(T.words(sub(['eng', 'Signs']), 'eng', 5, EN), null); assert.equal(T.words(sub(['eng']), 'eng', null, EN), null)
+  assert.equal(T.words(sub(['fre'], ['eng']), 'jpn', 5, EN), 6)
   const { f, db, id, ask, look, spoken } = await world(t); const film = id(1); run(db, "INSERT INTO tonight (list, title, at) VALUES ('us', ?, ?)", film, Date.now())
   f.sounds.set('i0', { made: 'fr', chosen: 2, tracks: [['eng', 8], ['fre', 6]], subbed: 3, subs: [['eng'], ['fre']] }); spoken.in = ['en']
   await ask('us', 'casey', film); assert.deepEqual([f.tv.sound, f.tv.words], [1, -1]); await look(); await look(); assert.deepEqual([f.tv.sound, f.tv.words], [1, -1]); f.show(null); await look()
   assert.ok(!f.calls.some(c => /Command$/.test(c)))   // right from the first moment, not put right afterwards
   f.sounds.get('i0')!.chosen = 1; await ask('us', 'casey', film); assert.deepEqual([f.tv.sound, f.tv.words], [null, -1]); await look(); f.show(null); await look()   // Jellyfin remembered both from the last time
   f.tv.deaf = true; await ask('us', 'casey', film); assert.equal(f.tv.words, null); await look(); await look(); assert.equal(f.tv.words, -1)   // it didn't listen: told again, once
-  f.tv.words = 3; await look(); await look(); assert.equal(f.tv.words, 3); f.tv.deaf = false; f.show(null); await look()   // somebody turned them on: theirs to choose
+  f.tv.words = 3; await look(); await look(); assert.equal(f.tv.words, 3); f.tv.deaf = false; f.show(null); await look(); run(db, 'DELETE FROM tv_tracks')   // somebody turned them on: theirs to choose
   f.sounds.get('i0')!.chosen = 2; spoken.in = ['fr']; await ask('us', 'casey', film); assert.deepEqual([f.tv.sound, f.tv.words], [null, null])   // really French: with subtitles
 })
 test('cancelled while it starts: not on, no word that it failed, and stopped when it begins all the same', async (t) => {
@@ -203,15 +202,57 @@ test('a promo clip opened on the TV is nobody\'s episode', async (t) => {
 })
 test('subtitles: the whole of it when it is not spoken in English, also for the next episode', async (t) => {
   const W = (l: [string, string?, boolean?][]) => l.map(([language, title = '', forced = false], n) => ({ index: n + 3, language, title, forced }))
-  const lost = W([['eng', 'Signs & Songs', true], ['eng', 'Full Subtitles [Lazy]']]); assert.equal(T.words(lost, 'jpn', 3, true, EN), 4); assert.equal(T.words(lost, 'jpn', 3, false, EN), 4); assert.equal(T.words(lost, 'eng', 3, true, EN), null); assert.equal(T.words(lost, 'jpn', 4, true, EN), null)
-  assert.equal(T.words(lost, 'jpn', null, true, EN), 4); assert.equal(T.words(lost, 'jpn', -1, false, EN), null); assert.equal(T.words(lost, '', 3, true, EN), null)   // switched off by somebody; a language nobody wrote down
-  assert.equal(T.words(W([['ara'], ['eng', 'S&S'], ['eng', 'English SDH'], ['eng', 'English']]), 'jpn', 3, true, EN), 6); assert.equal(T.words(W([['spa'], ['eng']]), 'jpn', 3, false, EN), null); assert.equal(T.words(W([['eng', 'Signs']]), 'jpn', 3, true, EN), null)
-  assert.equal(T.words(W([['eng', 'Signs'], ['eng', 'Full (Dialogue + Signs)']]), 'jpn', 3, true, EN), 4)
+  const lost = W([['eng', 'Signs & Songs', true], ['eng', 'Full Subtitles [Lazy]']]); assert.equal(T.words(lost, 'jpn', 3, EN), 4); assert.equal(T.words(lost, 'eng', 3, EN), null); assert.equal(T.words(lost, 'jpn', 4, EN), null)
+  assert.equal(T.words(lost, 'jpn', null, EN), 4); assert.equal(T.words(lost, '', 3, EN), null)   // a language nobody wrote down
+  assert.equal(T.words(W([['ara'], ['eng', 'S&S'], ['eng', 'English SDH'], ['eng', 'English']]), 'jpn', 3, EN), 6); assert.equal(T.words(W([['spa'], ['eng']]), 'jpn', 3, EN), 4); assert.equal(T.words(W([['eng', 'Signs']]), 'jpn', 3, EN), null)
+  assert.equal(T.words(W([['eng', 'Signs'], ['eng', 'Full (Dialogue + Signs)']]), 'jpn', 3, EN), 4)
   const { f, db, id, ask, watch, look } = await world(t); const s = id(3); votedIn(db, 'us', s); const both = { subbed: 3, subs: [['eng', 'Signs & Songs', true], ['eng', 'Full Subtitles']] as [string, string, boolean?][] }
   f.sounds.set('i1', { made: 'ja', chosen: 0, tracks: [] }); for (const e of ['i1e0', 'i1e1', 'i1e2']) f.sounds.set(e, { chosen: 2, tracks: [['eng', 2], ['jpn', 2]], ...both })
   await ask('us', 'casey', s); assert.equal(f.tv.words, 4); await look(); await look(); f.tv.words = null; await watch(1, 'i1e1'); await look(); assert.equal(f.tv.words, 4)   // asked for with Play; put right for the next one
   f.tv.words = 3; await look(); await look(); assert.equal(f.tv.words, 3)   // somebody chose
-  f.tv.words = null; f.tv.sound = 1; await watch(1, 'i1e2'); await look(); assert.equal(f.tv.words, null)   // the English dub: signs are right
+  run(db, 'DELETE FROM tv_tracks'); f.tv.words = null; f.tv.sound = 1; await watch(1, 'i1e2'); await look(); assert.equal(f.tv.words, null)   // the English dub: signs are right
+})
+test('subtitles turned on or off on the TV: so for the whole series or film, for that group; else none, also when it goes on halfway', async (t) => {
+  const { f, db, log, id, ask, watch, look, last } = await world(t); const s = id(3); const film = id(1); votedIn(db, 'us', s); run(db, "INSERT INTO tonight (list, title, at) VALUES ('us', ?, ?)", film, Date.now())
+  const kept = () => all(db, 'SELECT list, title, words FROM tv_tracks WHERE words IS NOT NULL ORDER BY list, title').map(r => [r.list, r.title, r.words ? JSON.parse(r.words as string).title : 'none'])
+  const words = async (n: number | null) => { f.tv.words = n; await look(); await look() }
+  // The Fifth Element, 8 minutes in: Jellyfin still had the subtitles of a start that went wrong.
+  f.sounds.set('i0', { made: 'en', chosen: 1, tracks: [['eng', 8]], subbed: 2, subs: [['eng', 'English'], ['eng', 'English SDH'], ['eng', 'Forced', true]] })
+  await ask('us', 'casey', film); await look(); await watch(0.1); await ask('us', 'casey', film); assert.ok(last().start > 0); assert.equal(f.tv.words, 4); await look(); await look(); await look(); assert.equal(f.tv.words, 4); assert.deepEqual(kept(), [])
+  f.tv.words = 2; await look(); f.tv.words = 4; await look(); await look(); assert.deepEqual(kept(), [])   // for a moment only
+  await words(2); assert.deepEqual(kept(), [['us', film, 'English']]); assert.match(log.at(-1)!, /by hand: so for all of One/)
+  await watch(0.2); await ask('us', 'casey', film); assert.equal(f.tv.words, 2); await look(); await look()
+  await words(-1); assert.deepEqual(kept(), []); await words(4); assert.deepEqual(kept(), [['us', film, 'Forced']]); await words(-1); f.show(null); await look()   // off: as it would be anyway, nothing to remember
+  // A series in English: turned on once, on in the next episode, whatever number they have there; not for the others.
+  const e = (...subs: [string, string?, boolean?][]) => ({ chosen: 1, tracks: [['eng', 6]] as [string, number][], subs })
+  f.sounds.set('i1', { made: 'en', chosen: 0, tracks: [] }); f.sounds.set('i1e0', e(['fre', 'Full'], ['eng', 'SDH'])); f.sounds.set('i1e1', e(['eng', 'Signs'], ['eng', 'English (SDH)'], ['eng', 'English'])); f.sounds.set('i1e2', e(['fre', 'Full']))
+  await ask('us', 'casey', s); f.tv.sound = 1; await look(); await look(); await look(); assert.deepEqual(kept(), []); await words(3); assert.deepEqual(kept(), [['us', s, 'SDH']])
+  f.tv.words = null; await watch(1, 'i1e1'); await look(); assert.equal(f.tv.words, 3); await look(); await look(); assert.deepEqual(kept(), [['us', s, 'SDH']])   // by itself, and put right
+  await watch(1, 'i1e2'); f.tv.words = null; await look(); await look(); await look(); assert.equal(f.tv.words, null); assert.equal(kept().length, 1)   // nothing like it here
+  f.show(null); await look(); assert.deepEqual(T.chosen(db, 'office', s, []), { sound: null, words: null })
+  // Japanese: turned off stays off.
+  f.sounds.set('i1', { made: 'ja', chosen: 0, tracks: [] }); for (const n of ['i1e0', 'i1e1', 'i1e2', 'i1e3']) f.sounds.set(n, { chosen: 1, tracks: [['jpn', 2], ['eng', 2]], subs: [['eng', 'Full']] })
+  run(db, 'DELETE FROM tv_tracks'); await ask('us', 'casey', s); assert.equal(f.tv.words, 3); f.tv.sound = 1; await look(); await look(); await look(); await words(-1); assert.deepEqual(kept(), [['us', s, 'none']])
+  f.show(null); await look(); await ask('us', 'casey', s); assert.equal(f.tv.words, -1); f.tv.sound = 1; await look(); await look(); await look()
+  f.tv.sound = 2; f.tv.words = 3; await look(); await look(); await look(); assert.deepEqual(kept(), [['us', s, 'none']])   // other sound, and the app chose the subtitles with it
+})
+test('other sound chosen on the TV: so for the whole series, for that group, and no whole subtitles with it', async (t) => {
+  const { f, db, log, id, ask, watch, look, spoken } = await world(t); const s = id(3); const film = id(1); votedIn(db, 'us', s); run(db, "INSERT INTO tonight (list, title, at) VALUES ('us', ?, ?)", film, Date.now())
+  const kept = () => all(db, 'SELECT list, title, sound, words FROM tv_tracks WHERE sound IS NOT NULL OR words IS NOT NULL ORDER BY list').map(r => [r.list, r.title, r.sound, r.words]); const looks = async () => { for (let n = 0; n < 3; n++) await look() }
+  const subs = [['eng', 'Signs', true], ['eng', 'Full']] as [string, string, boolean?][]; f.sounds.set('i1', { made: 'ja', chosen: 0, tracks: [] })
+  f.sounds.set('i1e0', { chosen: 1, tracks: [['jpn', 2], ['eng', 2], ['eng', 6, 'Commentary']], subbed: 5, subs }); f.sounds.set('i1e1', { chosen: 2, tracks: [['eng', 2], ['jpn', 2], ['eng', 6]], subbed: 5, subs }); f.sounds.set('i1e2', { chosen: 1, tracks: [['jpn', 2]], subbed: 5, subs }); f.sounds.set('i1e3', { chosen: 1, tracks: [['jpn', 2], ['eng', 2]], subbed: 5, subs })
+  await ask('us', 'casey', s); assert.deepEqual([f.tv.sound, f.tv.words], [null, null]); await looks(); assert.deepEqual(kept(), [])
+  f.tv.sound = 3; await looks(); assert.deepEqual(kept(), [])   // commentary: for once
+  f.tv.sound = 2; await look(); f.tv.sound = 3; await looks(); assert.deepEqual(kept(), []); f.tv.sound = 2; await looks(); assert.deepEqual(kept(), [['us', s, 'eng', null]]); assert.match(log.at(-1)!, /sound 2, by hand: so for all of Show/)
+  await watch(0.5); await ask('us', 'casey', s); assert.deepEqual([f.tv.sound, f.tv.words], [2, 4]); await looks()   // goes on another day: signs only
+  f.tv.sound = null; f.tv.words = null; await watch(1, 'i1e1'); await look(); assert.deepEqual([f.tv.sound, f.tv.words], [3, 4]); await looks()   // the next by itself: the best English there, whatever Jellyfin took
+  f.show(null); await look(); assert.deepEqual(T.chosen(db, 'office', s, []), { sound: null, words: null })   // the others: as it was made
+  await ask('us', 'casey', s); await looks(); f.tv.sound = null; f.tv.words = null; await watch(1, 'i1e2'); await looks(); await watch(1, 'i1e3'); await looks(); assert.equal(f.tv.sound, 2)   // one without English in between
+  f.tv.sound = 1; await looks(); assert.deepEqual(kept(), []); f.show(null); await look()   // back to Japanese: as always again
+  // A film: French on paper, filmed in English. French by hand is a choice, going back is none.
+  f.sounds.set('i0', { made: 'fr', chosen: 1, tracks: [['eng', 6], ['fre', 6]], subs: [['eng', 'Full']] }); spoken.in = ['en']
+  await ask('us', 'casey', film); await looks(); f.tv.sound = 2; await looks(); assert.deepEqual(kept(), [['us', film, 'fre', null]]); f.show(null); await look()
+  await ask('us', 'casey', film); assert.deepEqual([f.tv.sound, f.tv.words], [2, 3]); await looks(); f.tv.sound = 1; await looks(); assert.deepEqual(kept(), [])
 })
 test('gone back on the TV just after a start at the right place: left alone', async (t) => {
   const { f, db, id, ask, watch, look } = await world(t); const s = id(3); votedIn(db, 'us', s)

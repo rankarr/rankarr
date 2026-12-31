@@ -146,6 +146,6 @@ export function moveGroup(db: DB, id: unknown, way: unknown) {
 export const removeGroup = (db: DB, id: unknown) => tx(db, () => drop(db, group(db, id)))
 // Its queue, votes and history go with it. Everybody's favourites, rankings and watched marks are their own and stay.
 function drop(db: DB, l: string) {
-  for (const t of ['queue', 'rounds', 'proposals', 'entered', 'finalists', 'ballots', 'wins', 'votes', 'skips', 'tonight', 'takes', 'history', 'not_here', 'not_now', 'direct', 'members']) run(db, `DELETE FROM ${t} WHERE list = ?`, l)
+  for (const t of ['queue', 'rounds', 'proposals', 'entered', 'finalists', 'ballots', 'wins', 'votes', 'skips', 'tonight', 'takes', 'history', 'not_here', 'not_now', 'direct', 'tv_tracks', 'members']) run(db, `DELETE FROM ${t} WHERE list = ?`, l)
   run(db, 'DELETE FROM lists WHERE id = ?', l)
 }

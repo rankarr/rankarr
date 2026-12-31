@@ -110,10 +110,10 @@ export function awayTonight(db: DB, list: string, now = Date.now()) {
 // original), else the one it was made in, no commentary, the most channels. null: Jellyfin's own choice is right.
 const EXTRA = /comment|descri|\bAD\b|isolated|impaired|karaoke|\bmusic only\b/i
 export interface Track { index: number, language: string, title: string, channels: number }
-export function sound(tracks: Track[], made: string | null, chosen: number | null, likes: string | null = null) {
+export function sound(tracks: Track[], made: string | null, chosen: number | null, likes: string | null = null, picked: string | null = null) {   // picked: on the TV, for this one
   const cur = tracks.find(t => t.index === chosen) ?? tracks[0]; if (!cur) return null
   const speaks = (l: string[]) => tracks.filter(t => l.includes(t.language) && !EXTRA.test(t.title))
-  const l = [likes, made].map(k => speaks(k ? THREE[k] ?? [k] : [])).find(x => x.length) ?? speaks([cur.language])
+  const l = [picked && (Object.values(THREE).find(l => l.includes(picked)) ?? [picked]), likes && THREE[likes], made && (THREE[made] ?? [made])].map(k => speaks(k || [])).find(x => x.length) ?? speaks([cur.language])
   const best = l.reduce<Track | null>((a, t) => !a || t.channels > a.channels || (t.channels === a.channels && t.index === cur.index) ? t : a, null)
   return best && best.index !== cur.index ? best.index : null
 }
@@ -129,21 +129,45 @@ export function filmed(tracks: Track[], made: string | null, spoken: string[], c
 // Subtitles ("just signs and songs, not the full subs"): not spoken in the language the host reads, then the whole of it in that. Jellyfin takes the
 // track the file calls its default, which in a release with a dub is the one for the dub: signs and songs only. null: leave it as it is; -1: none.
 // reads: null when they want no subtitles.
-// fresh: started here from the beginning; else no subtitles, or another language, is somebody's own choice.
+// What somebody chose on the TV comes before all this (chosen).
 export interface Words { index: number, language: string, title: string, forced: boolean }
 const PART = /sign|song|forced|karaoke|lyric|comment|\bs ?& ?s\b|dubtitle/i; const WHOLE = /\bfull\b|dialog/i; const DEAF = /\bsdh\b|\bcc\b|hearing|impaired/i
-export function words(subs: Words[], spoken: string, chosen: number | null, fresh: boolean, reads: Reads | null) {
-  if (!reads) return fresh && subs.some(t => t.index === chosen) ? -1 : null
+export function words(subs: Words[], spoken: string, chosen: number | null, reads: Reads | null) {
+  if (!reads) return subs.some(t => t.index === chosen) ? -1 : null
   const ours = (t: Words) => reads.codes.includes(t.language) || (['', 'und'].includes(t.language) && reads.names.some(n => t.title.toLowerCase().includes(n)))
   const cur = subs.find(t => t.index === chosen); const part = (t: Words) => t.forced || PART.test(t.title)
   // Spoken in what the host reads: at most what is said in yet another language. Jellyfin can have the whole of it all the same: chosen for sound that
   // Rankarr replaces, or remembered from the last time.
-  if (fresh && cur && !part(cur) && reads.codes.includes(spoken)) return subs.find(t => ours(t) && t.forced)?.index ?? -1
+  if (cur && !part(cur) && reads.codes.includes(spoken)) return subs.find(t => ours(t) && t.forced)?.index ?? -1
   if (!spoken || reads.codes.includes(spoken) || spoken === 'und') return null
-  if (!fresh && (!cur || !ours(cur))) return null
   const whole = subs.filter(t => ours(t) && (WHOLE.test(t.title) || !part(t)))
   if (cur && whole.includes(cur)) return null
   return (whole.find(t => !DEAF.test(t.title)) ?? whole[0])?.index ?? null
+}
+// Chosen with the TV's own remote or keyboard: so for the rest of the series or film, for that list. What Rankarr would have taken itself is no choice
+// to remember. The sound by its language, the subtitles by name, else the same kind. words null: nothing chosen, or this one has nothing like it.
+export function chosen(db: DB, list: string | null, title: number, subs: Words[]): { sound: string | null, words: number | null } {
+  const r = list && one(db, 'SELECT sound, words FROM tv_tracks WHERE list = ? AND title = ?', list, title); if (!r) return { sound: null, words: null }
+  const sound = r.sound as string | null; if (!r.words) return { sound, words: r.words === '' ? -1 : null }
+  const was = JSON.parse(r.words as string) as Omit<Words, 'index'>; const part = (t: Omit<Words, 'index'>) => t.forced || PART.test(t.title)
+  const l = subs.filter(t => t.language === was.language && part(t) === part(was))
+  return { sound, words: (l.find(t => t.title === was.title) ?? l.find(t => DEAF.test(t.title) === DEAF.test(was.title)) ?? l[0])?.index ?? null }
+}
+function keep(db: DB, list: string, title: number, what: 'sound' | 'words', v: string | null) {
+  run(db, `INSERT INTO tv_tracks (list, title, ${what}, at) VALUES (?, ?, ?, ?) ON CONFLICT (list, title) DO UPDATE SET ${what} = excluded.${what}, at = excluded.at`, list, title, v, Date.now()); return v !== null
+}
+export const same = (a: string, b: string) => a === b || Object.values(THREE).some(l => l.includes(a) && l.includes(b))   // ger and deu
+// was: what it had before. true: a choice to remember.
+export function keepSound(db: DB, list: string, title: number, tracks: Track[], made: string | null, was: number, now: number, likes: string | null) {
+  const cur = tracks.find(t => t.index === now); if (!cur?.language || cur.language === 'und' || EXTRA.test(cur.title)) return false   // commentary is for once
+  const usual = tracks.find(t => t.index === (sound(tracks, made, was, likes) ?? was))
+  return keep(db, list, title, 'sound', usual && same(usual.language, cur.language) ? null : cur.language)
+}
+// now: -1 is none.
+export function keepWords(db: DB, list: string, title: number, subs: Words[], spoken: string, now: number, reads: Reads | null) {
+  const cur = subs.find(t => t.index === now); if (now !== -1 && !cur) return false
+  if (now === (words(subs, spoken, null, reads) ?? -1)) return keep(db, list, title, 'words', null)
+  return keep(db, list, title, 'words', cur ? JSON.stringify({ language: cur.language, title: cur.title, forced: cur.forced }) : '')
 }
 
 // ---------------------------------------------------------------- who gets it marked
