@@ -9,7 +9,8 @@ import { forTv } from '../lib/languages.ts'
 import { introOf, LEAST, SOON, place, type Clock, awayTonight, endDirect, isDirect, isOn, isReady, mayPause, mayPlay, maySkip, mayTurnOff, names, playing, runOf, settle, sound, startDirect, words, toPrepare, tvRun, type Play, type Run } from '../lib/tv.ts'
 import { called, nextAfter, outOf, together, upTo } from '../lib/upto.ts'
 import { num, text, type Jellyfin, type Json } from './apps.ts'
-import type { Screen } from './lg.ts'
+import type { Screen, Shows } from './lg.ts'
+import type { Computer } from './pc.ts'
 
 const SECOND = 10_000_000   // Jellyfin counts time in these
 const START = 90_000        // a disk that has to wake up takes 15 s
@@ -22,7 +23,7 @@ type Marks = [item: string, played: boolean, ticks: number][]
 const mark = (i: Json | undefined) => ({ played: i?.UserData?.Played === true, ticks: Number(i?.UserData?.PlaybackPositionTicks) || 0 })
 export const label = (e: Json) => { const s = num(e.ParentIndexNumber); const n = num(e.IndexNumber); return s === null || n === null ? text(e.Name) ?? '' : s === 0 ? `Special ${n}` : `S${s} E${n}` }
 
-export function tv(db: DB, jf: Jellyfin, write: Set<string>, log: (m: string) => void, pause = 1000, tell: (who: string, m: Message) => void = () => {}, set: Screen | null = null) {
+export function tv(db: DB, jf: Jellyfin, write: Set<string>, log: (m: string) => void, pause = 1000, tell: (who: string, m: Message) => void = () => {}, set: Screen | null = null, pc: Computer | null = null) {
   let user: { id: string, at: number } | null = null
   let at: { play: number, ticks: number, still: boolean, runtime: number, saved: number, jump: number } | null = null   // where the video is; in the database only now and then
   let told: { play: number, paused: number, until: number } | null = null   // asked of the TV, which says so a moment later
@@ -140,30 +141,52 @@ export function tv(db: DB, jf: Jellyfin, write: Set<string>, log: (m: string) =>
   }
 
   // ---------------------------------------------------------------- Play
+  // Of the computer. What it refuses is said; when it doesn't answer as it should, things go on without it.
+  async function asked<T>(fn: () => Promise<T>, or: T): Promise<T> {
+    if (!pc) return or
+    try { return await fn() } catch (e) { if (e instanceof Refused) throw e; log(`tv: the computer: ${e instanceof Error ? e.message : e}`); return or }
+  }
+  const app = () => house(db).tvApp || 'Jellyfin'
+  // The player on the TV, and that it listens. away: the computer didn't answer.
+  async function heard(s: Json | undefined, away = false): Promise<Json> {
+    if (s && s.SupportsRemoteControl !== true) { await jf.listens(String(s.Id)); s = await screen() }
+    if (!s && away) throw new Refused('The computer at the TV doesn\'t answer. If it was off, it is starting now: try again in a minute.')
+    if (!s) throw new Refused(`The TV is not on, or ${app()} is not open there.`)
+    if (s.SupportsRemoteControl !== true) throw new Refused(`The TV is not listening. Wake it up, or close ${app()} there and open it again.`)
+    return s
+  }
+  // The TV on, then the player in front, started if it was closed. Only then: without a TV the computer has no screen to put it on.
+  async function ready(s: Json | undefined, there: boolean): Promise<Json> {
+    await set?.ready(); if (!pc || !there) return heard(s)
+    const from = Date.now(); if (!await asked(() => pc!.open(), false)) return heard(await screen())
+    for (const end = from + 25_000; Date.now() < end; await new Promise(r => setTimeout(r, pause / 2))) {   // Jellyfin still lists the one from before for a while
+      const n = await screen(); if (n?.SupportsRemoteControl === true && Date.parse(String(n.LastActivityDate)) >= from - 1000) { await new Promise(r => setTimeout(r, 2 * pause)); return n }
+    }
+    return heard(await screen())
+  }
   async function start(list: string, who: string, title: number, browse: boolean) {
     const t = mayPlay(db, list, who, title, browse)
     if (!write.has('tv')) throw new Refused('Playing on the TV is switched off.')
     const u = await me(); if (!u) throw new Refused('Jellyfin has no user for the TV yet.')
-    let s = await screen()
-    if (s && s.SupportsRemoteControl !== true) { await jf.listens(String(s.Id)); s = await screen() }
-    if (!s) throw new Refused(`The TV is not on, or ${house(db).tvApp || 'Jellyfin'} is not open there.`)
-    if (s.SupportsRemoteControl !== true) throw new Refused(`The TV is not listening. Wake it up, or close ${house(db).tvApp || 'Jellyfin'} there and open it again.`)
     const cur = playing(db)
+    let s = await screen()
     if (cur?.state === 'starting' && Date.now() - cur.at < START) throw new Refused('It is starting already.')
     // Their own makes room by itself; what others watch, or was started by hand, doesn't.
-    const own = s.NowPlayingItem && cur?.state === 'on' && cur.list === list && String(s.NowPlayingItem.Id) === cur.item
+    const own = s?.NowPlayingItem && cur?.state === 'on' && cur.list === list && String(s.NowPlayingItem.Id) === cur.item
     if (own && cur!.title === title) throw new Refused('It is on the TV already.')
-    if (s.NowPlayingItem && !own) throw new Refused('Something else is on the TV. Stop it first.')
+    if (s?.NowPlayingItem && !own) throw new Refused('Something else is on the TV. Stop it first.')
+    const there = own ? 'open' : await asked(() => pc!.look(), null)   // closed or on its way: opened below, once the TV is on. What plays there of theirs would only be in its own way
+    if (there !== 'closed') s = await heard(s, !!pc && there === null)
     let item: string; let name = ''; let had: ReturnType<typeof mark>; let resume = 0
     if (t.kind === 'series') {
       if (browse) startDirect(db, list, who, title)
       if (!isReady(db, list, title)) await prepare(u, list, title); else await match(u, tvRun(db, title)!)
       const e = await nextOf(u, title); const to = e ? null : together(db, list, title); const then = to && nextAfter(outOf(db, title), to)
       if (!e) throw new Refused(then ? `${t.name} ${called(then)} is not here yet.` : `That was all there is of ${t.name}.`)
-      await set?.ready()   // the last thing that can say no, before anything changes
+      s = await ready(s, !!there)   // the last thing that can say no, before anything changes
       item = String(e.Id); name = label(e); had = mark(e); resume = had.ticks
     } else {
-      await set?.ready()
+      s = await ready(s, !!there)
       item = t.jellyfin.split(',')[0]!; had = mark(await jf.item(u, item))
       if (had.ticks && one(db, "SELECT list FROM plays WHERE item = ? AND state <> 'failed' ORDER BY id DESC LIMIT 1", item)?.list === list) resume = had.ticks
       else if (had.played || had.ticks) await jf.setPlayed(u, item, false)   // from the beginning, whoever saw it here before
@@ -189,13 +212,16 @@ export function tv(db: DB, jf: Jellyfin, write: Set<string>, log: (m: string) =>
     if (s && s.SupportsRemoteControl !== true) { await jf.listens(String(s.Id)); s = await screen() }
     if (!s || String(s.NowPlayingItem?.Id) !== p.item) throw new Refused('That is not on any more. Look again.')
     if ((s.PlayState?.IsPaused === true) === on && (told?.play !== p.id || Date.now() >= told.until || told.paused === Number(on))) return { ok: true }   // what it says may be from before the last press
-    if (!on && await set?.ready()) return again(p, s, who)
+    if (!on) { const woken = await set?.ready(); await front(); if (woken) return again(p, s, who) }
     await jf.pause(String(s.Id), on)
     told = { play: p.id, paused: Number(on), until: Date.now() + SAYS }
     run(db, 'UPDATE plays SET paused = ?, paused_by = ? WHERE id = ?', Number(on), on ? who : null, p.id)
     log(`tv: ${on ? 'paused' : 'goes on'}, by ${who}`)
     return { ok: true }
   }
+
+  // Behind another window it would only be heard. A computer that doesn't answer is no reason not to go on.
+  const front = () => asked(() => pc!.open(), false)
 
   // The TV was turned off while it was paused. The app still sends its sound to a TV that has gone, and stays silent until the video is
   // started anew: from the same place, with the sound and subtitles it had.
@@ -211,9 +237,12 @@ export function tv(db: DB, jf: Jellyfin, write: Set<string>, log: (m: string) =>
     mayTurnOff(db, list, who)
     if (!write.has('tv') || !set) throw new Refused('Turning the TV off is switched off.')
     if ((await screen())?.NowPlayingItem) throw new Refused('Something is on the TV. Stop it first.')
-    await set.off(); run(db, "INSERT OR REPLACE INTO meta VALUES ('tv-off', ?)", String(Date.now())); log(`tv: off, by ${who}`)
+    const no = await pc?.busy().catch(() => null); if (no) throw new Refused(no)
+    await set.off(); shown('off'); log(`tv: off, by ${who}`)
     return { ok: true }
   }
+  // What the TV shows, for "Turn off the TV". Asked only while somebody has Rankarr open.
+  const shown = (what: Shows) => run(db, "INSERT OR REPLACE INTO meta VALUES ('tv-shows', ?)", `${what} ${Date.now()}`)
 
   // Stops what is on, and waits until the TV has: only then has Jellyfin written down how far it was.
   async function quiet(session: string) {
@@ -328,6 +357,7 @@ export function tv(db: DB, jf: Jellyfin, write: Set<string>, log: (m: string) =>
 
   return {
     look: () => alone(look),
+    async shows() { if (set) shown(await set.shows()) },
     // How long until the next look: quick while something starts, so that it goes full screen at once.
     wait: () => {
       const p = playing(db); if (p?.state !== 'on') return p ? 300 : 5000

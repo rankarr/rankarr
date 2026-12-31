@@ -2,6 +2,6 @@
 import { directView, mayPlay } from '../../lib/tv.ts'
 export default route(async ({ db, who, body }) => {
   const title = int(body.title)
-  mayPlay(db, who, who, title, true); await ask(db, 'play', { list: who, who, title, browse: true }, 55)
+  mayPlay(db, who, who, title, true); await ask(db, 'play', { list: who, who, title, browse: true }, 80)
   return directView(db, who, title)
 })

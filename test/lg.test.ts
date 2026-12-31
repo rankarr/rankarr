@@ -58,6 +58,9 @@ test('it says what is wrong when the TV stays off, stays on another input, or no
   const b = await pretend(t, { app: '' }); b.tv.stubborn = true; await assert.rejects(b.set.ready(), /didn't switch/)
   const c = await pretend(t); c.tv.key = 'other'; await assert.rejects(c.set.ready(), /pair it again/); assert.equal(c.tv.woken, 0)
 })
+test('what it shows: the computer, something else, or nothing; and looking changes nothing', async (t) => {
+  const { tv, set } = await pretend(t); assert.equal(await set.shows(), 'computer'); tv.app = 'netflix'; assert.equal(await set.shows(), 'other'); tv.state = 'Active Standby'; assert.equal(await set.shows(), 'off'); tv.on = false; assert.equal(await set.shows(), 'off'); assert.equal(tv.woken, 0)
+})
 test('off; and off already is fine', async (t) => {
   const { tv, set } = await pretend(t); await set.off(); assert.equal(tv.on, false); await set.off()
 })

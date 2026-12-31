@@ -38,7 +38,6 @@ onMounted(() => { tick = setInterval(() => { if (on.value?.intro) now.value = Da
       <p v-else-if="next" class="muted small">Next: {{ next }}</p>
       <p v-if="seenTo" class="muted small">You have {{ seenTo.many > 2 ? 'all ' : seenTo.many === 2 ? 'both ' : '' }}seen up to {{ seenTo.at }}</p>
     </template>
-    <button v-if="!on && !look && tv.turnOff === title" :disabled="busy" @click="emit('act', { do: 'off' })">Turn off the TV</button>
     <div v-if="(on ?? done) && (on ?? done)!.people.length > 1" class="who">
       <span class="muted small">{{ on ? 'Watching' : `Marked as watched${done!.name ? `, ${done!.name}` : ''}` }}</span>
       <button v-for="p in (on ?? done)!.people" :key="p.id" class="small" :aria-pressed="p.here" :disabled="busy" @click="emit('act', { do: 'here-tonight', id: (on ?? done)!.id, person: p.id, here: !p.here })">{{ p.here ? '✓ ' : '' }}{{ p.name }}</button>

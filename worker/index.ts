@@ -18,6 +18,7 @@ import { origins } from '../lib/signin.ts'
 import { notify } from './notify.ts'
 import { pushKeys, send, type Phone } from './push.ts'
 import { fromEnv } from './lg.ts'
+import { fromEnv as computer } from './pc.ts'
 import { tv } from './tv.ts'
 
 const E = process.env
@@ -32,7 +33,7 @@ const log = (m: string) => console.log(new Date().toISOString().slice(0, 19).rep
 for (const k of ['JELLYFIN_KEY', 'SEERR_KEY', 'PUBLIC_ORIGIN']) if (!E[k]) log(`not set: ${k} (README "Settings")`)
 for (const w of wrong) log(w)
 run(db, "INSERT OR REPLACE INTO meta VALUES ('write', ?)", JSON.stringify([...write]))   // the pages offer only what is on
-const set = fromEnv(E, log); run(db, "INSERT OR REPLACE INTO meta VALUES ('tv-set', ?)", set ? '1' : '')   // may the pages offer to turn the TV off
+const pc = computer(E, log); const set = fromEnv(E, log); run(db, "INSERT OR REPLACE INTO meta VALUES ('tv-set', ?)", set ? '1' : '')   // may the pages offer to turn the TV off
 if (!write.size) log('WRITE is empty: only reading, and logging what would be changed')
 let syncError: string | null = null
 let stop = false
@@ -67,7 +68,7 @@ const subject = origins(E.PUBLIC_ORIGIN).find(o => o.startsWith('https:')) ?? 'h
 // time; the task loop asks too, should a touch get lost.
 const answering = new Set<number>()
 const answers = () => answer(db, dir, sr, al, log, answering, jf).catch(e => log(`questions: ${e instanceof Error ? e.message : e}`))
-const lounge = tv(db, jf, write, log, 1000, (who, m) => { for (const p of all<Phone>(db, 'SELECT endpoint, person, p256dh, auth FROM phones WHERE person = ?', who)) send(db, p, m, keys, subject).then(e => log(e ? `intro for ${who}: ${e}` : `notification for ${who}: intro`), () => {}) }, set); let lookNow = () => {}
+const lounge = tv(db, jf, write, log, 1000, (who, m) => { for (const p of all<Phone>(db, 'SELECT endpoint, person, p256dh, auth FROM phones WHERE person = ?', who)) send(db, p, m, keys, subject).then(e => log(e ? `intro for ${who}: ${e}` : `notification for ${who}: intro`), () => {}) }, set, pc); let lookNow = () => {}
 const plays = () => lounge.answer().then((some) => { if (some) lookNow() }).catch(e => log(`tv: ${e instanceof Error ? e.message : e}`))
 watch(join(dir, 'bell'), () => { answers(); plays() }).on('error', e => log(`bell: ${e.message}`))
 async function seasonLoop() {
@@ -88,6 +89,16 @@ async function tvLoop() {
   while (!stop) {
     try { await lounge.look(); wrong = '' } catch (e) { const m = e instanceof Error ? e.message : String(e); if (m !== wrong) log(`tv: ${m}`); wrong = m }
     await Promise.race([sleep(wrong ? 10_000 : lounge.wait()), new Promise<void>((r) => { lookNow = r })])
+  }
+}
+// Is the TV on, showing the computer? For "Turn off the TV": looked at while somebody has Rankarr open, and straight away when they open it.
+async function showsLoop() {
+  let asked = 0
+  while (set && write.has('tv') && !stop) {
+    await sleep(2000)
+    const [open, look] = ['open', 'look'].map(k => Number(one(db, 'SELECT value FROM meta WHERE key = ?', k)?.value ?? 0)) as [number, number]
+    if (Date.now() - Math.max(open, look) > 60_000 || (Date.now() - asked < 20_000 && look <= asked)) continue
+    asked = Date.now(); await lounge.shows().catch(() => {})
   }
 }
 async function taskLoop() {
@@ -152,4 +163,4 @@ createServer((req, res) => {
 }).listen(Number(E.PORT ?? 8080))
 for (const s of ['SIGTERM', 'SIGINT'] as const) process.on(s, () => { stop = true; db.close(); process.exit(0) })
 log(`started; writes: ${[...write].join(', ') || 'none (dry run)'}`)
-syncLoop(); starLoop(); taskLoop(); notifyLoop(); seasonLoop(); tvLoop(); aheadLoop(); goingLoop()
+syncLoop(); starLoop(); taskLoop(); notifyLoop(); seasonLoop(); tvLoop(); showsLoop(); aheadLoop(); goingLoop()

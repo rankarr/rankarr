@@ -77,7 +77,7 @@ export function everybody(nets = networkInterfaces()) {
   return [...new Set([...l, '255.255.255.255'])]
 }
 export const packet = (mac: string) => Buffer.concat([Buffer.alloc(6, 255), ...Array.from({ length: 16 }, () => Buffer.from(mac.replaceAll(/[:-]/g, ''), 'hex'))])
-function wake(mac: string) {
+export function wake(mac: string) {
   return new Promise<void>((done) => {
     const s = createSocket('udp4'); s.on('error', () => { s.close(); done() })
     s.bind(() => { s.setBroadcast(true); const to = everybody(); let n = to.length; for (const a of to) s.send(packet(mac), 9, a, () => { if (!--n) { s.close(); done() } }) })
@@ -85,7 +85,8 @@ function wake(mac: string) {
 }
 
 export interface Lg { host: string, mac: string, input: string, key: string }
-export interface Screen { ready(): Promise<boolean>, off(): Promise<void> }
+export type Shows = 'computer' | 'other' | 'off'
+export interface Screen { ready(): Promise<boolean>, off(): Promise<void>, shows(): Promise<Shows> }
 const called = (app: string) => /hdmi\d$/.test(app) ? `HDMI ${app.at(-1)}` : app.endsWith('livetv') ? 'a TV channel' : 'another app'
 export function lg(o: Lg, log: (m: string) => void, how: How & { wake?: () => Promise<void>, settle?: number, most?: number, step?: number } = {}): Screen {
   const app = `com.webos.app.${o.input.toLowerCase().replace('_', '')}`; const step = how.step ?? 1000; const most = how.most ?? 20_000
@@ -117,6 +118,10 @@ export function lg(o: Lg, log: (m: string) => void, how: How & { wake?: () => Pr
       } finally { t.end() }
       if (woken) { log(`tv: turned on, after ${((Date.now() - from) / 1000).toFixed(1)} s`); await sleep(how.settle ?? 6000) }   // the computer has to find it again, or it plays without sound
       return woken
+    },
+    async shows() {
+      const t = await reach().catch(() => null); if (!t) return 'off'
+      try { return await front(t) === app ? 'computer' : 'other' } finally { t.end() }
     },
     async off() {
       const t = await look() ?? await look(); if (!t) return

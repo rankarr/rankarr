@@ -22,7 +22,7 @@ export default route(async ({ db, who, event, body }) => {
     case 'confirm': L.confirm(db, list, who, title()); break
     case 'current': L.setCurrent(db, list, who, title()); break
     case 'first': L.goFirst(db, list, who, title()); break
-    case 'play': mayPlay(db, list, who, title()); await ask(db, 'play', { list, who, title: title() }, 55); break   // the TV may have to be turned on first
+    case 'play': mayPlay(db, list, who, title()); await ask(db, 'play', { list, who, title: title() }, 80); break   // the TV may have to be turned on first, and the player started
     case 'pause': mayPause(db, list, who, int(body.id)); await ask(db, 'pause', { list, who, id: int(body.id), on: body.on === true }, 45); break
     case 'stop': mayPause(db, list, who, int(body.id)); await ask(db, 'stop', { list, who, id: int(body.id) }, 12); break
     case 'off': mayTurnOff(db, list, who); await ask(db, 'off', { list, who }, 15); break

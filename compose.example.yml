@@ -39,6 +39,10 @@ services:
       LG_MAC: ${LG_MAC:-}
       LG_INPUT: ${LG_INPUT:-}
       LG_KEY: ${LG_KEY:-}
+      PC_HOST: ${PC_HOST:-}   # docs/tv-computer.md
+      PC_MAC: ${PC_MAC:-}
+      PC_PORT: ${PC_PORT:-}
+      PC_KEY: ${PC_KEY:-}
       SYNC_SECONDS: ${SYNC_SECONDS:-}
       STARS_SECONDS: ${STARS_SECONDS:-}
       SOURCE_URL: ${SOURCE_URL:-}
