@@ -133,11 +133,12 @@ export function lg(o: Lg, log: (m: string) => void, how: How & { wake?: () => Pr
   }
 }
 
-// Docker's settings: all four, or none of it.
+// Docker's settings: all four, or none of it; LG_WAIT is optional.
 export function fromEnv(E: Record<string, string | undefined>, log: (m: string) => void): Screen | null {
   const [host, mac, input, key] = ['LG_HOST', 'LG_MAC', 'LG_INPUT', 'LG_KEY'].map(k => E[k]?.trim() ?? '') as [string, string, string, string]
   if (!host && !mac && !input && !key) return null
-  const bad = [!/^[\w.-]+$/.test(host) && 'LG_HOST', !/^([\da-f]{2}[:-]){5}[\da-f]{2}$/i.test(mac) && 'LG_MAC', !/^HDMI_[1-9]$/.test(input) && 'LG_INPUT', !key && 'LG_KEY'].filter(Boolean)
+  const wait = Number(E.LG_WAIT?.trim() || 6)   // seconds after it was turned on
+  const bad = [!/^[\w.-]+$/.test(host) && 'LG_HOST', !/^([\da-f]{2}[:-]){5}[\da-f]{2}$/i.test(mac) && 'LG_MAC', !/^HDMI_[1-9]$/.test(input) && 'LG_INPUT', !key && 'LG_KEY', !(wait >= 0 && wait <= 60) && 'LG_WAIT'].filter(Boolean)
   if (bad.length) { log(`the TV can't be turned on: ${bad.join(', ')} missing or not understood (README "Turning the TV on")`); return null }
-  return lg({ host, mac, input, key }, log)
+  return lg({ host, mac, input, key }, log, { settle: wait * 1000 })
 }

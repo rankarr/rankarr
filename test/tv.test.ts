@@ -356,6 +356,10 @@ test('Turn off the TV: offered while it shows the computer and nothing plays, to
   run(db, "UPDATE people SET direct = 1 WHERE id = 'connie'"); assert.equal(T.tvView(db, 'us', 'connie').turnOff, true); run(db, "UPDATE people SET direct = 1 WHERE id = 'alice'"); assert.match((await off('us', 'alice')).no, /not in this group/)
   f.show('i2e0'); assert.match((await off('us', 'casey')).no, /Stop it first/); f.show(null); assert.equal(set.offs, 0)
   assert.deepEqual(await off('us', 'casey'), { ok: true }); assert.equal(set.offs, 1); assert.equal(offered(), false)
+  // In Browse: through whichever of their lists watches on the TV.
+  assert.deepEqual(T.mayOff(db, 'casey'), { may: true, list: null }); now = 'computer'; await shows(); const l = T.mayOff(db, 'casey').list!; assert.ok(l); run(db, 'UPDATE lists SET tv = 0 WHERE id = ?', l); const other = T.mayOff(db, 'casey').list!; assert.ok(other && other !== l)
+  run(db, 'UPDATE lists SET tv = 0'); assert.equal(T.mayOff(db, 'casey').list, null); run(db, 'UPDATE lists SET tv = 1'); assert.ok(T.mayOff(db, 'connie').list)
+  run(db, "UPDATE people SET direct = 0 WHERE id = 'connie'"); assert.deepEqual(T.mayOff(db, 'connie'), { may: false, list: null }); assert.deepEqual(await off(other, 'casey'), { ok: true }); assert.equal(set.offs, 2)
 })
 
 // ---------------------------------------------------------------- the computer it shows (worker/pc.ts has its own tests)

@@ -118,7 +118,7 @@ const reason = (o: Out) => ({
     <template v-if="v">
       <div class="with"><h1>{{ v.name }}</h1><p class="muted small">{{ group ? and(v.members) : 'Just you' }}{{ hating ? ' · hate watching' : '' }}</p><NotifyPanel at="bell" /></div>
       <TvCheck v-for="c in v.tv.checks" :key="`${c.title} ${c.plays.map(p => p.id).join()}`" :c="c" :busy="busy" @act="act" />
-      <button v-if="v.tv.turnOff" class="plain turn-off" :disabled="busy" @click="act({ do: 'off' })">Turn off the TV</button>
+      <TurnOff v-if="v.tv.turnOff" :busy="busy" @off="act({ do: 'off' })" />
       <section v-if="beside" class="panel stack" aria-label="On the TV"><h2>{{ beside.called }}</h2><PlayTv :title="beside.title" :tv="v.tv" on-disk beside :busy="busy" @act="act" /></section>
       <section v-if="v.tonight && (hating ? v.tonight.hates.length : at === 'films')" class="panel tonight">
         <PosterImg :c="v.tonight" open />
@@ -202,7 +202,6 @@ summary { cursor: pointer; padding: .5rem 0; } details li { flex-wrap: nowrap; p
 .devil { position: relative; flex: none; width: 44px; padding: 0; display: grid; place-items: center; background: none; color: var(--muted); } .devil svg { width: 25px; height: 25px; } .devil[aria-pressed="true"] { background: #e5484d; border-color: #e5484d; color: #fff; }
 @media (max-width: 389px) { .top { gap: .25rem; } .devil { width: 40px; } }
 .devil i { position: absolute; top: -1px; right: -1px; width: 13px; height: 13px; border-radius: 50%; background: #ffb62e; border: 2px solid var(--ink); }
-.turn-off { justify-self: start; }
 .film-tonight { justify-self: start; text-align: left; }
 .tonight { display: grid; grid-template-columns: 110px 1fr; gap: 1rem; border: 1px solid #6b5220; }
 .tonight .tag { justify-self: start; }

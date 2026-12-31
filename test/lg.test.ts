@@ -78,4 +78,5 @@ test('Docker\'s settings: all four, or it stays off and says so', () => {
   const log: string[] = []; const all = { LG_HOST: '10.1.2.3', LG_MAC: '02:00:00:00:00:01', LG_INPUT: 'HDMI_3', LG_KEY: 'secret' }
   assert.equal(fromEnv({}, m => log.push(m)), null); assert.equal(log.length, 0); assert.ok(fromEnv(all, m => log.push(m)))
   assert.equal(fromEnv({ ...all, LG_MAC: '', LG_INPUT: 'hdmi3' }, m => log.push(m)), null); assert.match(log.join(), /LG_MAC, LG_INPUT/); assert.ok(!log.join().includes('secret'))
+  for (const w of ['10', '0', ' 2.5 ', '']) assert.ok(fromEnv({ ...all, LG_WAIT: w }, m => log.push(m))); for (const w of ['x', '-1', '600']) { assert.equal(fromEnv({ ...all, LG_WAIT: w }, m => log.push(m)), null); assert.match(log.at(-1)!, /LG_WAIT missing or not understood/) }
 })

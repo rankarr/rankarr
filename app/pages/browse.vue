@@ -112,12 +112,22 @@ onMounted(() => { eye = new IntersectionObserver((e) => { if (e[0]!.isIntersecti
 watch([end, some], () => { eye?.disconnect(); if (end.value) eye?.observe(end.value) }, { flush: 'post' })
 onUnmounted(() => eye?.disconnect())
 
+// Turn off the TV, as on Vote. Only who may turn it off keeps asking.
+const off = ref<string | null>(null); const turning = ref(false); let ask: ReturnType<typeof setInterval> | undefined
+async function tvOn() { const got = await api<{ may: boolean, list: string | null }>('tv-off'); off.value = got.list; if (!got.may) clearInterval(ask) }
+async function turnOff() {
+  turning.value = true
+  try { await api(`list/${off.value}`, { do: 'off' }); off.value = null } catch (e) { say((e as Error).message) } finally { turning.value = false }
+}
+onMounted(() => { ask = setInterval(() => { if (!document.hidden && !turning.value) tvOn().catch(() => {}) }, 4000); tvOn().catch(() => {}) }); onUnmounted(() => clearInterval(ask))
+
 const mark = (t: Title) => [t.star && 'favourite', t.star && t.hot && 'must watch', t.want && 'pinned', t.hate && 'hate watch', t.place && `place ${t.place}`, t.seen && 'watched', t.score && `you gave it ${t.score}`, t.passed && 'passed on', t.airing && 'still airing', !t.onDisk && 'not downloaded'].filter(Boolean).join(', ')
 </script>
 
 <template>
   <main class="page">
     <NuxtLink v-if="me?.low" to="/clean" class="panel low"><strong>The disks are filling up</strong><span class="small">Pick what can go</span></NuxtLink>
+    <TurnOff v-if="off" :busy="turning" @off="turnOff" />
     <input v-model="find" type="search" placeholder="Search by name" aria-label="Search by name" enterkeyhint="search">
     <div class="row filters">
       <KindSwitch v-model:kind="f.kind" v-model:part="f.part" :parts="typeChoice()" any />

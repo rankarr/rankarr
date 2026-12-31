@@ -1,7 +1,7 @@
 // The TV: who may play what there, whose evening it is, and who gets it marked as watched (docs/how-it-works.md "Play on TV").
 // Only the database; the worker does what is decided here (worker/tv.ts).
 import { all, can, one, run, tx, type DB } from './db.ts'
-import { decides, membersOf, onTv, person, Refused } from './lists.ts'
+import { decides, listsOf, membersOf, onTv, person, Refused } from './lists.ts'
 import { THREE, type Reads } from './settings.ts'
 
 const DAY = 86_400_000
@@ -91,6 +91,11 @@ export function mayTurnOff(db: DB, list: string, who: string) {
   if (!membersOf(db, list).includes(who)) throw new Refused('You are not in this group.', 403)
   if (!onTv(db, list)) throw new Refused('This group doesn\'t watch on the TV. Its owner can change that in Settings.', 409)
   if (playing(db)) throw new Refused('Something is on the TV. Stop it first.', 409)
+}
+// Browse has no group: any of their lists will do. may: worth asking again.
+export function mayOff(db: DB, who: string) {
+  const may = can(db, 'tv') && turnsOff(db, who)
+  return { may, list: may ? listsOf(db, who).find(l => tvView(db, l.id, who).turnOff)?.id ?? null : null }
 }
 const FRESH = 60_000   // what the worker last saw the TV show; older than this it says nothing
 function showsComputer(db: DB, now: number) { const [what, at] = String(one(db, "SELECT value FROM meta WHERE key = 'tv-shows'")?.value ?? '').split(' '); return what === 'computer' && now - Number(at) < FRESH }
