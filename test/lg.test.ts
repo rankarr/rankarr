@@ -6,7 +6,7 @@ import { everybody, fromEnv, lg, packet, talk } from '../worker/lg.ts'
 import { Refused } from '../lib/lists.ts'
 
 export async function pretend(t: any, start: { on?: boolean, app?: string, state?: string } = {}) {
-  const tv = { on: true, app: 'com.webos.app.hdmi3', state: 'Active', key: 'k1', calls: [] as string[], woken: 0, sleepy: 1, stubborn: false, ...start }
+  const tv = { on: true, app: 'com.webos.app.hdmi3', state: 'Active', key: 'k1', calls: [] as string[], woken: 0, sleepy: 1, stubborn: false, home: false, ...start }   // home: its home screen on top; it still names the input under that
   const open = new Set<Socket>()
   const say = (s: Socket, m: object) => { const p = Buffer.from(JSON.stringify(m)); s.write(Buffer.concat([p.length < 126 ? Buffer.from([0x81, p.length]) : Buffer.from([0x81, 126, p.length >> 8, p.length & 255]), p])) }
   const server = createServer((s) => {
@@ -27,7 +27,7 @@ export async function pretend(t: any, start: { on?: boolean, app?: string, state
         const uri = m.uri.replace('ssap://', ''); tv.calls.push(uri.split('/').at(-1))
         if (uri.endsWith('getPowerState')) say(s, { id: m.id, type: 'response', payload: { state: tv.state } })
         else if (uri.endsWith('getForegroundAppInfo')) say(s, { id: m.id, type: 'response', payload: { appId: tv.app, long: 'x'.repeat(200) } })
-        else if (uri === 'tv/switchInput') { if (!tv.stubborn) tv.app = `com.webos.app.${m.payload.inputId.toLowerCase().replace('_', '')}`; say(s, { id: m.id, type: 'response', payload: {} }) }
+        else if (uri === 'tv/switchInput') { tv.home = false; if (!tv.stubborn) tv.app = `com.webos.app.${m.payload.inputId.toLowerCase().replace('_', '')}`; say(s, { id: m.id, type: 'response', payload: {} }) }
         else if (uri === 'system/turnOff') { say(s, { id: m.id, type: 'response', payload: {} }); tv.on = false }
         else say(s, { id: m.id, type: 'error', error: '404 no such service' })
       }
@@ -39,8 +39,9 @@ export async function pretend(t: any, start: { on?: boolean, app?: string, state
   return { tv, set, port, log }
 }
 
-test('on already, and showing the computer: nothing is changed', async (t) => {
-  const { tv, set } = await pretend(t); assert.equal(await set.ready(), false); assert.equal(tv.woken, 0); assert.ok(!tv.calls.includes('switchInput'))
+test('on already, and showing the computer: told once all the same, for its home screen may be on top of that', async (t) => {
+  const { tv, set } = await pretend(t); assert.equal(await set.ready(), false); assert.equal(tv.woken, 0); assert.equal(tv.calls.filter(c => c === 'switchInput').length, 1); assert.equal(tv.app, 'com.webos.app.hdmi3')
+  tv.home = true; assert.equal(await set.shows(), 'computer'); assert.equal(tv.home, true); assert.equal(await set.ready(), false); assert.equal(tv.home, false)
 })
 test('off, or only half asleep: woken until it answers, then to the computer, whatever it showed before', async (t) => {
   for (const start of [{ on: false, app: 'com.webos.app.hdmi1' }, { state: 'Active Standby', app: 'netflix' }, { on: false, app: '' }]) {
@@ -50,7 +51,7 @@ test('off, or only half asleep: woken until it answers, then to the computer, wh
 })
 test('somebody uses it for something else: left alone, and turning off too; from its home screen it goes to the computer', async (t) => {
   const { tv, set } = await pretend(t, { app: 'com.webos.app.hdmi1' })
-  await assert.rejects(set.ready(), /something else: HDMI 1/); await assert.rejects(set.off(), Refused); assert.deepEqual([tv.app, tv.on, tv.woken], ['com.webos.app.hdmi1', true, 0])
+  await assert.rejects(set.ready(), /something else: HDMI 1/); await assert.rejects(set.off(), Refused); assert.deepEqual([tv.app, tv.on, tv.woken], ['com.webos.app.hdmi1', true, 0]); assert.ok(!tv.calls.includes('switchInput'))
   tv.app = 'netflix'; await assert.rejects(set.ready(), /another app/); tv.app = 'com.webos.app.home'; assert.equal(await set.ready(), false); assert.equal(tv.app, 'com.webos.app.hdmi3')
 })
 test('it says what is wrong when the TV stays off, stays on another input, or no longer knows the key', async (t) => {

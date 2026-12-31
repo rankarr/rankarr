@@ -111,6 +111,8 @@ export function lg(o: Lg, log: (m: string) => void, how: How & { wake?: () => Pr
       try {
         let now = await front(t)
         if (now !== app && !woken && now && !now.endsWith('.home')) throw new Refused(`The TV is showing something else: ${called(now)}. Switch it to the computer first.`)
+        // With its home screen up it still names the input under that (webOS 5). So it is told all the same: that closes the home screen, and does nothing to a picture that is there already.
+        if (now === app) await t.ask('tv/switchInput', { inputId: o.input }).catch(() => {})
         for (const end = Date.now() + most / 2; now !== app; now = await front(t)) {
           if (Date.now() > end) throw new Refused('The TV is on, but didn\'t switch to the computer.')
           await t.ask('tv/switchInput', { inputId: o.input }).catch(() => {}); await sleep(step)   // just after it woke it may not listen yet
