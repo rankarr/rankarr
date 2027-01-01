@@ -1,6 +1,7 @@
 // The computer the TV shows, over the home network: wakes it, starts the player there, brings its window to the front. Optional
 // (docs/tv-computer.md). A small program there listens and does the work; it knows only the public half of our key, so nothing on it is secret.
 import { createPrivateKey, generateKeyPairSync, sign, type KeyObject } from 'node:crypto'
+import { lookup } from 'node:dns/promises'
 import { connect } from 'node:net'
 import { Refused } from '../lib/lists.ts'
 import { wake } from './lg.ts'
@@ -49,6 +50,13 @@ export function pc(o: Pc, log: (m: string) => void, how: { patience?: number, wa
     async open() { const said = await ask('open'); if (said === 'started') log('tv: the player was started on the computer'); return said === 'started' },
     async busy() { try { await look(); return null } catch (e) { if (e instanceof Refused) return e.message; throw e } },
   }
+}
+
+// The other way round: is it that computer that calls? It holds no key, so by its address. A web page open there isn't it: a browser says where a page comes from.
+export async function calls(host: string | undefined, from: string | undefined, origin: string | undefined) {
+  if (!host?.trim() || !from || origin !== undefined) return false
+  const plain = from.replace(/^::ffff:/, '')
+  return (await lookup(host.trim(), { all: true }).catch(() => [])).some(a => a.address === plain)
 }
 
 // Rankarr's half stays in Docker's settings, the other goes to the computer: the two numbers of the point, as they are.

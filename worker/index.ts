@@ -18,7 +18,7 @@ import { origins } from '../lib/signin.ts'
 import { notify } from './notify.ts'
 import { pushKeys, send, type Phone } from './push.ts'
 import { fromEnv } from './lg.ts'
-import { fromEnv as computer } from './pc.ts'
+import { calls, fromEnv as computer } from './pc.ts'
 import { tv } from './tv.ts'
 
 const E = process.env
@@ -158,8 +158,13 @@ function problem() {
   if (refused.length) bad.push(`notifications fail for ${refused.length} phone(s), e.g. ${refused[0]!.person}: ${refused[0]!.error}`)
   return bad.join('; ') || 'ok'
 }
-createServer((req, res) => {
-  const body = req.url === '/health' ? 'ok' : req.url === '/problem' ? problem() : null
+// The computer at the TV says that it is about to sleep. Whatever goes wrong here is no reason for it to stay awake.
+async function rest(from: string | undefined, origin: string | undefined) {
+  if (!await calls(E.PC_HOST, from, origin)) { log(`tv: not the computer at the TV, but ${from} says that it goes to sleep`); return null }
+  try { return await lounge.rests() } catch (e) { log(`tv: ${e instanceof Error ? e.message : e}`); return 'as it is' }
+}
+createServer(async (req, res) => {
+  const body = req.url === '/health' ? 'ok' : req.url === '/problem' ? problem() : req.url === '/tv/rest' && req.method === 'POST' ? await rest(req.socket.remoteAddress, req.headers.origin) : null
   res.writeHead(body === null ? 404 : 200, { 'Content-Type': 'text/plain; charset=utf-8' }).end(body ?? 'not found')
 }).listen(Number(E.PORT ?? 8080))
 for (const s of ['SIGTERM', 'SIGINT'] as const) process.on(s, () => { stop = true; db.close(); process.exit(0) })

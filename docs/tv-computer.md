@@ -33,3 +33,20 @@ One question for each TCP connection, on port 8770 (`PC_PORT`). Every line ends 
 | `no key`, `no missing`, `no start`, `no front` | the signature is wrong; the player wasn't found, didn't start, or couldn't be brought to the front |
 
 `open` may take up to 40 seconds.
+
+## Going to sleep
+
+The computer may sleep when nobody has used it for a while: Play on TV wakes it again. Your program decides when. Before it does, it can have the TV turned off as well, if you have set up "Turning the TV on":
+
+1. Close the player if a video is paused in it. Rankarr keeps the place where it was.
+2. Send `POST /tv/rest` to the worker, without a body: port 8080 of `rankarr-worker`, or 8082 with `compose.example.yml`. On the worker's address in the second network ("Turning the TV on"), no port has to be opened.
+3. Do what it answers:
+
+| Answer | Meaning |
+| --- | --- |
+| `off` | the TV has been turned off: sleep |
+| `as it is` | the TV was off, shows something else or can't be turned off from here: sleep |
+| `stay` | something plays or is about to: stay awake, and ask again later |
+| 404, or no answer | Rankarr doesn't take it from this address, or isn't there: sleep |
+
+There is no key for this. Rankarr takes it only from the address in `PC_HOST`, and never turns off a TV that shows something else or plays something. Through a port that Docker publishes the computer's address may not arrive; use the worker's own address then.

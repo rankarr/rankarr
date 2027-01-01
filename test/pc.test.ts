@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import { createPrivateKey, createPublicKey, randomBytes, verify } from 'node:crypto'
 import { createServer } from 'node:net'
 import { Refused } from '../lib/lists.ts'
-import { fromEnv, keys, pc } from '../worker/pc.ts'
+import { calls, fromEnv, keys, pc } from '../worker/pc.ts'
 
 const pair = keys(); const key = createPrivateKey({ key: Buffer.from(pair.ours, 'base64'), format: 'der', type: 'pkcs8' })
 async function pretend(t: any, answers: Record<string, string>, first = '') {
@@ -46,4 +46,11 @@ test('Docker\'s settings: all of it, or it stays off and says so, without the ke
   const log: string[] = []; const say = (m: string) => log.push(m); const all = { PC_HOST: '10.1.2.3', PC_MAC: '02:00:00:00:00:01', PC_KEY: pair.ours }
   assert.equal(fromEnv({}, say), null); assert.equal(log.length, 0); assert.ok(fromEnv(all, say)); assert.ok(fromEnv({ ...all, PC_PORT: '9000' }, say)); assert.equal(log.length, 0)
   assert.equal(fromEnv({ ...all, PC_MAC: '', PC_KEY: 'c2VjcmV0', PC_PORT: 'x' }, say), null); assert.match(log.join(), /PC_MAC, PC_KEY, PC_PORT/); assert.ok(!log.join().includes('c2VjcmV0'))
+})
+
+test('who says that it goes to sleep: only the computer at the TV, by its address, and no web page open there', async () => {
+  assert.ok(await calls('192.168.0.10', '192.168.0.10', undefined)); assert.ok(await calls(' 192.168.0.10 ', '::ffff:192.168.0.10', undefined)); assert.ok(await calls('localhost', '127.0.0.1', undefined))
+  for (const from of ['10.0.0.5', '10.0.0.10', '::1', '', undefined]) assert.equal(await calls('192.168.0.10', from, undefined), false)
+  assert.equal(await calls('192.168.0.10', '192.168.0.10', 'http://example.com'), false); assert.equal(await calls('192.168.0.10', '192.168.0.10', 'null'), false)
+  for (const host of [undefined, '', 'no-such-computer.invalid']) assert.equal(await calls(host, '192.168.0.10', undefined), false)
 })

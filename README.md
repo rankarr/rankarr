@@ -154,7 +154,7 @@ Optional, and only for LG TVs with webOS. Play on TV then turns the TV on and sw
 3. Put the settings it prints in `.env`, then run `docker compose up -d`. `LG_KEY` is a key to your TV: keep it to yourself. Give the TV a fixed address in your router.
 4. A sleeping TV only hears a packet that is sent to everybody on your home network, and Docker's own networks don't let that out. Give the container that holds the worker a second network of the type `macvlan`, with an address on your home network. Docker explains how under [Macvlan network driver](https://docs.docker.com/engine/network/drivers/macvlan/).
 
-If the player on a computer isn't always open, Rankarr can open that too: see [The computer at the TV](docs/tv-computer.md).
+If the player on a computer isn't always open, Rankarr can open that too, and the TV can go off when that computer goes to sleep: see [The computer at the TV](docs/tv-computer.md).
 
 ## Safety
 

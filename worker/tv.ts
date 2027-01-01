@@ -303,6 +303,12 @@ export function tv(db: DB, jf: Jellyfin, write: Set<string>, log: (m: string) =>
     await set.off(); shown('off'); log(`tv: off, by ${who}`)
     return { ok: true }
   }
+  // The computer at the TV is about to sleep: nobody has used it for a long time (docs/tv-computer.md). 'stay': not now, something plays or is starting.
+  async function rests(): Promise<'off' | 'as it is' | 'stay'> {
+    if (wake || playing(db)?.state === 'starting' || (await screen())?.NowPlayingItem) return 'stay'
+    if (!write.has('tv') || !set || await set.shows() !== 'computer') return 'as it is'   // nobody asked for it, so a TV that shows something else isn't worth a word
+    await set.off(); shown('off'); log('tv: off, the computer goes to sleep'); return 'off'
+  }
   // What the TV shows, for "Turn off the TV". Asked only while somebody has Rankarr open.
   const shown = (what: Shows) => run(db, "INSERT OR REPLACE INTO meta VALUES ('tv-shows', ?)", `${what} ${Date.now()}`)
 
@@ -441,6 +447,7 @@ export function tv(db: DB, jf: Jellyfin, write: Set<string>, log: (m: string) =>
 
   return {
     look: () => alone(look),
+    rests: () => alone(rests),
     async shows() { if (set) shown(await set.shows()) },
     // How long until the next look: quick while something starts, so that it goes full screen at once.
     wait: () => {

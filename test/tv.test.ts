@@ -61,7 +61,7 @@ async function world(t: any, writes = 'stars,seen,requests,tv', set: any = null,
   const has = (who: string, series = 1) => [0, 1, 2, 3].map(n => f.played.get(`u-${who}/i${series}e${n}`)?.Played ? 1 : 0).join('')
   const mark = (who: string, item: string, ticks = 0) => f.played.set(`u-${who}/${item}`, { Played: !ticks, PlaybackPositionTicks: ticks })
   const watch = async (share: number, then: string | null = null) => { f.tv.ticks = f.RUN * share; await lounge.look(); f.show(then); await lounge.look(); await work() }
-  return { f, db, log, spoken, id, work, read, ask, browse, pause, skip, stop, off, has, mark, watch, look: () => lounge.look(), shows: () => lounge.shows(), told, wait: () => lounge.wait(), again: () => { lounge = make() }, last: () => one<T.Play>(db, 'SELECT * FROM plays ORDER BY id DESC LIMIT 1')! }
+  return { f, db, log, spoken, id, work, read, ask, browse, pause, skip, stop, off, has, mark, watch, look: () => lounge.look(), rests: () => lounge.rests(), shows: () => lounge.shows(), told, wait: () => lounge.wait(), again: () => { lounge = make() }, last: () => one<T.Play>(db, 'SELECT * FROM plays ORDER BY id DESC LIMIT 1')! }
 }
 const votedIn = (db: any, list: string, title: number) => { run(db, "INSERT INTO queue VALUES (?, 'other', 0, ?, ?)", list, title, Date.now()); run(db, "INSERT INTO history (list, title, what, detail, at) VALUES (?, ?, 'voted in', '{}', ?)", list, title, Date.now()) }
 
@@ -456,6 +456,19 @@ test('Turn off the TV: offered while it shows the computer and nothing plays, to
   assert.deepEqual(T.mayOff(db, 'casey'), { may: true, list: null }); now = 'computer'; await shows(); const l = T.mayOff(db, 'casey').list!; assert.ok(l); run(db, 'UPDATE lists SET tv = 0 WHERE id = ?', l); const other = T.mayOff(db, 'casey').list!; assert.ok(other && other !== l)
   run(db, 'UPDATE lists SET tv = 0'); assert.equal(T.mayOff(db, 'casey').list, null); run(db, 'UPDATE lists SET tv = 1'); assert.ok(T.mayOff(db, 'connie').list)
   run(db, "UPDATE people SET direct = 0 WHERE id = 'connie'"); assert.deepEqual(T.mayOff(db, 'connie'), { may: false, list: null }); assert.deepEqual(await off(other, 'casey'), { ok: true }); assert.equal(set.offs, 2)
+})
+
+test('the computer goes to sleep: the TV off with it, unless something plays, is starting, or the TV shows something else', async (t) => {
+  let now = 'computer'; const set = Object.assign(screen(), { shows: async () => now }); const c = computer(() => ({ on: true })); const { f, db, id, ask, look, rests, pause, last, mark } = await world(t, undefined, set, c); const s = id(3); votedIn(db, 'us', s)
+  await ask('us', 'casey', s); assert.equal(last().state, 'starting'); assert.equal(await rests(), 'stay'); await look(); await look(); assert.equal(await rests(), 'stay')
+  f.tv.ticks = 9 * MIN; await look(); await pause('us', 'casey', last().id, true); assert.equal(await rests(), 'stay'); assert.equal(set.offs, 0)   // paused: the computer closes the player first
+  mark('tv', 'i1e0', 9 * MIN); f.show(null); now = 'other'; assert.equal(await rests(), 'as it is'); now = 'off'; assert.equal(await rests(), 'as it is'); assert.equal(set.offs, 0)
+  now = 'computer'; assert.equal(await rests(), 'off'); assert.equal(set.offs, 1); await look(); assert.equal(last().state, 'part'); assert.equal(last().ticks, 9 * MIN)   // and goes on from there
+  f.show('i2e0'); assert.equal(await rests(), 'stay'); f.show(null); assert.equal(set.offs, 1)   // started there by hand
+})
+test('the computer goes to sleep: without a TV that can be turned off, or not allowed to', async (t) => {
+  assert.equal(await (await world(t)).rests(), 'as it is')
+  const set = Object.assign(screen(), { shows: async () => 'computer' }); assert.equal(await (await world(t, 'seen', set)).rests(), 'as it is'); assert.equal(set.offs, 0)
 })
 
 // ---------------------------------------------------------------- the computer it shows (worker/pc.ts has its own tests)
